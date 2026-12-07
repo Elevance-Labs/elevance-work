@@ -1,5 +1,5 @@
 // Flagging an issue, the parts you see: the reason dialog (from the issue
-// view and from board and backlog cards' menus) and the issue view's flag
+// view and from board and worklog cards' menus) and the issue view's flag
 // button beside the title.
 // The rest (saving, the cards' menu, the tint) is in ./flagging.
 import { useEffect, useState } from 'react'

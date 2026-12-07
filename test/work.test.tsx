@@ -19,8 +19,8 @@ reset()
 signInAs(PEOPLE.member)
 await mountApp('/work')
 check('Work shows the projects you are in, as cards', cards() === 'OPS,WEB', cards())
-check('…each with its active sprint’s progress', await waitFor(() =>
-  document.querySelector('[data-project="WEB"]')?.textContent?.includes('WEB Sprint 1') &&
+check('…each with its current cycle’s progress', await waitFor(() =>
+  document.querySelector('[data-project="WEB"]')?.textContent?.includes('Cycle 1') &&
   document.querySelector('[data-project="WEB"]')?.textContent?.includes('1 of 3 done')))
 check('My issues is the first tab: your open issues', await waitFor(() => tab('My issues')?.textContent === 'My issues (3)') &&
   text().includes('Hero banner') && !text().includes('Fix the footer links'), tab('My issues')?.textContent)

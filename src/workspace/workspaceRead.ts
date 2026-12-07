@@ -3,7 +3,7 @@
 // sign-in waits one round trip, not two. Apart from AuthProvider and the
 // provider, so neither imports the other.
 import { supabase } from '../lib/supabase'
-import type { IssueType, Profile, Project, ProjectMember, ProjectStatus, Sprint } from '../lib/types'
+import type { Cycle, IssueType, Profile, Project, ProjectMember, ProjectStatus } from '../lib/types'
 
 export interface WorkspaceData {
   profiles: Profile[]
@@ -11,7 +11,8 @@ export interface WorkspaceData {
   projects: Project[]
   statuses: ProjectStatus[]
   memberships: ProjectMember[]
-  activeSprints: Sprint[]
+  // Each project's current cycle, brought up to date first (cycles_sync_all).
+  currentCycles: Cycle[]
 }
 
 const PROFILE_COLUMNS = 'id, email, full_name, title, avatar_url, app_role, active, created_at'
@@ -25,15 +26,15 @@ type Read = { data: WorkspaceData } | { error: string }
 // known), which `takeEarlyWorkspace` then narrows to yours.
 export async function readWorkspace(memberOf: string | null): Promise<Read> {
   const members = supabase.from('project_members').select('*')
-  const [profiles, types, projects, statuses, memberships, sprints] = await Promise.all([
+  const [profiles, types, projects, statuses, memberships, cycles] = await Promise.all([
     supabase.from('profiles').select(PROFILE_COLUMNS).order('full_name'),
     supabase.from('issue_types').select('*').order('name'),
     supabase.from('projects').select('*').order('name'),
     supabase.from('project_statuses').select('*').order('position'),
     memberOf ? members.eq('profile_id', memberOf) : members,
-    supabase.from('sprints').select('*').eq('state', 'active'),
+    supabase.rpc('cycles_sync_all').then(() => supabase.from('cycles').select('*').eq('state', 'current')),
   ])
-  const failed = [profiles, types, projects, statuses, memberships, sprints].find((r) => r.error)
+  const failed = [profiles, types, projects, statuses, memberships, cycles].find((r) => r.error)
   if (failed?.error) return { error: failed.error.message }
   const levelOrder = { epic: 0, standard: 1, subtask: 2 }
   return {
@@ -43,7 +44,7 @@ export async function readWorkspace(memberOf: string | null): Promise<Read> {
       projects: (projects.data as Project[]).sort((a, b) => Number(!!a.archived_at) - Number(!!b.archived_at) || a.name.localeCompare(b.name)),
       statuses: statuses.data as ProjectStatus[],
       memberships: memberships.data as ProjectMember[],
-      activeSprints: sprints.data as Sprint[],
+      currentCycles: cycles.data as Cycle[],
     },
   }
 }

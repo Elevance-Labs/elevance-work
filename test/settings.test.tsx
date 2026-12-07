@@ -1,4 +1,4 @@
-// Settings: a project's details, people, workflow, fields and Chat space;
+// Settings: a project's details, people, workflow, board columns, fields and Chat space;
 // the workspace admin's people, issue types and workspace settings; and
 // creating a project.
 import { setupDom, reporter, text, button, click, dialog, type, choose, chooseLabelled, checkbox, labelled, freezeToday, waitFor } from './setup'
@@ -61,7 +61,14 @@ await click(button('Add status'))
 await type('Name', 'QA')
 await click(button('Save', dialog()!))
 const st = lastInsert('project_statuses')
-check('a status is added with its category', st?.name === 'QA' && st.category === 'in_progress' && st.project_id === 'pr-web', JSON.stringify(st))
+check('a status is added with its category, in a new column of its own', st?.name === 'QA' && st.category === 'in_progress' &&
+  st.project_id === 'pr-web' && !('column_id' in st), JSON.stringify(st))
+check('…which the database makes', table('board_columns').some((c) => c.project_id === 'pr-web' && c.name === 'QA'))
+await click(button('Edit QA'))
+await choose('Board column', 'In Review', dialog()!)
+await click(button('Save', dialog()!))
+check('a status can share another\'s column', JSON.stringify(lastUpdate('project_statuses')?.values) ===
+  '{"name":"QA","category":"in_progress","column_id":"col-web-review"}', JSON.stringify(lastUpdate('project_statuses')))
 
 await click(button('Move In Review left'))
 const reorder = captured.rpcs.find((r) => r.name === 'project_statuses_reorder')
@@ -73,6 +80,57 @@ failNext('project_statuses.delete', { code: '23503', message: 'update or delete 
 await click(button('Delete In Progress'))
 await click(button('Delete', dialog()!))
 check('a status still in use can’t go, and it says so', dialog()?.textContent?.includes('It is still in use'))
+
+// ---------------- the workflow's moves ----------------
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/settings?tab=workflow')
+const allowed = (name: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)
+check('a workflow starts open: any status to any other, no grid', await waitFor(() => text().includes('Any status can move to any other')) &&
+  !allowed('To Do to Done'))
+await click(checkbox('Only allow the moves ticked below'))
+check('restricting starts from every move, ticked', !!allowed('To Do to Done')?.checked && !!allowed('Done to To Do')?.checked &&
+  !allowed('To Do to To Do'))
+await click(allowed('To Do to Done'))
+await click(allowed('To Do to In Review'))
+for (const from of ['In Progress', 'In Review']) await click(allowed(`Done to ${from}`))
+await click(allowed('Done to To Do'))
+const noWarning = !text().includes('Nothing leaves')
+for (const to of ['Done', 'To Do', 'In Progress']) await click(allowed(`In Review to ${to}`))
+check('…and warns of a status nothing leaves that isn\'t done', noWarning && text().includes('Nothing leaves In Review'))
+await click(allowed('In Review to Done'))
+await click(button('Save moves'))
+const wf = captured.rpcs.find((r) => r.name === 'project_workflow_save')
+const savedMoves = ((wf?.args?.p_moves ?? []) as { from: string; to: string }[]).map((m) => `${m.from}>${m.to}`).sort().join()
+check('saving sends every allowed move at once, and restricts the workflow', wf?.args?.p_project === 'pr-web' && wf.args.p_restricted === true &&
+  savedMoves === ['st-web-doing>st-web-done', 'st-web-doing>st-web-review', 'st-web-doing>st-web-todo', 'st-web-review>st-web-done',
+    'st-web-todo>st-web-doing'].join(), savedMoves)
+check('…and says so', await waitFor(() => text().includes('Saved.')))
+
+// ---------------- the board's columns ----------------
+reset()
+table('project_statuses').find((s) => s.id === 'st-web-review')!.column_id = null
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/settings?tab=board')
+const boardRows = () => [...document.querySelectorAll('[data-board-column]')].map((r) => r.getAttribute('data-board-column')).join()
+check('the board\'s columns, left to right, with their WIP limits', await waitFor(() => boardRows() === 'To Do,In Progress,In Review,Done') &&
+  text().includes('2'), boardRows())
+check('…and the statuses on none', text().includes('Not on the board:'))
+await click(button('Move In Review to another column'))
+await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === 'In Progress'))
+check('a status is put in a column from its chip', JSON.stringify(lastUpdate('project_statuses')?.values) === '{"column_id":"col-web-doing"}' &&
+  JSON.stringify(lastUpdate('project_statuses')?.filters) === '[["id","eq","st-web-review"]]', JSON.stringify(lastUpdate('project_statuses')))
+check('…and shows there', await waitFor(() => !!document.querySelector('[data-board-column="In Progress"]')?.textContent?.includes('In Review')))
+await click(button('Move Done left'))
+const colOrder = captured.rpcs.find((r) => r.name === 'board_columns_reorder')
+check('reordering sends every column, in the new order', JSON.stringify(colOrder?.args?.p_ids) ===
+  '["col-web-todo","col-web-doing","col-web-done","col-web-review"]', JSON.stringify(colOrder))
+await click(button('Add column'))
+await type('Name', 'Blocked', dialog()!)
+await type('WIP limit', '3', dialog()!)
+await click(button('Save', dialog()!))
+check('a column is added with its limit', JSON.stringify(lastInsert('board_columns')) === '{"name":"Blocked","wip_limit":3,"project_id":"pr-web"}',
+  JSON.stringify(lastInsert('board_columns')))
 
 // ---------------- fields ----------------
 reset()
@@ -135,11 +193,17 @@ await click(button('Create project'))
 await type('Name', 'Mobile App')
 check('a key is suggested from the name', (labelled('Key', dialog()!) as HTMLInputElement | null)?.value === 'MA' ||
   !!dialog()?.querySelector('input[value="MA"]'))
-await choose('Type', 'Kanban')
+check('a new project starts with every feature off: the board and cycles to turn on here', checkbox('Board')?.checked === false &&
+  checkbox('Cycles')?.checked === false)
+await click(checkbox('Cycles'))
 await click(button('Create', dialog()!))
 const create = captured.rpcs.find((r) => r.name === 'project_create')
-check('it is created through project_create', create?.args?.p_key === 'MA' && create.args.p_name === 'Mobile App' && create.args.p_kind === 'kanban' &&
+check('it is created through project_create, with every feature off but what was turned on', create?.args?.p_key === 'MA' &&
+  create.args.p_name === 'Mobile App' && JSON.stringify(create.args.p_disabled_features) === '["board","tests","timeline","calendar","releases","docs"]' &&
   create.args.p_visibility === 'private', JSON.stringify(create))
+check('…and opens on its summary and worklog, with its cycles', await waitFor(() =>
+  [...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent).join() === 'Summary,Worklog,Cycles,Settings'),
+  [...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent).join())
 check('…and opens', await waitFor(() => location.pathname === '/projects/MA'), location.pathname)
 
 // ---------------- the admin's people ----------------

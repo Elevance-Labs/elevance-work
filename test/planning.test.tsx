@@ -1,37 +1,77 @@
-// The board and the backlog: what each shows, moving issues between columns
-// and sprints (by each card's menu, as on a phone), and a sprint from
-// creation through start to completion.
-import { setupDom, reporter, text, button, buttons, click, dialog, type, typeInto, choose, labelled, submit, menuItem, freezeToday, waitFor } from './setup'
+// The worklog, the Board and cycles: what each shows, who moves issues
+// between them (admins and managers; members propose to Triage), moving
+// cards across the board's columns (by each card's menu, as on a phone), and
+// a cycle's own board.
+import { setupDom, reporter, text, button, click, dialog, type, typeInto, choose, labelled, submit, menuItem, freezeToday, waitFor, settleLazy, field, options } from './setup'
 setupDom()
 
-const { mountApp } = await import('./app')
+const { mountApp, location } = await import('./app')
 const { reset, signInAs, captured, failNext, table, PEOPLE, TODAY } = await import('./mockSupabase')
 
 const { check, done } = reporter()
 freezeToday(TODAY)
 
 const column = (name: string) => document.querySelector(`[data-column="${name}"]`)
+const columns = () => [...document.querySelectorAll('[data-column]')].map((c) => c.getAttribute('data-column')).join()
 const list = (name: string) => document.querySelector(`[data-list="${name}"]`)
 const lastUpdate = (t: string) => captured.updates.filter((u) => u.table === t).at(-1)
+const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent).join()
+const group = (name: string) => document.querySelector(`[data-group="${name}"]`)
+const groups = () => [...document.querySelectorAll('[data-group]')].map((g) => g.getAttribute('data-group')).join()
+// The cycle select's options carry a second line (state or dates).
+const pickCycle = async (name: string) => {
+  field('Cycle')?.querySelector('[role="combobox"]')?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  await waitFor(() => options().length > 0)
+  await click(options().find((o) => o.querySelector('p')?.textContent === name))
+}
+const closeMenu = async () => {
+  document.querySelector('[role="menu"]')?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await waitFor(() => !document.querySelector('[role="menu"]'))
+}
 
-// ---------------- the Scrum board ----------------
+// ---------------- a cycle ----------------
 reset()
 signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/board')
-check('the board shows the active sprint', text().includes('WEB Sprint 1') && text().includes('Ship the hero'))
-check('…its issues in their status columns',
+await mountApp('/projects/WEB/cycles')
+check('Cycles opens on the current cycle, its goal and how far along it is', await waitFor(() => text().includes('Hero banner')) &&
+  !!document.querySelector('[data-cycle="Cycle 1"]') && text().includes('Ship the hero') && text().includes('1 of 3 done') &&
+  text().includes('2 of 7 points'), text().slice(0, 400))
+const segments = () => [...document.querySelectorAll<HTMLElement>('[data-segment]')].map((x) => `${x.dataset.segment}:${x.style.flexGrow}`).join()
+check('…its bar coloured by status category: done green, in progress blue, to do gray',
+  segments() === 'done:1,in_progress:1,todo:1' && text().includes('1 in progress') &&
+  !!document.querySelector('[role="img"][aria-label="1 done, 1 in progress, 1 to do"]'), segments())
+check('…as a list grouped by status, in workflow order, by default',
+  groups() === 'To Do,In Progress,Done' && !!group('In Progress')?.textContent?.includes('Hero banner') &&
+  !!group('Done')?.textContent?.includes('Fix the footer links') && !column('In Progress') &&
+  button('List')?.getAttribute('aria-pressed') === 'true', groups())
+check('…the bar picks the cycle: upcoming, current, then past', !!field('Cycle') && !text().includes('rolls into the next') && !button('Change'))
+await choose('Group by', 'Assignee')
+check('…or grouped by assignee, each in status order', groups() === 'Amna Khan,Sara Iqbal,Unassigned' &&
+  !!group('Sara Iqbal')?.textContent?.includes('Hero banner'), groups())
+await choose('Group by', 'Epic')
+check('…or by epic', groups().includes('No epic') && groups().split(',').length >= 2, groups())
+await choose('Group by', 'Status')
+await click(button('Move WEB-2'))
+check('…each row with the card\'s menu', menuItems().includes('In Review') && menuItems().includes('To the top'), menuItems())
+await closeMenu()
+await click(button('Board'))
+check('…or on the board, remembered in this browser', await waitFor(() => !!column('In Progress')) && !group('In Progress') &&
+  window.localStorage.getItem('elevance.work.cycle-view') === 'board')
+check('…its issues in the board\'s columns',
   !!column('In Progress')?.textContent?.includes('Hero banner') && !!column('Done')?.textContent?.includes('Fix the footer links'))
 check('…sub-tasks as cards too', !!column('To Do')?.textContent?.includes('Headline copy'))
-check('…but not what is outside the sprint', !text().includes('Pricing page') && !text().includes('Launch the new site'))
-check('the board reads only the sprint’s issues',
-  captured.selects.some((s) => s.table === 'issues' && JSON.stringify(s.filters).includes('["sprint_id","eq","sp-1"]')))
-check('it listens for other people’s changes', captured.channels.includes('board:pr-web'))
+check('…but not what is outside the cycle', !text().includes('Pricing page') && !text().includes('Launch the new site'))
+check('it reads only the cycle\'s issues',
+  captured.selects.some((s) => s.table === 'issues' && JSON.stringify(s.filters).includes('["cycle_id","eq","cy-1"]')))
+check('it listens for other people\'s changes', captured.channels.includes('board:pr-web:cy-1'))
 check('a column shows its count against its WIP limit', text().includes('1 / 2'))
 
 await click(button('Move WEB-2'))
+check('a member\'s card menu moves it across the board, not elsewhere', menuItems().includes('In Review') && !menuItems().includes('Worklog'),
+  menuItems())
 await click(menuItem('In Review'))
 const move = lastUpdate('issues')
-check('a card’s menu moves it to another status', move?.values.status_id === 'st-web-review' && typeof move.values.rank === 'number' &&
+check('a card\'s menu moves it to another column', move?.values.status_id === 'st-web-review' && typeof move.values.rank === 'number' &&
   JSON.stringify(move.filters) === '[["id","eq","i-web-2"]]', JSON.stringify(move))
 check('…and it shows there at once', !!column('In Review')?.textContent?.includes('Hero banner'))
 
@@ -44,112 +84,187 @@ check('a refused move goes back, and says why',
 await typeInto('Filter this board', 'footer')
 check('the quick filter narrows the cards', !text().includes('Hero banner') && text().includes('Fix the footer links'))
 await typeInto('Filter this board', '')
-await click(button('Only my issues'))
-check('“Only my issues” keeps yours', text().includes('Hero banner') && !text().includes('Headline copy'))
-
-// Lanes by assignee
-await click(button('Only my issues'))
+// As seen: an avatar group lays its avatars out in reverse (row-reverse).
+const avatars = () => [...[...document.querySelectorAll('.MuiAvatarGroup-root button[aria-label^="Only "]')].reverse(),
+  ...document.querySelectorAll('button[aria-label="Only unassigned"]')].map((b) => b.getAttribute('aria-label')).join()
+check('the board filters by person, as Jira: you first, then by name, Unassigned last; no “Only my issues”',
+  avatars() === 'Only Sara Iqbal,Only Amna Khan,Only unassigned' && !button('Only my issues'), avatars())
+await click(button('Only Sara Iqbal'))
+check('…your avatar keeps yours', text().includes('Hero banner') && !text().includes('Headline copy') &&
+  button('Only Sara Iqbal')?.getAttribute('aria-pressed') === 'true')
+await click(button('Only unassigned'))
+check('…and Unassigned adds what nobody has', text().includes('Hero banner') && text().includes('Fix the footer links') &&
+  !text().includes('Headline copy'))
+await click(button('Only Sara Iqbal'))
+await click(button('Only unassigned'))
 await choose('Group by', 'Assignee')
 check('lanes by assignee', text().includes('Sara Iqbal') && text().includes('Amna Khan') && text().includes('Unassigned'))
 
-// No active sprint
-reset()
-table('sprints').find((s) => s.id === 'sp-1')!.state = 'closed'
-signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/board')
-check('with no active sprint, the board points to the backlog', text().includes('No active sprint') && text().includes('backlog'))
+await pickCycle('Cycle 2')
+check('the upcoming cycle is a click away, empty until planned', await waitFor(() => !!document.querySelector('[data-cycle="Cycle 2"]')) &&
+  location.search === '?cycle=2' && text().includes('Nothing planned yet.') && !text().includes('Hero banner'), location.search)
+check('a member names no cycle', !button('Edit Cycle 2'))
 
-// ---------------- the Kanban board ----------------
+reset()
+table('cycles').find((c) => c.id === 'cy-1')!.state = 'past'
+table('cycles').push({ id: 'cy-3', project_id: 'pr-web', number: 3, name: 'Cycle 3', goal: '', state: 'current', start_date: '2026-10-21',
+  end_date: '2026-11-03', started_at: '2026-10-21T00:00:00Z', completed_at: null, created_at: '2026-10-21T00:00:00Z' })
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/cycles?cycle=1')
+check('a past cycle opens by its number', await waitFor(() => !!document.querySelector('[data-cycle="Cycle 1"]')) &&
+  text().includes('Ended') && text().includes('Past') && !button('Edit Cycle 1'))
+field('Cycle')?.querySelector('[role="combobox"]')?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+await waitFor(() => options().length > 0)
+check('…and the select lists the cycles: upcoming, current, then past, latest first',
+  options().map((o) => o.querySelector('p')?.textContent).join() === 'Cycle 2,Cycle 3,Cycle 1',
+  options().map((o) => o.textContent).join())
+document.querySelector('[role="listbox"]')?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+await waitFor(() => !options().length)
+
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/cycles')
+await waitFor(() => text().includes('Hero banner'))
+await click(button('Edit Cycle 1'))
+await type('Name', 'Launch week', dialog()!)
+await click(button('Save', dialog()!))
+check('an admin or manager names a cycle', JSON.stringify(lastUpdate('cycles')?.values) === '{"name":"Launch week","goal":"Ship the hero"}',
+  JSON.stringify(lastUpdate('cycles')))
+await click(button('Move WEB-2'))
+check('…and a card\'s menu sends it elsewhere', menuItems().includes('Worklog') && menuItems().includes('Board') &&
+  menuItems().includes('Cycle 2 (upcoming)') && !menuItems().includes('Cycle 1 (current)'), menuItems())
+await click(menuItem('Worklog'))
+check('…back to the worklog, leaving the cycle', JSON.stringify(lastUpdate('issues')?.values) === '{"place":"worklog","cycle_id":null}' &&
+  await waitFor(() => !text().includes('Hero banner')), JSON.stringify(lastUpdate('issues')))
+
+// A restricted workflow: only its moves are offered.
+reset()
+table('projects').find((p) => p.id === 'pr-web')!.restricted_workflow = true
+table('status_transitions').push({ project_id: 'pr-web', from_status_id: 'st-web-doing', to_status_id: 'st-web-review' })
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/cycles')
+await waitFor(() => text().includes('Hero banner'))
+await click(button('Move WEB-2'))
+const item = (label: string) => [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === label)
+check('a restricted workflow offers only its moves', item('In Review')?.getAttribute('aria-disabled') !== 'true' &&
+  item('Done')?.getAttribute('aria-disabled') === 'true' && item('To Do')?.getAttribute('aria-disabled') === 'true')
+await closeMenu()
+await mountApp('/projects/WEB/cycles?issue=WEB-2')
+await settleLazy()
+await waitFor(() => !!dialog()?.textContent?.includes('Hero banner'))
+const statusCombo = [...dialog()!.querySelectorAll('.MuiFormLabel-root')].find((l) => l.textContent?.trim() === 'Status')?.closest('.MuiFormControl-root')
+statusCombo?.querySelector('[role="combobox"]')?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+check('…the issue view too: where it is, and where it may go', await waitFor(() =>
+  [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent).join() === 'In Progress,In Review'),
+  [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent).join())
+
+// ---------------- the Board ----------------
 reset()
 table('issues').push({ ...table('issues').find((i) => i.key === 'OPS-2')!, id: 'i-ops-3', number: 3, key: 'OPS-3', title: 'Old and done',
   status_id: 'st-ops-done', resolved_at: '2026-09-01T10:00:00Z' })
+// Doing shares the To Do column, renamed Open.
+table('board_columns').find((c) => c.id === 'col-ops-todo')!.name = 'Open'
+table('project_statuses').find((s) => s.id === 'st-ops-doing')!.column_id = 'col-ops-todo'
+table('board_columns').splice(table('board_columns').findIndex((c) => c.id === 'col-ops-doing'), 1)
 signInAs(PEOPLE.member)
 await mountApp('/projects/OPS/board')
-check('a Kanban board shows everything open', text().includes('Laptop for Hina') && text().includes('Renew the domain'))
-check('…asking only for unresolved or recently resolved work',
-  captured.selects.some((s) => s.table === 'issues' &&
+check('the Board shows what was pushed to it, in its own columns', await waitFor(() => text().includes('Laptop for Hina')) &&
+  columns() === 'Open,Done', columns())
+check('…a column holding two statuses shows both', !!column('Open')?.textContent?.includes('Laptop for Hina') &&
+  !!column('Open')?.textContent?.includes('Renew the domain'))
+check('…asking only for the board\'s unresolved or recently resolved work',
+  captured.selects.some((s) => s.table === 'issues' && JSON.stringify(s.filters).includes('["place","eq","board"]') &&
     JSON.stringify(s.filters).includes('[["resolved_at","is",null],["resolved_at","gte","2026-10-07"]]')),
   JSON.stringify(captured.selects.filter((s) => s.table === 'issues').map((s) => s.filters)))
 check('…so work done weeks ago has dropped off', !text().includes('Old and done'))
+await click(button('Move OPS-1'))
+check('a card\'s menu names each status in a shared column', menuItems().includes('Open: Doing') && menuItems().includes('Done'), menuItems())
+await click(menuItem('Open: Doing'))
+check('…and moves it to that status', lastUpdate('issues')?.values.status_id === 'st-ops-doing', JSON.stringify(lastUpdate('issues')))
 await click(button('Create issue'))
 check('“Create issue” in the first column opens the create dialog there', await waitFor(() => dialog()?.textContent?.includes('Create issue')))
+check('…which tells a member it goes to Triage', !!dialog()?.querySelector('[data-testid="goes-to-triage"]'))
 
-// ---------------- the backlog ----------------
+reset()
+table('project_statuses').find((s) => s.id === 'st-ops-doing')!.column_id = null
+signInAs(PEOPLE.admin)
+await mountApp('/projects/OPS/board')
+check('issues in a status off the board are counted, not lost', await waitFor(() => text().includes('Laptop for Hina')) &&
+  text().includes('1 issue is in a status that isn’t on the board (Doing)') && !text().includes('Renew the domain'))
+
+// ---------------- the worklog, as a member ----------------
 reset()
 signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/backlog')
-check('the backlog lists the active sprint, the planned one, then the backlog',
-  !!list('WEB Sprint 1') && !!list('WEB Sprint 2') && !!list('Backlog'))
-check('…with unplanned work in the backlog', !!list('Backlog')?.textContent?.includes('Pricing page') &&
-  !!list('Backlog')?.textContent?.includes('Contact form'))
-check('…but not epics or sub-tasks, which aren’t planned', !list('Backlog')?.textContent?.includes('Launch the new site') &&
-  !list('WEB Sprint 1')?.textContent?.includes('Headline copy'))
-check('a planned sprint can’t start while one is active', (buttons('Start sprint')[0] as HTMLButtonElement | undefined)?.disabled === true)
+await mountApp('/projects/WEB/worklog')
+check('the worklog lists Triage, then the Worklog', await waitFor(() => !!list('Triage') && !!list('Worklog')))
+check('…accepted work in the Worklog', !!list('Worklog')?.textContent?.includes('Pricing page') &&
+  !!list('Worklog')?.textContent?.includes('Contact form'))
+check('…but not epics, sub-tasks, or what\'s planned', !list('Worklog')?.textContent?.includes('Launch the new site') &&
+  !text().includes('Headline copy') && !text().includes('Hero banner'))
+check('…and Triage says what it is for', !!list('Triage')?.textContent?.includes('What members add lands here'))
+await click(button('Move WEB-5'))
+check('a member\'s row menu doesn\'t move it', !menuItems().includes('Board') && !menuItems().includes('Triage') && menuItems().includes('Add to epic…'),
+  menuItems())
+await closeMenu()
+check('…nor offers Create issue in the Worklog', !button('Create issue', list('Worklog')!))
+await click(button('Propose an issue', list('Triage')!))
+await typeInto('New issue summary', 'Dark mode', list('Triage')!)
+await submit(labelled('New issue summary', list('Triage')!))
+const proposed = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.rows[0]
+check('a member proposes an issue to Triage', proposed?.title === 'Dark mode' && proposed.place === 'triage' && proposed.type_id === 't-story',
+  JSON.stringify(proposed))
+check('…and it\'s listed there', !!list('Triage')?.textContent?.includes('Dark mode'))
+
+// ---------------- the worklog, as an admin or manager ----------------
+reset()
+const base = table('issues').find((i) => i.key === 'WEB-6')!
+table('issues').push({ ...base, id: 'i-web-7', number: 7, key: 'WEB-7', title: 'Dark mode', place: 'triage', rank: 9000 },
+  { ...base, id: 'i-web-8', number: 8, key: 'WEB-8', title: 'Spam idea', place: 'triage', rank: 9100 })
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/worklog')
+await waitFor(() => !!list('Triage')?.textContent?.includes('Dark mode'))
+await click(button('Move WEB-7'))
+check('a triage row can go to the worklog, the board or a cycle, or be declined',
+  ['Worklog', 'Board', 'Cycle 1 (current)', 'Cycle 2 (upcoming)', 'Decline…'].every((x) => menuItems().includes(x)), menuItems())
+await click(menuItem('Worklog'))
+check('accepting puts it in the worklog, at the top', lastUpdate('issues')?.values.place === 'worklog' &&
+  (lastUpdate('issues')?.values.rank as number) < 5 * 1024 && !!list('Worklog')?.textContent?.includes('Dark mode'), JSON.stringify(lastUpdate('issues')))
+
+await click(button('Move WEB-8'))
+await click(menuItem('Decline…'))
+check('declining asks first', await waitFor(() => !!dialog()?.textContent?.includes('Decline WEB-8?')))
+await click(button('Decline', dialog()!))
+check('…then deletes it', captured.deletes.some((d) => d.table === 'issues' && JSON.stringify(d.filters).includes('i-web-8')) &&
+  await waitFor(() => !text().includes('Spam idea')), JSON.stringify(captured.deletes))
 
 await click(button('Move WEB-5'))
-await click(menuItem('WEB Sprint 2'))
-check('a row’s menu plans it into a sprint', lastUpdate('issues')?.values.sprint_id === 'sp-2', JSON.stringify(lastUpdate('issues')))
-check('…and it moves there', !!list('WEB Sprint 2')?.textContent?.includes('Pricing page'))
+check('a worklog row isn\'t declined', !menuItems().includes('Decline…'))
+await click(menuItem('Cycle 2 (upcoming)'))
+check('a row\'s menu plans it into a cycle', JSON.stringify(lastUpdate('issues')?.values) === '{"place":"cycle","cycle_id":"cy-2"}',
+  JSON.stringify(lastUpdate('issues')))
+check('…and it leaves the worklog', await waitFor(() => !list('Worklog')?.textContent?.includes('Pricing page')))
 
-await click(button('Create sprint'))
-const newSprint = captured.inserts.find((i) => i.table === 'sprints')?.rows[0]
-check('Create sprint adds the next one, named for the project', newSprint?.name === 'WEB Sprint 3' && newSprint.project_id === 'pr-web',
-  JSON.stringify(newSprint))
-check('…and shows it', await waitFor(() => !!list('WEB Sprint 3')))
-
-// Quick create in the backlog
-const backlog = list('Backlog')!
-await click(button('Create issue', backlog))
-await typeInto('New issue summary', 'Newsletter signup', list('Backlog')!)
-await submit(labelled('New issue summary', list('Backlog')!))
+await click(button('Create issue', list('Worklog')!))
+await typeInto('New issue summary', 'Newsletter signup', list('Worklog')!)
+await submit(labelled('New issue summary', list('Worklog')!))
 const quick = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.rows[0]
-check('an issue is created right in the backlog', quick?.title === 'Newsletter signup' && quick.sprint_id === null && quick.type_id === 't-story',
-  JSON.stringify(quick))
-check('…and listed there', !!list('Backlog')?.textContent?.includes('Newsletter signup'))
+check('an admin creates right in the worklog', quick?.title === 'Newsletter signup' && quick.place === 'worklog', JSON.stringify(quick))
+check('…and it\'s listed there', !!list('Worklog')?.textContent?.includes('Newsletter signup'))
 
-// Complete the active sprint
-await click(button('Complete sprint'))
-check('completing tells you what is done and what isn’t', /1 issue done \(2 points\),\s*1 still open/.test(dialog()?.textContent ?? ''), dialog()?.textContent ?? '')
-await choose('Move the open issues to', 'WEB Sprint 2')
-await click(button('Complete sprint', dialog()!))
-const completeCall = captured.rpcs.find((r) => r.name === 'sprint_complete')
-check('it calls sprint_complete with where the open work goes', completeCall?.args?.p_sprint === 'sp-1' && completeCall.args.p_move_to === 'sp-2',
-  JSON.stringify(completeCall))
-check('…and the sprint leaves the backlog', await waitFor(() => !list('WEB Sprint 1')))
-check('…its open work now in the next sprint', !!list('WEB Sprint 2')?.textContent?.includes('Hero banner'))
-
-// Start the next one
-await click(buttons('Start sprint')[0])
-check('starting asks for dates, from today for two weeks', !!dialog()?.querySelector(`input[value="${TODAY}"]`) &&
-  !!dialog()?.querySelector('input[value="2026-11-03"]'))
-await type('Sprint goal', 'Pricing and contact')
-await click(button('Start', dialog()!))
-const startCall = captured.rpcs.find((r) => r.name === 'sprint_start')
-check('it calls sprint_start with the dates and goal', startCall?.args?.p_sprint === 'sp-2' && startCall.args.p_start === TODAY &&
-  startCall.args.p_end === '2026-11-03' && startCall.args.p_goal === 'Pricing and contact', JSON.stringify(startCall))
-check('…and it shows as active', await waitFor(() => list('WEB Sprint 2')?.textContent?.includes('Active')))
-
-// Deleting a planned sprint
-const third = table('sprints').find((x) => x.name === 'WEB Sprint 3')!.id
-await click(button('WEB Sprint 3 actions'))
-await click(menuItem('Delete sprint'))
-await click(button('Delete', dialog()!))
-check('a planned sprint can be deleted', captured.deletes.some((d) => d.table === 'sprints' && JSON.stringify(d.filters) === `[["id","eq","${third}"]]`))
-
-// ---------------- the backlog's quick filters and epics ----------------
+// ---------------- the worklog's quick filters and epics ----------------
 reset()
 table('issues').find((i) => i.key === 'WEB-6')!.updated_at = `${TODAY}T09:00:00Z`
+table('issues').find((i) => i.key === 'WEB-6')!.parent_id = 'i-web-1'
 signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/backlog')
+await mountApp('/projects/WEB/worklog')
 const lists = () => [...document.querySelectorAll('[data-list]')].map((l) => l.textContent).join(' ')
 const panel = () => document.querySelector('aside[aria-label="Epics"]')
 const menuItemWith = (words: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes(words))
 
-check('a row shows its epic', !!list('WEB Sprint 1')?.querySelector('[data-issue="WEB-2"]')?.textContent?.includes('Launch the new site'))
+check('a row shows its epic', await waitFor(() => !!list('Worklog')?.querySelector('[data-issue="WEB-6"]')?.textContent?.includes('Launch the new site')))
 await click(button('Only my issues'))
-check('“Only my issues” keeps yours in every list', lists().includes('Hero banner') && lists().includes('Pricing page') &&
-  !lists().includes('Contact form'))
+check('“Only my issues” keeps yours', lists().includes('Pricing page') && !lists().includes('Contact form'))
 await click(button('Only my issues'))
 await click(button('Recently updated'))
 check('“Recently updated” keeps what changed in the last day', lists().includes('Contact form') && !lists().includes('Pricing page'))
@@ -162,50 +277,51 @@ await click(button('Clear filters'))
 check('the Epics panel starts closed', !panel())
 await click(button('Epics'))
 check('“Epics” opens the panel with each epic and its progress', !!panel()?.textContent?.includes('Launch the new site') &&
-  !!panel()?.textContent?.includes('0 of 1 done'), panel()?.textContent ?? '')
+  !!panel()?.textContent?.includes('0 of 2 done'), panel()?.textContent ?? '')
 check('…remembered in this browser', window.localStorage.getItem('elevance.work.backlog-epics') === '1')
 await click(button('Epic Launch the new site'))
-check('an epic in the panel filters the lists to its issues', lists().includes('Hero banner') && !lists().includes('Pricing page'))
+check('an epic in the panel filters the lists to its issues', lists().includes('Contact form') && !lists().includes('Pricing page'))
 check('…and says so beside the filters', text().includes('Epic: Launch the new site'))
 await click(button('Issues without epic'))
-check('“Issues without epic” keeps the rest', !lists().includes('Hero banner') && lists().includes('Pricing page'))
+check('“Issues without epic” keeps the rest', !lists().includes('Contact form') && lists().includes('Pricing page'))
 await click(button('All issues'))
-check('“All issues” lifts the epic filter', lists().includes('Hero banner') && lists().includes('Pricing page'))
+check('“All issues” lifts the epic filter', lists().includes('Contact form') && lists().includes('Pricing page'))
 
 await click(button('Move WEB-5'))
 await click(menuItem('Add to epic…'))
 await click(menuItemWith('Launch the new site'))
 check('a row’s menu puts it under an epic', lastUpdate('issues')?.values.parent_id === 'i-web-1' &&
   JSON.stringify(lastUpdate('issues')?.filters) === '[["id","eq","i-web-5"]]', JSON.stringify(lastUpdate('issues')))
-check('…and the row shows it', !!list('Backlog')?.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('Launch the new site'))
-check('…and the panel counts it', !!panel()?.textContent?.includes('0 of 2 done'), panel()?.textContent ?? '')
+check('…and the row shows it', !!list('Worklog')?.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('Launch the new site'))
+check('…and the panel counts it', !!panel()?.textContent?.includes('0 of 3 done'), panel()?.textContent ?? '')
 
 const openEpic = panel()?.querySelector<HTMLAnchorElement>('a[aria-label="Open WEB-1"]')
 check('each epic in the panel has an icon that opens it', !!openEpic && openEpic.getAttribute('href')?.includes('issue=WEB-1') === true,
   openEpic?.getAttribute('href') ?? 'none')
 check('…beside its filter button, not inside it', !openEpic?.closest('button'))
-await click(button('Epic Launch the new site: change', list('Backlog')!))
+await click(button('Epic Launch the new site: change', list('Worklog')?.querySelector('[data-issue="WEB-5"]') ?? undefined))
 const openFromMenu = menuItem('Open WEB-1')
 check('a row’s epic menu opens the epic too', openFromMenu?.getAttribute('href')?.includes('issue=WEB-1') === true,
   openFromMenu?.getAttribute('href') ?? 'none')
 await click(menuItem('Remove from epic'))
 check('the epic chip takes it out again', lastUpdate('issues')?.values.parent_id === null, JSON.stringify(lastUpdate('issues')))
-check('…and the chip goes', !list('Backlog')?.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('Launch the new site'))
+check('…and the chip goes', !list('Worklog')?.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('Launch the new site'))
 
 failNext('issues.update', { code: '23514', message: 'Only an epic can be the parent of this issue.' })
-await click(button('Move WEB-6'))
+await click(button('Move WEB-5'))
 await click(menuItem('Add to epic…'))
 await click(menuItemWith('Launch the new site'))
 check('a refused epic goes back, and says why', text().includes('Only an epic can be the parent of this issue.') &&
-  !list('Backlog')?.querySelector('[data-issue="WEB-6"]')?.textContent?.includes('Launch the new site'))
+  !list('Worklog')?.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('Launch the new site'))
 
 await click(button('Create epic'))
 await typeInto('New epic name', 'Checkout')
 await submit(labelled('New epic name'))
 const newEpic = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.rows[0]
 check('“Create epic” adds an epic to the project', newEpic?.title === 'Checkout' && newEpic.type_id === 't-epic' &&
-  newEpic.project_id === 'pr-web' && !newEpic.sprint_id, JSON.stringify(newEpic))
-check('…listed in the panel, not planned', !!panel()?.textContent?.includes('Checkout') && !lists().includes('Checkout'))
+  newEpic.project_id === 'pr-web' && !newEpic.cycle_id, JSON.stringify(newEpic))
+check('…listed in the panel, and (a member\'s) in Triage to be accepted', !!panel()?.textContent?.includes('Checkout') &&
+  !!list('Triage')?.textContent?.includes('Checkout') && !list('Worklog')?.textContent?.includes('Checkout'))
 
 await click(button('Close the epics panel'))
 check('the panel closes', !panel() && window.localStorage.getItem('elevance.work.backlog-epics') === '0')
@@ -218,14 +334,21 @@ await press('e')
 check('E opens the epics panel', await waitFor(() => !!panel()))
 await press('e')
 check('…and E again closes it', await waitFor(() => !panel()))
-await press('e', labelled('Search the backlog')!)
+await press('e', labelled('Search the worklog')!)
 await press('e', document.body, { metaKey: true })
 check('…but not while typing, nor with Cmd', !panel())
 
 // ---------------- selecting issues and moving them together ----------------
 reset()
 signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/backlog')
+await mountApp('/projects/WEB/worklog')
+await waitFor(() => !!list('Worklog'))
+check('a member selects nothing (only admins and managers move issues)', !document.querySelector('[aria-label^="Select WEB-"]'))
+
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/worklog')
+await waitFor(() => !!list('Worklog')?.textContent?.includes('Pricing page'))
 const row = (key: string) => document.querySelector<HTMLElement>(`[data-list] [data-issue="${key}"]`)
 const clickRow = async (key: string, extra: MouseEventInit = {}) => {
   row(key)!.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, ...extra }))
@@ -240,38 +363,53 @@ check('a click on a row selects it', row('WEB-5')?.getAttribute('aria-selected')
 await clickRow('WEB-6', { ctrlKey: true })
 check('Cmd/Ctrl-click adds another', !!bar()?.textContent?.includes('2 issues selected') && !!bar()?.textContent?.includes('4 points'),
   bar()?.textContent ?? '')
-await clickRow('WEB-2')
-check('a plain click selects only that one', !!bar()?.textContent?.includes('1 issue selected') && row('WEB-5')?.getAttribute('aria-selected') === 'false')
-await clickRow('WEB-2')
+await clickRow('WEB-5')
+check('a plain click selects only that one', !!bar()?.textContent?.includes('1 issue selected') && row('WEB-6')?.getAttribute('aria-selected') === 'false')
+await clickRow('WEB-5')
 check('…and clicking it again lets it go', !bar())
 
 await click(labelled('Select WEB-5'))
 await click(labelled('Select WEB-6'))
 check('each row’s checkbox adds it', !!bar()?.textContent?.includes('2 issues selected'))
+check('…and the bar only declines what is in Triage', !button('Decline', bar()!))
 let n0 = captured.updates.filter((u) => u.table === 'issues').length
 await click(button('Move to', bar()!))
-await click(menuItem('WEB Sprint 2'))
+await click(menuItem('Triage'))
 const moved = updatesSince(n0)
-check('the bar moves them all into a sprint', moved.length === 2 && moved.every((u) => u.values.sprint_id === 'sp-2') &&
+check('the bar moves them all together', moved.length === 2 && moved.every((u) => u.values.place === 'triage') &&
   JSON.stringify(moved.map((u) => u.filters[0][2])) === '["i-web-5","i-web-6"]', JSON.stringify(moved))
 check('…keeping their order', (moved[0].values.rank as number) < (moved[1].values.rank as number))
-check('…and they show there, still selected', !!list('WEB Sprint 2')?.textContent?.includes('Pricing page') &&
-  !!list('WEB Sprint 2')?.textContent?.includes('Contact form') && !!bar()?.textContent?.includes('2 issues selected'))
+check('…and they show there, still selected', !!list('Triage')?.textContent?.includes('Pricing page') &&
+  !!list('Triage')?.textContent?.includes('Contact form') && !!bar()?.textContent?.includes('2 issues selected'))
+check('…which, all in Triage, can be declined together', !!button('Decline', bar()!))
 
 n0 = captured.updates.filter((u) => u.table === 'issues').length
 await click(button('Move WEB-6'))
-check('a selected row’s menu speaks for the selection', !!menuItem('Backlog') &&
+check('a selected row’s menu speaks for the selection', !!menuItem('Worklog') &&
   [...document.querySelectorAll('[role="menu"] li')].some((li) => li.textContent === 'Move 2 issues to'))
-await click(menuItem('Backlog'))
-check('…and moves them all', updatesSince(n0).length === 2 && updatesSince(n0).every((u) => u.values.sprint_id === null) &&
-  !!list('Backlog')?.textContent?.includes('Pricing page') && !!list('Backlog')?.textContent?.includes('Contact form'))
+await click(menuItem('Worklog'))
+check('…and moves them all', updatesSince(n0).length === 2 && updatesSince(n0).every((u) => u.values.place === 'worklog') &&
+  !!list('Worklog')?.textContent?.includes('Pricing page') && !!list('Worklog')?.textContent?.includes('Contact form'))
 
 n0 = captured.updates.filter((u) => u.table === 'issues').length
 await click(button('Epic', bar()!))
 await click(menuItemWith('Launch the new site'))
 check('the bar puts them all under an epic', updatesSince(n0).length === 2 && updatesSince(n0).every((u) => u.values.parent_id === 'i-web-1'))
 
-await clickRow('WEB-5', { shiftKey: true })
+n0 = captured.updates.filter((u) => u.table === 'issues').length
+await click(button('Move to', bar()!))
+await click(menuItem('Board'))
+check('…and pushes them on to the board', updatesSince(n0).length === 2 &&
+  updatesSince(n0).every((u) => JSON.stringify(u.values) === '{"place":"board","cycle_id":null}') &&
+  await waitFor(() => !list('Worklog')?.textContent?.includes('Pricing page')) && !bar(), JSON.stringify(updatesSince(n0)))
+
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/worklog')
+await waitFor(() => !!row('WEB-5'))
+await clickRow('WEB-5')
+await clickRow('WEB-6', { shiftKey: true })
+check('Shift-click selects the range', !!bar()?.textContent?.includes('2 issues selected'))
 document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 check('Esc clears the selection', await waitFor(() => !bar()))
 await click(labelled('Select WEB-5'))
@@ -281,14 +419,15 @@ check('…as does the bar’s close button', !bar())
 // ---------------- what a viewer can't do ----------------
 reset()
 signInAs(PEOPLE.viewer)
-await mountApp('/projects/WEB/backlog')
-check('a viewer sees the backlog', !!list('Backlog'))
-check('…with no planning controls', !button('Create sprint') && !button('Complete sprint') && !button('Create issue') &&
+table('issues').find((i) => i.key === 'WEB-6')!.parent_id = 'i-web-1'
+await mountApp('/projects/WEB/worklog')
+check('a viewer sees the worklog', await waitFor(() => !!list('Worklog')))
+check('…with no planning controls', !button('Create issue') && !button('Propose an issue') &&
   !document.querySelector('[aria-label^="Move WEB-"]'))
 await click(button('Epics'))
 check('…and selects nothing', !document.querySelector('[aria-label^="Select WEB-"]') && !row('WEB-5')?.hasAttribute('aria-selected'))
-check('…a row’s epic chip opens the epic', list('WEB Sprint 1')?.querySelector('[data-issue="WEB-2"] a[href*="issue=WEB-1"]')?.textContent === 'Launch the new site')
-check('…epics shown but not changed', !!list('WEB Sprint 1')?.textContent?.includes('Launch the new site') &&
+check('…a row’s epic chip opens the epic', list('Worklog')?.querySelector('[data-issue="WEB-6"] a[href*="issue=WEB-1"]')?.textContent === 'Launch the new site')
+check('…epics shown but not changed', !!list('Worklog')?.textContent?.includes('Launch the new site') &&
   !document.querySelector('[aria-label$=": change"]') && !button('Create epic') && !!document.querySelector('aside[aria-label="Epics"]'))
 
 done()

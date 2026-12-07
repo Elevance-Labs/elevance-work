@@ -1,11 +1,11 @@
 import { PRIORITY_LABELS, formatDate } from './constants'
 import type { Issue, IssueLevel, IssuePriority, IssueType, ProjectStatus, StatusCategory } from './types'
 
-// What lists, boards and the backlog select. The description is only read by
+// What lists, boards and the worklog select. The description is only read by
 // the issue view (ISSUE_DETAIL_COLUMNS), since it can be large.
 export const ISSUE_COLUMNS =
   'id, project_id, number, key, type_id, status_id, title, priority, assignee_id, reporter_id, parent_id, ' +
-  'sprint_id, release_id, story_points, start_date, due_date, labels, rank, custom, resolved_at, created_at, updated_at, ' +
+  'place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom, resolved_at, created_at, updated_at, ' +
   'flag_reason, flagged_by, flagged_at'
 export const ISSUE_DETAIL_COLUMNS = `${ISSUE_COLUMNS}, description, created_by`
 
@@ -20,7 +20,8 @@ export type IssueWrite = Partial<
     | 'assignee_id'
     | 'reporter_id'
     | 'parent_id'
-    | 'sprint_id'
+    | 'place'
+    | 'cycle_id'
     | 'release_id'
     | 'story_points'
     | 'start_date'
@@ -103,7 +104,8 @@ export const HISTORY_FIELD_LABELS: Record<string, string> = {
   assignee: 'Assignee',
   priority: 'Priority',
   type: 'Type',
-  sprint: 'Sprint',
+  place: 'Place',
+  cycle: 'Cycle',
   release: 'Release',
   parent: 'Parent',
   story_points: 'Story points',
@@ -136,6 +138,7 @@ export function activityLine(a: { kind: 'change' | 'comment'; field: string | nu
   if (a.field === 'created') return 'created the issue'
   if (a.field === 'description') return 'updated the description'
   if (a.field === 'flag') return a.to_value ? 'flagged the issue' : 'removed the flag'
+  if (a.field === 'place') return `moved it to ${a.to_value}`
   const field = a.field ?? ''
   const label = HISTORY_FIELD_LABELS[field] ?? field
   return a.to_value === null || a.to_value === '' ? `cleared ${label}` : `set ${label} to ${historyValue(field, a.to_value)}`

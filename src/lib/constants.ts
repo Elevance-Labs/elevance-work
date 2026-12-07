@@ -4,11 +4,11 @@ import type {
   ChatEvent,
   DocType,
   IssuePriority,
+  IssuePlace,
   LinkKind,
-  ProjectKind,
   ProjectRole,
   ReleaseStatus,
-  SprintState,
+  CycleState,
   StatusCategory,
   WorkspaceChatEvent,
 } from './types'
@@ -17,7 +17,7 @@ export const APP_NAME = 'Elevance Work'
 export const COMPANY_NAME = 'Elevance Labs'
 export const COMPANY_DOMAIN = 'elevancelabs.com'
 // The company's day: what "today" and all-day events go by (mirrored by
-// the schema and calendar-sync).
+// the schema's cycles_sync and calendar-sync).
 export const COMPANY_TIME_ZONE = 'Asia/Karachi'
 
 export const APP_ROLE_LABELS: Record<AppRole, string> = { admin: 'Workspace admin', member: 'Member' }
@@ -33,15 +33,16 @@ export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
 
 export const PROJECT_ROLE_HELP: Record<ProjectRole, string> = {
   admin: 'Everything a manager can, plus settings, people and workflow',
-  manager: 'Everything a member can, plus releases (notes, approvers, releasing) and deleting issues',
-  member: 'Creates and edits issues and plans sprints',
+  manager: 'Everything a member can, plus triage, planning (worklog, board, cycles), releases and deleting issues',
+  member: 'Proposes issues to Triage, adds sub-tasks, and works the board and cycles',
   viewer: 'Reads, comments and watches',
 }
 
-export const PROJECT_KIND_LABELS: Record<ProjectKind, string> = { scrum: 'Scrum', kanban: 'Kanban' }
-export const PROJECT_KIND_HELP: Record<ProjectKind, string> = {
-  scrum: 'Plan work into sprints from a backlog',
-  kanban: 'Work flows continuously across a board',
+export const PLACE_LABELS: Record<IssuePlace, string> = {
+  triage: 'Triage',
+  worklog: 'Worklog',
+  board: 'Board',
+  cycle: 'Cycle',
 }
 
 export const CATEGORY_LABELS: Record<StatusCategory, string> = {
@@ -82,10 +83,10 @@ export const PRIORITY_HEX: Record<IssuePriority, string> = {
   lowest: '#579dff',
 }
 
-export const SPRINT_STATE_LABELS: Record<SprintState, string> = {
-  future: 'Planned',
-  active: 'Active',
-  closed: 'Completed',
+export const CYCLE_STATE_LABELS: Record<CycleState, string> = {
+  upcoming: 'Upcoming',
+  current: 'Current',
+  past: 'Past',
 }
 
 export const RELEASE_STATUS_LABELS: Record<ReleaseStatus, string> = {
@@ -123,8 +124,8 @@ export const CHAT_EVENT_LABELS: Record<ChatEvent, string> = {
   status_changed: 'An issue changes status',
   issue_assigned: 'An issue is assigned',
   comment_added: 'Someone comments',
-  sprint_started: 'A sprint starts',
-  sprint_completed: 'A sprint is completed',
+  cycle_started: 'A cycle starts',
+  cycle_completed: 'A cycle ends',
   release_released: 'A release is released',
 }
 

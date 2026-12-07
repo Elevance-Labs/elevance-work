@@ -12,16 +12,23 @@ behaviour).
 
 - In-house **work tracker** for Elevance Labs (replaces Jira Software free tier).
   Sibling of `el-support` and `el-people`; same stack and conventions.
-- Modules: **projects** (Scrum / Kanban), **issues** (types by level, custom
+- Modules: **projects** (no kinds: Triage and a Worklog always; a Board
+  and/or Cycles as features), **issues** (types by level, custom
   fields, links, watchers, history, flags: held up, with a reason, tinted
-  everywhere listed), **board**, **backlog** (quick filters; an Epics panel, E; rows selected and moved together) and **sprints**,
+  everywhere listed; each in one **place**: triage, worklog, board or a
+  cycle, moved only by admins and managers; members propose to Triage),
+  **worklog** (Triage above the Worklog; accept / decline; quick filters; an Epics panel, E; rows selected and moved together),
+  **board** (custom columns, each holding one or more statuses),
+  **cycles** (Linear-style: back to back, a length per project, made and
+  rolled over by the database; past, current, one upcoming),
   **timeline** (epics), **releases** (rich-text notes on top, approvers
   who approve or reject, locked once approved; the Summary's outlook beside), **summary** (project intelligence: widgets a
   project's admins choose, incl. the classic reports; no Reports tab), **docs** (Google Drive),
-  **project features** (admins turn off Timeline, Calendar, Issues, Board, Releases, Docs),
+  **project features** (Board, Cycles, Tests, Timeline, Calendar, Releases, Docs; all off for a new project; no project Issues tab: the workspace list filters by project),
+  **workflow** (any status to any other, unless an admin restricts the moves: `status_transitions`, enforced by `issues_guard`),
   **tests** (each project's end-to-end test cases, `WEB-T12`, edited as a
   spreadsheet; grouped by type, level, area or issue; manual results per
-  environment; also on their issue; always on, not a feature; written by AI
+  environment; also on their issue; a feature (off hides it); written by AI
   tools, the Playwright reporter and CI through `qa-api` with API tokens:
   runs, script links, a case's history),
   **issue lists and saved filters** (pinned to the navigation per person), **calendar** (meetings only from each
@@ -57,12 +64,16 @@ behaviour).
   removed.
 - **Project access is one function.** `role_in_project` (workspace admin → admin
   everywhere; else membership; open project → viewer; archived → viewer at
-  most). Roles: admin (settings) › manager (releases; removing others' work)
-  › member (edits) › viewer (reads, comments). Policies use `can_view_project` /
+  most). Roles: admin (settings) › manager (releases; triage and placing
+  issues; naming cycles; removing others' work) › member (edits; proposes
+  to Triage) › viewer (reads, comments). Policies use `can_view_project` /
   `can_edit_project` / `can_manage_project` / `can_admin_project` /
   `can_view_issue` / `can_edit_issue`. Never inline a new rule in a policy.
 - **Business rules live in triggers.** `issues_guard` numbers issues, fills
-  defaults, enforces the hierarchy, sprint, release and assignee rules, checks
+  defaults, enforces the hierarchy, place (members add to Triage; only
+  managers move between places; sub-tasks follow; epics stay in Triage /
+  Worklog; no pushing into a Board or Cycles that are off; reopening from a
+  past cycle → worklog), cycle, release and assignee rules, checks
   custom values (`issue_custom_clean`), stamps `resolved_at` and a flag's
   who / when (a flag always has a reason).
   `issues_after_write` writes history, watchers, notifications and Chat calls,
@@ -80,12 +91,18 @@ behaviour).
   Client checks are a convenience.
 - **A project feature turned off only hides it.** `disabled_features` hides
   a tab and its UI (Releases off: the issue's Release field, release widgets,
-  release dates on calendars); no data changes and nobody's access does. Check
-  `featureOn` where a feature shows; never delete or null data for it.
+  release dates on calendars; Tests off: an issue's test cases); no data
+  changes and nobody's access does (`issues_guard` only refuses moving
+  issues *into* a Board or Cycles that are off; the worklog lists what's
+  left there). Check `featureOn` where a feature shows; never delete or
+  null data for it.
 - **Some state changes only through RPCs.** Projects are created only by
-  `project_create`; a sprint's state only by `sprint_start` / `sprint_complete`
-  (which also write `sprint_issues`); status / field order only by
-  `project_statuses_reorder` / `fields_reorder`; leaving someone else's
+  `project_create` (every feature off unless it says); a workflow's moves
+  and whether they're enforced only by `project_workflow_save`; cycles are made, dated and moved on only by
+  `cycles_sync` / `cycles_sync_all` (which also write `cycle_issues` and
+  roll open work over; clients only rename / set a goal, managers); status /
+  column / field order only by `project_statuses_reorder` /
+  `board_columns_reorder` / `fields_reorder`; leaving someone else's
   todo only by `todo_leave`; where a todo sits in your lists only by
   `todo_move` (`todo_places` has no client writes); ranks renumber via
   `project_rerank` (test cases: `test_cases_rerank`); a release approver's decision only by `release_decide`,
@@ -104,7 +121,7 @@ behaviour).
   take the author it names only when nobody is signed in). `api_tokens`
   only through `api_token_create` / `api_token_revoke` (only a hash is
   kept; `qa_token_use` / `qa_role` are the function's alone). History
-  (`issue_events`), `sprint_issues` and `notifications` only by triggers / RPCs
+  (`issue_events`), `cycles`, `cycle_issues` and `notifications` only by triggers / RPCs
   (`send_test_notification` is the one a person causes, to themselves).
   `push_subscriptions` only through `save_push_subscription` (which also hands
   a shared browser to whoever turned it on last); clients never read the keys.
@@ -176,20 +193,21 @@ behaviour).
 | `src/pages/` | One file per route. Fetches its own data, owns page state. Every page but Home loads as its own chunk (`src/lazyPages.ts`, through `components/lazyPage`: reloads once if a deploy removed a chunk; the sidebar's pages are preloaded when idle). |
 | `src/pages/` (top) | `Work` (project cards, My issues / Recent activity, `?tab=`), Issues, Calendar, BrowseIssue, Login. |
 | `src/pages/home/` | Dashboard (Home: wide panels, or `PhoneHome` below `md`), Todos, Notes. |
-| `src/pages/project/` | `ProjectLayout` (header, tabs, project context) and its tabs: Summary, Backlog, Board, Timeline, Calendar (`ProjectCalendar`), Issues, Tests, Releases, ReleaseDetail, Docs, Settings (incl. Features and the test lists); a tab whose feature is off is hidden. `NotesRedirect` (old `/notes` links). |
+| `src/pages/project/` | `ProjectLayout` (header, tabs, project context) and its tabs: Summary, Worklog, Board, Cycles, Timeline, Calendar (`ProjectCalendar`), Tests, Releases, ReleaseDetail, Docs, Settings (incl. Features with the cycle length, Workflow with its moves builder, Board columns, and the test lists); a tab whose feature is off is hidden. The header is the project's name (no key, no role). `IssuesRedirect` (old `/issues` links → the workspace list filtered to the project). `NotesRedirect` (old `/notes` links). |
 | `src/pages/admin/` | `AdminLayout` (tabs) over People, issue types, workspace settings (workspace admins). |
-| `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `AssigneeFilter` (the avatar quick filter, board and backlog), `CreateProject`, `NotificationsBell` (feed; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project and list pickers), `ThemeModeSwitch` (account menu: light / dark / system), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
+| `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `AssigneeFilter` (the avatar quick filter, board and worklog: you first, Unassigned last, a +N menu), `CreateProject`, `NotificationsBell` (feed; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project and list pickers), `ThemeModeSwitch` (account menu: light / dark / system), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
 | `src/components/home/` | Home's parts: `useAgenda` (meetings, releases, issues and todos due, overdue, noted meetings, ticking), `AgendaRow`, `NowPanel` / `NowCard` (the meeting now, wide / phone), `PhoneHome` (date line, meeting card with its note in a sheet, seven-day strip `?date=`, the day's agenda). |
 | `src/components/calendar/` | `CalendarView` (week / day / month, layers, period in the URL; the Calendar page and the project tab), `ItemDialogs` (a meeting with its guests and note, a release, a todo), `useItemDialog` (what a click opens: always a dialog; an issue via `?issue=`). |
 | `src/components/issue/` | `Flag` (the reason dialog, the flag button beside the issue's title: lit when flagged, opens why, edit, remove) and `flagging` (saving a flag, a card menu's Flag group, `flaggedSx`: the tint every list gives a flagged issue; `FlagMark` in `IssueBits` is its icon). The issue view (empty sections fold into quick-add buttons under the title; two columns from `lg` in the dialog and side panel alike, else one column in reading order; on a phone or in the side panel then a fixed top bar and comments / history as a sheet pinned to the foot; an unsaved description is kept as a draft, `lib/drafts`) and its parts: comments (with their files and thumbs up / down), history, attachments (`AttachmentList`, shared with comments), relations (children, links), test cases (the issue's own sheet; folded like the other sections while empty), development (GitHub links, read-only). |
 | `src/components/tests/` | `TestSheet` (the spreadsheet: selection, keys, copy / paste as TSV, undo, drag to reorder, statuses, group headers, the Automated column; rows keyed by group and id, since a case can be in several area groups; focus kept in a hidden textarea), `editors` (text, choice, areas over a cell), `TestBits` (status pill, counts bar, environment select, a case's history: results with their runs, and changes), `Runs` (the Tests tab's runs and a run's results), `useTestCases` (load, Realtime, optimistic writes with temporary ids), `useEnvironment` (per project, in localStorage). `components/ApiTokens` is the token manager: account menu → API tokens (yours), project settings → Tests (CI tokens). |
 | `src/components/todos/` | `TodoComposer` (the one-line add bar: icons for due day, issue, project, people, list that become chips; busy while saving, so Enter adds once), `TodoBits` (due-day and list menus), `useTodos` (load and write; filing through `todo_move`), `useTodoLists` (your lists). |
-| `src/components/backlog/` | `Epics`: the backlog's Epics panel (filter by epic, open one, drop rows to move them there, create an epic), a row's epic chip, the menu that sets or removes it (one issue or a selection). |
+| `src/components/board/` | `IssueBoard`: issues in the board's columns (the Board's, or one cycle's), or as a list (by status, assignee or epic; a cycle's default, the switch beside Group by): drag or a card's menu sets the column's status, lanes, filters, live; a manager's card menu sends it elsewhere. |
+| `src/components/worklog/` | `Epics`: the worklog's Epics panel (filter by epic, open one, drop rows to move them there, create an epic), a row's epic chip, the menu that sets or removes it (one issue or a selection). |
 | `src/components/releases/` | The release page's parts: `ReleaseNotesCard` (the notes on top: view, write with a draft from done issues, copy, Google Doc), `ApprovalPanel` (approvers, approve / reject, ask again). |
 | `src/components/insights/` | The Summary's widgets, one file each (`registry` lazy-loads them; `lib/widgets` lists them), `useReleaseHealth` / `ReleaseOutlook` (one release's judgement, shared by the release widget and the release page), `WidgetFrame` (card, loads only near the screen, skeleton, error boundary), `useWidgetQuery` (per-widget load and error; a session cache keyed by project and parameters, shared requests deduped; `invalidateWidgets` after issue changes), `data` (shared narrow queries: recent finished work, status moves, open blockers, finished work for people), `parts` / `helpers` (verdict chip, period picker, links), `CustomizeDialog` (project admins). |
 | `src/components/notes/` | `NotesBoard` (list, search, filters; pinned first; an Archived view; scoped to pinned ones or not: the notes page, the dashboard), the note dialog (saves itself after a pause and on close; pin; unlink a meeting; archive, then restore or delete), `MeetingNote` (a meeting's one note, autosaved), the labels manager. |
 | `src/auth/` | `AuthProvider` — session, profile binding, `isAdmin`. |
-| `src/workspace/` | `WorkspaceProvider` (directory, types, projects, statuses, memberships, active sprints), `workspaceRead` (its reads; on a restored session started beside `bind_profile`, kept only if read as a bound profile), `notifications` (`NotificationsProvider`), `useProjectMeta` (per-project members, fields, sprints, releases; shared cache), `useGoogleCalendar` (your own Google Calendar for a range, optionally off; connect only, no disconnect), `issueEvents` (issue-changed bus), `itemEvents` (todo / note / view-changed bus), `usePinnedViews` (your pinned saved filters; `setPinned`). |
+| `src/workspace/` | `WorkspaceProvider` (directory, types, projects, statuses, memberships, current cycles), `workspaceRead` (runs `cycles_sync_all` before reading them) (its reads; on a restored session started beside `bind_profile`, kept only if read as a bound profile), `notifications` (`NotificationsProvider`), `useProjectMeta` (per-project members, fields, cycles (after `cycles_sync`), board columns, workflow moves, releases; shared cache), `useGoogleCalendar` (your own Google Calendar for a range, optionally off; connect only, no disconnect), `issueEvents` (issue-changed bus), `itemEvents` (todo / note / view-changed bus), `usePinnedViews` (your pinned saved filters; `setPinned`). |
 | `src/lib/` | Pure rules and the Supabase client (see §6). |
 | `supabase/migrations/` | Ordered, timestamped changes, applied by `supabase db push`. |
 | `supabase/schema.sql` | The **whole current database** in one file. Kept in step with the migrations. |
@@ -205,9 +223,9 @@ behaviour).
 - `/dashboard` (Home, landing; on a phone `?date=`), `/work` (`?tab=activity`), `/issues` (filters in the URL), `/calendar`
   (`?view=day|week&date=`, or `?month=`; week by default), `/todos` (`?list=inbox|today|tomorrow|week|<list id>`), `/notes` (`?q=&label=&color=&project=&archived=1`; `?note=ID` opens one),
   `/browse/:key` — everyone. `/projects` redirects to `/work`.
-- `/projects/:key` → Summary; `/backlog` (Scrum only; Kanban redirects to
-  board), `/board`, `/timeline`, `/calendar` (as `/calendar`), `/issues`,
-  `/tests` (`?q=&type=&level=&status=&area=&for=ISSUE-KEY&group=type|level|area|issue`; `for`, since `?issue=` opens the issue; `?view=runs` the runs), `/releases`, `/releases/:releaseId`,
+- `/projects/:key` → Summary; `/worklog` (old `/backlog` redirects), `/board`,
+  `/cycles` (the current cycle; `?cycle=<number>` another, from the bar's select; list or board remembered per browser), `/timeline`, `/calendar` (as `/calendar`), `/issues` (redirects to
+  `/issues?projects=<id>`), `/tests` (`?q=&type=&level=&status=&area=&for=ISSUE-KEY&group=type|level|area|issue`; `for`, since `?issue=` opens the issue; `?view=runs` the runs), `/releases`, `/releases/:releaseId`,
   `/docs`, `/settings` (`?tab=`; project admins,
   others redirected). A tab whose feature is off redirects to Summary (`lib/projectFeatures`).
   `/reports` redirects to Summary, `/notes` to `/notes?project=<id>`. A project RLS hides reads as "no project you can see".
@@ -232,8 +250,8 @@ behaviour).
 | Provider / module | Supplies | Scope |
 |---|---|---|
 | `AuthProvider` | `loading`, `profile`, `error`, `isAdmin`, `signIn`, `signOut`, `refreshProfile`; `useMe()` | Whole app |
-| `WorkspaceProvider` | profiles, issue types, visible projects + statuses, my memberships, active sprints, lookups, `roleOf`, `reload` | Signed in |
-| `useProjectMeta(projectId)` | members, fields, sprints, releases; `invalidateProjectMeta` after writes | Per project, cached |
+| `WorkspaceProvider` | profiles, issue types, visible projects + statuses, my memberships, current cycles, lookups, `roleOf`, `reload` | Signed in |
+| `useProjectMeta(projectId)` | members, fields, cycles, board columns, workflow moves, releases; `invalidateProjectMeta` after writes | Per project, cached |
 | `issueEvents` | `emitIssueChange` / `useIssueChanges`: pages reload after the dialogs write | Signed in |
 | `itemEvents` | `emitItemChange` / `useItemChanges` (todo, note, view): pages reload after Create, a meeting's note or a calendar todo writes; the navigation after a pin | Signed in |
 | `usePinnedViews` | your pinned saved filters (unreadable ones dropped); `setPinned` | Layout, Issues page |
@@ -261,16 +279,22 @@ behaviour).
   (a pinned view's normalised address), `applyFilter` (PostgREST query),
   `matchesFilter` (loaded rows), CSV.
 - `fields.ts` — which custom fields apply to a type, required checks.
-- `reports.ts` — history replay (`stateAt`), burndown, velocity, sprint report,
+- `reports.ts` — history replay (`stateAt`), burndown, velocity, cycle report,
   created vs resolved, cumulative flow.
 - `insights.ts` — the Summary's judgements and every threshold they use:
   work items, cycle time, throughput, Monte Carlo release forecast (seeded),
-  release / sprint / epic verdicts, time in status, on time, people and
+  release / cycle / epic verdicts, time in status, on time, people and
   leaderboard, needs attention.
-- `widgets.ts` — the Summary's widgets (kinds, features needed, width), the
-  defaults per kind, a project's layout and saving it.
+- `widgets.ts` — the Summary's widgets (features needed, e.g. Cycles; width),
+  the defaults, a project's layout and saving it.
 - `projectFeatures.ts` — the features a project can turn off, `featureOn`,
-  `canDisable` (one of Issues / Board stays), tab paths and links.
+  tab paths and links.
+- `workflow.ts` — the workflow's moves: `canMove` (mirror of
+  `issues_guard`), the statuses allowed from one, and the builder's helpers
+  (every move, what nothing reaches or leaves, the save shape).
+- `cycles.ts` — current / upcoming / past cycles, days left, where an issue
+  may go (`placeTargets`, `placePatch`, `placeName`), the board's columns
+  with their statuses (`boardColumns`) and the status a dropped card takes.
 - `paging.ts` — `fetchAll` / `fetchByIds`: every row past PostgREST's
   1000-row cap, ids chunked for `in` filters.
 - `releases.ts` — progress, days left (`releaseCountdown`, on the issue's
@@ -279,7 +303,7 @@ behaviour).
   `release_cleared` / `release_approved`).
 - `drafts.ts` — unsaved text kept in the browser per person (an issue's
   description until saved or cancelled).
-- `backlog.ts` — the backlog's quick filters (`matchesBacklog`, `NO_EPIC`),
+- `worklog.ts` — the worklog's quick filters (`matchesWorklog`, `NO_EPIC`),
   an epic's progress, the Epics panel's drop ids, selecting rows
   (`nextSelection`) and ranks for moving several together (`blockRanks`).
 - `timeline.ts` — the epic timeline: rows (an epic's own dates, or borrowed
@@ -326,25 +350,35 @@ Full detail in `supabase/schema.sql`.
   email. Everyone signed in reads all; admins write; you may rename yourself;
   `issue_view` (dialog or side panel) only its owner sets (`profiles_guard`).
 - `projects` (+ `project_members` with `project_role`) — key immutable,
-  `issue_counter`, kind, visibility, lead, colour, Drive folder, archived;
-  `disabled_features` (checked: known names, not both Issues and Board) and
-  `summary_widgets` (keys' shape only; null = the kind's default), both
-  project admins'. Off only hides: data and access are unchanged.
+  `issue_counter`, visibility, lead, colour, Drive folder, archived;
+  `disabled_features` (checked: known names; `project_create` starts with all) and
+  `summary_widgets` (keys' shape only; null = the default), both
+  project admins'; `cycle_weeks` (1–8; a change re-dates the upcoming cycle);
+  `restricted_workflow` (only by `project_workflow_save`). Off only hides: data and access are unchanged.
   `test_counter` and the test lists (types, levels, environments; admins
   edit, `clean_list` tidies).
-- `project_statuses` — a project's workflow (position, category, WIP limit).
+- `project_statuses` — a project's workflow (position, category, `column_id`:
+  its board column or none; a new status gets a column of its own).
+- `status_transitions` — a workflow's allowed moves (from status, to
+  status), kept while open, obeyed while restricted; read by whoever sees
+  the project, written only by `project_workflow_save`; go with a status.
+- `board_columns` — a project's board (and cycles') columns: name, position,
+  WIP limit; project admins write.
 - `issue_types` — workspace-wide; `level` epic / standard / subtask.
 - `fields` — a project's custom fields; values in `issues.custom` keyed by id.
 - `project_integrations` / `workspace_settings` — Chat webhooks and wanted events.
-- `sprints` — future → active → closed (one active per project); `sprint_issues`
-  — committed / completed snapshot per sprint.
+- `cycles` — `number`, name (default `Cycle N`), goal, dates, state upcoming
+  → current → past (one current, one upcoming per project), written by
+  `cycles_sync`; managers rename; a past one is locked. `cycle_issues` —
+  what a cycle started with and finished.
 - `releases` — unreleased / released / archived; `released_at` stamped;
   `release_date` required; `notes` (rich text, public one day) beside the
   internal `description`; managers and admins write them.
   `release_approvers` — per release, who approves and their decision
   (pending / approved / rejected, with a comment); managers add and remove
   (not once decided), decisions only via RPC.
-- `issues` — the issue; `key`, `rank`, `custom`, `search` (tsvector);
+- `issues` — the issue; `key`, `rank`, `custom`, `search` (tsvector); `place`
+  (triage / worklog / board / cycle) and `cycle_id` (set iff in a cycle);
   `flag_reason` (null: not flagged; `flagged_by` / `flagged_at` stamped);
   `issue_events` — field-by-field history (names copied in);
   `issue_links`, `issue_watchers`, `comments`, `comment_reactions` (thumbs
@@ -400,6 +434,11 @@ Full detail in `supabase/schema.sql`.
   notifications, `chat_notify` → pg_net → `notify-chat` → project webhook
   (threadKey = issue key).
 - Comment → `comments_after_write` → watchers, mentions, Chat.
+- Cycles: loading the workspace (`cycles_sync_all`) or a project's meta
+  (`cycles_sync`) → an ended cycle closes (snapshot, open work rolled into
+  the next, which becomes current), a new upcoming one is made (company
+  day, Asia/Karachi) → `chat_notify` cycle_started / cycle_completed. No
+  cron: time's changes happen when someone next looks.
 - Notification row → `notifications_push` (statement trigger) → pg_net →
   `push-send` (ids only; reads the rest, encrypts per device, VAPID; deletes
   devices the push service reports gone) → the worker shows it, badges the

@@ -20,8 +20,8 @@ const types = [
   { id: 'story', name: 'Story', level: 'standard', icon: 'story', color: '#63ba3c', archived: false },
 ] as IssueType[]
 const statuses = [
-  { id: 'todo', project_id: 'p', name: 'To Do', category: 'todo', position: 0, wip_limit: null },
-  { id: 'done', project_id: 'p', name: 'Done', category: 'done', position: 1, wip_limit: null },
+  { id: 'todo', project_id: 'p', name: 'To Do', category: 'todo', position: 0, column_id: null },
+  { id: 'done', project_id: 'p', name: 'Done', category: 'done', position: 1, column_id: null },
 ] as ProjectStatus[]
 const make = (id: string, extra: Partial<Issue>) =>
   ({ id, key: `P-${id}`, number: 1, type_id: 'story', status_id: 'todo', parent_id: null, start_date: null, due_date: null, rank: 1, resolved_at: null, ...extra }) as Issue
@@ -82,7 +82,7 @@ check('the project has a Timeline tab', [...document.querySelectorAll('[role="ta
 await mountApp('/projects/WEB/timeline')
 check('the epic is a row', await waitFor(() => bar() !== null) && text().includes('Launch the new site'), text().slice(0, 300))
 check('its bar says what it covers', bar()?.getAttribute('aria-label')?.includes('WEB-1 Launch the new site') === true, bar()?.getAttribute('aria-label') ?? '')
-check('the sprint and the release are marked along the top', text().includes('WEB Sprint 1') && document.querySelector('[aria-label^="Release v1.0"]') !== null)
+check('the cycles and the release are marked along the top', text().includes('Cycle 1') && text().includes('Cycle 2') && document.querySelector('[aria-label^="Release v1.0"]') !== null)
 check('…the release by name, from its start to its date, and down the whole timeline',
   !!document.querySelector('[aria-label="Release v1.0, Oct 1 – Oct 30, 2026"]') && !!document.querySelector('[data-release-line="rl-1"]'),
   document.querySelector('[aria-label^="Release v1.0"]')?.getAttribute('aria-label'))

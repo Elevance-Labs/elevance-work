@@ -65,20 +65,25 @@ check('…and no Admin button', !document.querySelector('[aria-label="Admin"]'))
 // The workspace is read beside bind_profile, not after it: one read of each,
 // with your memberships picked out of every visible project's.
 const workspaceReads = () => captured.selects.filter((s) => s.table === 'profiles' && s.columns.startsWith('id, email, full_name')).length
-const roleChip = () => [...document.querySelectorAll('.MuiChip-label')].map((c) => c.textContent)
+const projectTabs = () => [...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent)
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
 check('the workspace is read once, started beside bind_profile', workspaceReads() === 1, workspaceReads())
 check('…its memberships read before your profile is known',
   captured.selects.find((s) => s.table === 'project_members')?.filters.length === 0)
-check('…and only yours kept: a member of WEB, not its admin', roleChip().includes('Member') && !roleChip().includes('Admin'), roleChip().join())
+check('…and only yours kept: a member of WEB, not its admin (no Settings)', await waitFor(() => projectTabs().includes('Worklog')) &&
+  !projectTabs().includes('Settings'), projectTabs().join())
+const projectTitle = [...document.querySelectorAll('h1')].find((h) => h.textContent === 'Website')
+check('the project\'s header is its name, without its key or your role', !!projectTitle &&
+  !/WEB|Member|Admin/.test(projectTitle.parentElement?.textContent ?? 'WEB'), projectTitle?.parentElement?.textContent ?? 'no title')
 
 reset()
 signInAs(PEOPLE.member)
 failNext('project_members.select', { message: 'flaky' })
 await mountApp('/projects/WEB')
-check('an early read that failed is read again, after binding', workspaceReads() === 2 && roleChip().includes('Member'), workspaceReads())
+check('an early read that failed is read again, after binding', workspaceReads() === 2 && await waitFor(() => projectTabs().includes('Worklog')) &&
+  !projectTabs().includes('Settings'), workspaceReads())
 
 for (const path of ['/admin', '/admin/people', '/admin/issue-types', '/admin/workspace']) {
   reset()
@@ -91,14 +96,14 @@ reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/settings')
 check('a project member (not admin) is turned away from its settings', await waitFor(() => location.pathname === '/projects/WEB'), location.pathname)
-check('a Scrum project has a backlog; every project its summary, board, timeline, calendar, issues, tests, releases and docs',
-  await waitFor(() => tabs().join() === 'Summary,Backlog,Board,Timeline,Calendar,Issues,Tests,Releases,Docs'), tabs().join())
+check('every project has its summary and worklog; this one its board, cycles, timeline, calendar, tests, releases and docs',
+  await waitFor(() => tabs().join() === 'Summary,Worklog,Board,Cycles,Timeline,Calendar,Tests,Releases,Docs'), tabs().join())
 check('…and offered no Settings tab', !tabs().includes('Settings'), tabs().join())
 
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/OPS/backlog')
-check('a Kanban project has no backlog: it goes to the board', location.pathname === '/projects/OPS/board', location.pathname)
+check('the old backlog address is the worklog', await waitFor(() => location.pathname === '/projects/OPS/worklog'), location.pathname)
 
 // ---------------- someone in no project ----------------
 reset()
@@ -115,9 +120,9 @@ check('a private project they are not in does not exist for them', text().includ
 // ---------------- a viewer ----------------
 reset()
 signInAs(PEOPLE.viewer)
-await mountApp('/projects/WEB/board')
-check('a viewer sees the board', text().includes('Hero banner'))
-check('…as a viewer', text().includes('Viewer'))
+await mountApp('/projects/WEB/cycles')
+check('a viewer sees the current cycle', await waitFor(() => text().includes('Hero banner')))
+check('…as a viewer: nothing to rename', !buttons('Edit Cycle 1').length)
 check('…without the card menus that move issues', !document.querySelector('[aria-label^="Move WEB-"]'))
 check('…nor a Create issue in the first column', !buttons('Create issue').length)
 
@@ -150,6 +155,8 @@ signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
 check('an archived project leaves the navigation', !navLabels().includes('Website'), navLabels().join())
 check('…and says it is read-only', text().includes('This project is archived'))
-check('…and its members are only viewers', text().includes('Viewer'))
+await mountApp('/projects/WEB/worklog')
+check('…and its members are only viewers', await waitFor(() => !!document.querySelector('[data-list="Worklog"]')) &&
+  !buttons('Propose an issue').length && !document.querySelector('[aria-label^="Move WEB-"]'))
 
 done()

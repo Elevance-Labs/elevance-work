@@ -24,7 +24,7 @@ export default function CumulativeFlowWidget({ project, header }: WidgetProps) {
 
   const q = useWidgetQuery(`${project.id}:cumulative_flow:${days}:${today}`, async () => {
     const [issues, doneBefore, events] = await Promise.all([
-      fetchAll<Issue>((f, t) => supabase.from('issues').select('id, status_id, story_points, sprint_id, created_at, resolved_at')
+      fetchAll<Issue>((f, t) => supabase.from('issues').select('id, status_id, story_points, cycle_id, created_at, resolved_at')
         .eq('project_id', project.id).or(`resolved_at.is.null,resolved_at.gte.${since}`).order('id').range(f, t)),
       supabase.from('issues').select('id', { count: 'exact', head: true }).eq('project_id', project.id).lt('resolved_at', since),
       fetchAll<IssueEvent>((f, t) => supabase.from('issue_events').select('id, issue_id, field, from_id, to_id, from_value, created_at')

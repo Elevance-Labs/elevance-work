@@ -1,5 +1,5 @@
 // The calendar: the week (by default) and day timelines, what a month shows
-// (epics across their days, your issues, releases, your todos; no sprints),
+// (epics across their days, your issues, releases, your todos; no cycles),
 // that clicking anything opens a dialog and nothing is created here; your
 // Google Calendar as the source of meetings, and a note taken on one; and a
 // project's own Calendar tab.
@@ -30,13 +30,13 @@ check('the calendar opens on this week', text().includes('Oct 19 – 25, 2026') 
   document.querySelectorAll('[data-day]').length === 7 && !!day('2026-10-19') && !!day('2026-10-25'))
 check('…with a day and a month view', !!viewButton('Day') && !!viewButton('Month'))
 check('…and nothing to create: meetings are made in Google Calendar', !button('New event') && !text().includes('New event'))
-check('its layers: your meetings, epics, your issues, releases, your todos; no sprints',
-  ['My meetings', 'Epics', 'My issues', 'Releases', 'My todos'].every((l) => !!layer(l)) && !layer('Sprints') && !layer('Events'))
+check('its layers: your meetings, epics, your issues, releases, your todos; no cycles',
+  ['My meetings', 'Epics', 'My issues', 'Releases', 'My todos'].every((l) => !!layer(l)) && !layer('Cycles') && !layer('Events'))
 check('an epic spans its start to its due date', await waitFor(() => !!item('2026-10-19', 'WEB-1 Launch the new site', allDay('2026-10-19'))) &&
   !!item('2026-10-23', 'WEB-1', allDay('2026-10-23')) && !item('2026-10-24', 'WEB-1', allDay('2026-10-24')))
 check('your issue sits on its due day, your todo on its day',
   !!item('2026-10-20', 'WEB-5 Pricing page', allDay('2026-10-20')) && !!item(TODAY, 'Write the brief', allDay(TODAY)))
-check('the sprint is no longer on the calendar', !text().includes('WEB Sprint 1'))
+check('cycles aren\'t on the calendar', !text().includes('Cycle 1'))
 
 await click(item('2026-10-20', 'WEB-5', allDay('2026-10-20')))
 check('clicking an issue opens it over the calendar', await waitFor(() => new URLSearchParams(location.search).get('issue') === 'WEB-5') &&

@@ -1,6 +1,6 @@
 // Work: your projects, then your issues. The projects you belong to (all of
 // them for a workspace admin; "All projects" adds the open ones) as cards
-// with their active sprint's progress, side by side on a phone. Under them
+// with their current cycle's progress, side by side on a phone. Under them
 // two tabs, kept in the address (?tab=): the open issues assigned to you,
 // and Recent activity on the issues you watch (you watch what you report,
 // are assigned or comment on), each with who last did what.
@@ -24,7 +24,8 @@ import AddIcon from '@mui/icons-material/Add'
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
 import { useAuth, useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
-import { PROJECT_KIND_LABELS, errorMessage, formatDate, timeAgo } from '../lib/constants'
+import { errorMessage, formatDate, timeAgo } from '../lib/constants'
+import { featureOn } from '../lib/projectFeatures'
 import { ISSUE_COLUMNS, activityLine, categoryOf } from '../lib/issues'
 import type { Issue, Project, WatchedActivity } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
@@ -34,12 +35,12 @@ import { ProjectAvatar } from '../components/IssueBits'
 import IssueRow from '../components/IssueRow'
 import CreateProject from '../components/CreateProject'
 
-type SprintIssue = Pick<Issue, 'id' | 'status_id' | 'sprint_id'>
+type CycleIssue = Pick<Issue, 'id' | 'status_id' | 'cycle_id'>
 
-function ProjectCard({ project: p, sprintIssues, compact }: { project: Project; sprintIssues: SprintIssue[]; compact: boolean }) {
-  const { activeSprints, statusesOf } = useWorkspace()
-  const sprint = activeSprints.find((s) => s.project_id === p.id)
-  const list = sprint ? sprintIssues.filter((i) => i.sprint_id === sprint.id) : []
+function ProjectCard({ project: p, cycleIssues, compact }: { project: Project; cycleIssues: CycleIssue[]; compact: boolean }) {
+  const { currentCycles, statusesOf } = useWorkspace()
+  const cycle = featureOn(p, 'cycles') ? currentCycles.find((c) => c.project_id === p.id) : undefined
+  const list = cycle ? cycleIssues.filter((i) => i.cycle_id === cycle.id) : []
   const done = list.filter((i) => categoryOf(i, statusesOf(p.id)) === 'done').length
   return (
     <Card variant="outlined" data-project={p.key}
@@ -50,18 +51,18 @@ function ProjectCard({ project: p, sprintIssues, compact }: { project: Project; 
           <Box sx={{ minWidth: 0, flexGrow: 1 }}>
             <Typography variant="subtitle2" noWrap>{p.name}</Typography>
             <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }} noWrap>
-              {p.key} · {PROJECT_KIND_LABELS[p.kind]}{p.archived_at ? ' · Archived' : ''}
+              {p.key}{p.archived_at ? ' · Archived' : ''}
             </Typography>
           </Box>
         </Stack>
-        {sprint ? (
+        {cycle ? (
           <Box sx={{ mt: 1.5 }}>
             <Stack direction="row" spacing={1} sx={{ mb: 0.5, alignItems: 'baseline' }}>
-              <Typography variant="caption" noWrap sx={{ flexGrow: 1, fontWeight: 600 }}>{sprint.name}</Typography>
-              {sprint.end_date && <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>ends {formatDate(sprint.end_date, false)}</Typography>}
+              <Typography variant="caption" noWrap sx={{ flexGrow: 1, fontWeight: 600 }}>{cycle.name}</Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>ends {formatDate(cycle.end_date, false)}</Typography>
             </Stack>
             <LinearProgress variant="determinate" color="success" value={list.length ? (done / list.length) * 100 : 0}
-              aria-label={`${sprint.name}: ${done} of ${list.length} done`} sx={{ height: 6, borderRadius: 3 }} />
+              aria-label={`${cycle.name}: ${done} of ${list.length} done`} sx={{ height: 6, borderRadius: 3 }} />
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>{done} of {list.length} done</Typography>
           </Box>
         ) : !compact && p.description ? (
@@ -79,7 +80,7 @@ type TabKey = 'mine' | 'activity'
 export default function Work() {
   const me = useMe()
   const { isAdmin } = useAuth()
-  const { projects, memberships, activeSprints, profileById } = useWorkspace()
+  const { projects, memberships, currentCycles, profileById } = useWorkspace()
   const theme = useTheme()
   const phone = !useMediaQuery(theme.breakpoints.up('md'))
   const [params, setParams] = useSearchParams()
@@ -87,7 +88,7 @@ export default function Work() {
   const [all, setAll] = useState(false)
   const [archived, setArchived] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [sprintIssues, setSprintIssues] = useState<SprintIssue[]>([])
+  const [cycleIssues, setCycleIssues] = useState<CycleIssue[]>([])
   const [mine, setMine] = useState<Issue[] | null>(null)
   const [activity, setActivity] = useState<{ a: WatchedActivity; issue: Issue }[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -96,13 +97,13 @@ export default function Work() {
   // Open projects you aren't in: only worth a toggle when there are some.
   const others = !isAdmin && projects.some((p) => !member.has(p.id) && !p.archived_at)
   const shown = projects.filter((p) => (archived || !p.archived_at) && (isAdmin || all || member.has(p.id)))
-  const sprintIds = activeSprints.filter((s) => shown.some((p) => p.id === s.project_id)).map((s) => s.id).join(',')
+  const cycleIds = currentCycles.filter((c) => shown.some((p) => p.id === c.project_id && featureOn(p, 'cycles'))).map((c) => c.id).join(',')
 
   useEffect(() => {
-    if (!sprintIds) return setSprintIssues([])
-    supabase.from('issues').select('id, status_id, sprint_id').in('sprint_id', sprintIds.split(','))
-      .then(({ data }) => setSprintIssues((data ?? []) as SprintIssue[]))
-  }, [sprintIds])
+    if (!cycleIds) return setCycleIssues([])
+    supabase.from('issues').select('id, status_id, cycle_id').in('cycle_id', cycleIds.split(','))
+      .then(({ data }) => setCycleIssues((data ?? []) as CycleIssue[]))
+  }, [cycleIds])
 
   const loadMine = useCallback(async () => {
     const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('assignee_id', me.id).is('resolved_at', null)
@@ -169,7 +170,7 @@ export default function Work() {
           sx={phone
             ? { display: 'flex', gap: 1.5, overflowX: 'auto', scrollSnapType: 'x mandatory', mx: -2, px: 2, pb: 1 }
             : { display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
-          {shown.map((p) => <ProjectCard key={p.id} project={p} sprintIssues={sprintIssues} compact={phone} />)}
+          {shown.map((p) => <ProjectCard key={p.id} project={p} cycleIssues={cycleIssues} compact={phone} />)}
         </Box>
       )}
 

@@ -21,7 +21,7 @@ export interface SuiteApp {
 }
 
 export const SUITE_APPS: SuiteApp[] = [
-  { id: 'work', name: 'Work', description: 'Projects, sprints and calendar', folder: 'elevance-work' },
+  { id: 'work', name: 'Work', description: 'Projects, cycles and calendar', folder: 'elevance-work' },
   { id: 'support', name: 'Support', description: 'Customer tickets and SLAs', folder: 'elevance-support' },
   { id: 'people', name: 'People', description: 'Leave, reviews and payroll', folder: 'elevance-people' },
   { id: 'grow', name: 'Grow', description: 'Prospects, pipeline and playbook', folder: 'elevance-grow' },

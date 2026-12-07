@@ -63,7 +63,7 @@ export default function CustomizeDialog({ project, onClose }: { project: Project
 
   return (
     <FormDialog open title="Customize the summary" busy={busy} error={error} onSubmit={save} onClose={onClose}
-      extraActions={<Button onClick={() => setShown(widgetsFor({ ...project, summary_widgets: defaultWidgets(project.kind) }))} disabled={busy}>
+      extraActions={<Button onClick={() => setShown(widgetsFor({ ...project, summary_widgets: defaultWidgets() }))} disabled={busy}>
         Reset to default
       </Button>}>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>

@@ -1,4 +1,4 @@
-// The backlog's epics: the panel beside the lists (as Jira's), each epic
+// The worklog's epics: the panel beside the lists (as Jira's), each epic
 // with how far along it is, a click filtering the lists to it and a dropped
 // row joining it, its icon opening the epic; the chip a row carries for its
 // epic; and the menu that puts an issue under an epic or takes it out.
@@ -27,7 +27,7 @@ import CheckIcon from '@mui/icons-material/Check'
 import CloseIcon from '@mui/icons-material/Close'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { formatPoints } from '../../lib/constants'
-import { NO_EPIC, epicDropId, epicProgress, type EpicProgress, type EpicTarget } from '../../lib/backlog'
+import { NO_EPIC, epicDropId, epicProgress, type EpicProgress, type EpicTarget } from '../../lib/worklog'
 import { isDone } from '../../lib/issues'
 import type { Issue, ProjectStatus } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -226,7 +226,7 @@ function Entry({
   )
 }
 
-/** Writing a new epic's name, as the backlog's own quick create. */
+/** Writing a new epic's name, as the worklog's own quick create. */
 function CreateEpic({ onCreate }: { onCreate: (title: string) => Promise<boolean> }) {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
@@ -266,7 +266,7 @@ function CreateEpic({ onCreate }: { onCreate: (title: string) => Promise<boolean
  * The Epics panel: all issues, each epic (open ones; the done ones on
  * request) with its progress from `issues` (all of the project's, done or
  * not), then the issues under no epic (`withoutEpic`: how many are listed). A click
- * filters the backlog to it; dropping a row on one moves the row there.
+ * filters the worklog to it; dropping a row on one moves the row there.
  */
 export function EpicsPanel({
   epics,

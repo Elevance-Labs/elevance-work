@@ -69,7 +69,7 @@ select t.eq('…as a viewer', public.project_role_of(t.project('OPS')), 'viewer'
 select t.eq('…and nothing of the private one',
   (select count(*) from public.project_statuses where project_id = t.project('WEB')), 0::bigint);
 select t.throws('a member can''t create projects',
-  $$select public.project_create('NEW', 'New', 'scrum')$$, '42501');
+  $$select public.project_create('NEW', 'New')$$, '42501');
 
 select t.login('sara');
 select t.eq('a project member sees their private project too',
@@ -94,7 +94,7 @@ select t.eq('…and its creator as admin',
 select t.throws('a project key never changes',
   $$update public.projects set key = 'SITE' where key = 'WEB'$$, '42501');
 select t.throws('a key is 2–10 capitals and digits',
-  $$select public.project_create('w', 'Lower', 'scrum')$$, '23514');
+  $$select public.project_create('w', 'Lower')$$, '23514');
 select t.eq('a project admin sets the Chat webhook',
   t.rows($$insert into public.project_integrations (project_id, chat_webhook_url)
            values (t.project('WEB'), 'https://chat.googleapis.com/v1/spaces/X/messages?key=k')$$), 1::bigint);
@@ -175,4 +175,4 @@ select t.throws('…nor ask anyone''s role in a project',
   $$select public.role_in_project(t.pid('amna'), t.project('WEB'))$$, '42501');
 select t.as_anon();
 select t.throws('anon can''t bind a profile', $$select public.bind_profile()$$, '42501');
-select t.throws('…nor create a project', $$select public.project_create('X', 'X', 'scrum')$$, '42501');
+select t.throws('…nor create a project', $$select public.project_create('X', 'X')$$, '42501');

@@ -1,5 +1,5 @@
 // "An issue changed": the issue dialog and the create dialog announce what
-// they wrote, so whatever page is underneath (board, backlog, list) reloads
+// they wrote, so whatever page is underneath (board, worklog, list) reloads
 // without knowing who changed it. Other people's changes arrive through
 // Supabase Realtime on the pages that listen for them.
 import { useEffect, useRef } from 'react'

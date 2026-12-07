@@ -1,5 +1,5 @@
 // What each person finished, and how much of it on time (by its due date;
-// without one, within its sprint), all time or over a period.
+// without one, within its cycle), all time or over a period.
 import { useState } from 'react'
 import { Box, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
 import { formatPoints, todayIso } from '../../lib/constants'
@@ -34,7 +34,7 @@ export default function PeopleWidget({ project, header }: WidgetProps) {
   )
   if (q.error) return <>{header(picker)}<LoadError message={q.error} onRetry={q.retry} /></>
   if (q.loading || !meta) return <>{header(picker)}<WidgetLoading /></>
-  const stats = personStats(q.data!.items, q.data!.sprintRows, meta.sprints, q.data!.byIssue, statuses)
+  const stats = personStats(q.data!.items, q.data!.cycleRows, meta.cycles, q.data!.byIssue, statuses)
   if (!stats.length) return <>{header(picker)}<Quiet>Nobody finished assigned work in this period.</Quiet></>
   const usesPoints = stats.some((s) => s.points > 0)
 
@@ -49,7 +49,7 @@ export default function PeopleWidget({ project, header }: WidgetProps) {
               <TableCell align="right">Done</TableCell>
               {usesPoints && <TableCell align="right">Points</TableCell>}
               <TableCell align="right">
-                <Tooltip title="Finished by the due date; with none, within its sprint without spilling. Issues with neither aren't judged.">
+                <Tooltip title="Finished by the due date; with none, within its cycle without spilling. Issues with neither aren't judged.">
                   <span>On time</span>
                 </Tooltip>
               </TableCell>
@@ -63,7 +63,7 @@ export default function PeopleWidget({ project, header }: WidgetProps) {
                 <TableCell align="right">{s.issues}</TableCell>
                 {usesPoints && <TableCell align="right">{formatPoints(s.points)}</TableCell>}
                 <TableCell align="right">
-                  <Tooltip title={s.judged ? `${s.onTime} of ${s.judged} judged` : 'Nothing with a due date or a sprint'}>
+                  <Tooltip title={s.judged ? `${s.onTime} of ${s.judged} judged` : 'Nothing with a due date or a cycle'}>
                     <Typography variant="body2" component="span" sx={{ color: s.rate === null ? 'text.secondary' : s.rate >= 0.8 ? 'success.main' : s.rate >= 0.5 ? 'warning.main' : 'error.main' }}>
                       {pct(s.rate)}
                     </Typography>

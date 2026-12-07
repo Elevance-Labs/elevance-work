@@ -1,4 +1,5 @@
--- Elevance Work: people, projects, issues, sprints, releases, comments,
+-- Elevance Work: people, projects, issues (triage, worklog, board, cycles),
+-- releases, comments,
 -- attachments and docs (Google Drive), notifications, the shared calendar,
 -- todos and their lists, notes, saved filters, test cases and their results,
 -- and the hooks that reach Google Chat and Calendar.
@@ -10,14 +11,16 @@ create type public.app_role as enum ('admin', 'member');
 -- A workspace admin is admin of every project; everyone else has the role
 -- their membership gives, or viewer on an open project.
 create type public.project_role as enum ('admin', 'manager', 'member', 'viewer');
-create type public.project_kind as enum ('scrum', 'kanban');
 create type public.project_visibility as enum ('private', 'open');
 create type public.status_category as enum ('todo', 'in_progress', 'done');
 create type public.issue_level as enum ('epic', 'standard', 'subtask');
 create type public.issue_priority as enum ('highest', 'high', 'medium', 'low', 'lowest');
 create type public.field_kind as enum
   ('text', 'number', 'date', 'select', 'multi_select', 'user', 'url', 'checkbox');
-create type public.sprint_state as enum ('future', 'active', 'closed');
+-- Where an issue sits: Triage (proposed), the Worklog (accepted, not yet
+-- planned), the Board or a cycle.
+create type public.issue_place as enum ('triage', 'worklog', 'board', 'cycle');
+create type public.cycle_state as enum ('upcoming', 'current', 'past');
 create type public.release_status as enum ('unreleased', 'released', 'archived');
 create type public.release_decision as enum ('approved', 'rejected');
 create type public.link_kind as enum ('blocks', 'relates', 'duplicates', 'clones');
@@ -171,7 +174,6 @@ create table public.projects (
   key             text not null unique check (key ~ '^[A-Z][A-Z0-9]{1,9}$'),
   name            text not null check (length(trim(name)) between 1 and 80),
   description     text not null default '' check (length(description) <= 2000),
-  kind            public.project_kind not null default 'scrum',
   visibility      public.project_visibility not null default 'private',
   lead_id         uuid references public.profiles (id) on delete set null,
   color           text not null default '#3f51b5' check (color ~ '^#[0-9a-fA-F]{6}$'),
@@ -182,13 +184,13 @@ create table public.projects (
   created_by      uuid references public.profiles (id) on delete set null,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
-  -- The parts its admins have turned off; one of Issues and Board stays on.
-  -- Turning one off only hides it in the app: no data changes.
+  -- The parts its admins have turned off (project_create starts with all of
+  -- them off). Turning one off only hides it in the app (and stops issues
+  -- being moved into it): no data changes.
   disabled_features text[] not null default '{}'
     constraint projects_disabled_features_check check (
-      disabled_features <@ array['timeline', 'calendar', 'issues', 'board', 'releases', 'docs']
-      and not disabled_features @> array['issues', 'board']),
-  -- The Summary's widgets, in order; null is the default for the kind. Only
+      disabled_features <@ array['board', 'cycles', 'timeline', 'calendar', 'tests', 'releases', 'docs']),
+  -- The Summary's widgets, in order; null is the default. Only
   -- the keys' shape is checked: the app ignores keys it doesn't know.
   summary_widgets text[]
     constraint projects_summary_widgets_check check (
@@ -207,7 +209,12 @@ create table public.projects (
   test_environments text[] not null default '{Local,Dev,Staging,Prod}'
                     check (cardinality(test_environments) <= 30),
   -- Test runs' key counter (WEB-R7).
-  test_run_counter  integer not null default 0
+  test_run_counter  integer not null default 0,
+  -- How long each cycle runs; a change applies from the upcoming cycle.
+  cycle_weeks       smallint not null default 2 check (cycle_weeks between 1 and 8),
+  -- Whether issues may only make the moves in status_transitions (else any
+  -- status to any other). Set only by project_workflow_save.
+  restricted_workflow boolean not null default false
 );
 
 create table public.project_members (
@@ -219,8 +226,20 @@ create table public.project_members (
 );
 create index project_members_profile_idx on public.project_members (profile_id);
 
--- A project's workflow: its statuses, in board order. Any status can move to
--- any other (a simplified workflow); the category is what reports and
+-- The board's columns, left to right. Each holds one or more statuses; a
+-- status in no column isn't on the board. Board and cycles share them.
+create table public.board_columns (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  name       text not null check (length(trim(name)) between 1 and 40),
+  -- Moves only through board_columns_reorder.
+  position   integer not null,
+  wip_limit  integer check (wip_limit > 0)
+);
+create index board_columns_project_idx on public.board_columns (project_id, position);
+
+-- A project's workflow: its statuses, in order. Any status can move to any
+-- other (a simplified workflow); the category is what reports and
 -- "resolved" go by.
 create table public.project_statuses (
   id         uuid primary key default gen_random_uuid(),
@@ -228,9 +247,23 @@ create table public.project_statuses (
   name       text not null check (length(trim(name)) between 1 and 40),
   category   public.status_category not null,
   position   integer not null,
-  wip_limit  integer check (wip_limit > 0)
+  -- Its column on the board; null keeps it off the board.
+  column_id  uuid references public.board_columns (id) on delete set null
 );
 create unique index project_statuses_name_key on public.project_statuses (project_id, lower(name));
+
+-- The moves a project's workflow allows, from one status to another: kept
+-- while the workflow is open (any to any), obeyed once it is restricted
+-- (projects.restricted_workflow; issues_guard). Written only by
+-- project_workflow_save; a status's moves go with it.
+create table public.status_transitions (
+  project_id     uuid not null references public.projects (id) on delete cascade,
+  from_status_id uuid not null references public.project_statuses (id) on delete cascade,
+  to_status_id   uuid not null references public.project_statuses (id) on delete cascade,
+  primary key (from_status_id, to_status_id),
+  check (from_status_id <> to_status_id)
+);
+create index status_transitions_project_idx on public.status_transitions (project_id);
 
 -- Workspace-wide issue types. The level decides the hierarchy:
 -- epic > standard (story, task, bug…) > subtask.
@@ -267,9 +300,9 @@ create table public.project_integrations (
   project_id       uuid primary key references public.projects (id) on delete cascade,
   chat_webhook_url text check (chat_webhook_url ~ '^https://chat\.googleapis\.com/'),
   chat_events      text[] not null
-                   default '{issue_created,status_changed,comment_added,sprint_started,sprint_completed,release_released}'
+                   default '{issue_created,status_changed,comment_added,cycle_started,cycle_completed,release_released}'
                    check (chat_events <@ array['issue_created', 'status_changed', 'issue_assigned', 'comment_added',
-                                               'sprint_started', 'sprint_completed', 'release_released']),
+                                               'cycle_started', 'cycle_completed', 'release_released']),
   updated_at       timestamptz not null default now()
 );
 
@@ -346,9 +379,10 @@ begin
   if new.key is distinct from old.key then
     raise exception 'A project key never changes.' using errcode = '42501';
   end if;
-  if new.kind = 'kanban' and old.kind = 'scrum'
-     and exists (select 1 from public.sprints where project_id = new.id and state = 'active') then
-    raise exception 'Complete the active sprint before switching to Kanban.' using errcode = '23514';
+  -- A new length starts with the upcoming cycle; the current one keeps its dates.
+  if new.cycle_weeks <> old.cycle_weeks then
+    update public.cycles set end_date = start_date + new.cycle_weeks * 7 - 1
+     where project_id = new.id and state = 'upcoming';
   end if;
   new.name := trim(new.name);
   new.test_types := public.clean_list(new.test_types);
@@ -367,10 +401,12 @@ create trigger projects_guard
   for each row execute function public.projects_guard();
 
 -- The only way a project is made: a workspace admin, with the default
--- workflow, and the creator as its admin.
+-- workflow (a board column for each status), the creator as its admin, and
+-- the features it starts without: every one, unless it says.
 create function public.project_create(
-  p_key text, p_name text, p_kind public.project_kind,
-  p_visibility public.project_visibility default 'private', p_description text default '')
+  p_key text, p_name text, p_visibility public.project_visibility default 'private',
+  p_description text default '',
+  p_disabled_features text[] default '{board,cycles,timeline,calendar,tests,releases,docs}')
 returns public.projects
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -380,16 +416,17 @@ begin
   if not public.is_admin() then
     raise exception 'Only a workspace admin can create projects.' using errcode = '42501';
   end if;
-  insert into public.projects (key, name, kind, visibility, description, lead_id, created_by)
-  values (upper(trim(p_key)), trim(p_name), p_kind, p_visibility, coalesce(p_description, ''), v_me, v_me)
+  insert into public.projects (key, name, visibility, description, lead_id, created_by, disabled_features)
+  values (upper(trim(p_key)), trim(p_name), p_visibility, coalesce(p_description, ''), v_me, v_me,
+          coalesce(p_disabled_features, '{}'))
   returning * into v_project;
 
   insert into public.project_members (project_id, profile_id, role) values (v_project.id, v_me, 'admin');
-  insert into public.project_statuses (project_id, name, category, position) values
-    (v_project.id, 'To Do', 'todo', 0),
-    (v_project.id, 'In Progress', 'in_progress', 1),
-    (v_project.id, 'In Review', 'in_progress', 2),
-    (v_project.id, 'Done', 'done', 3);
+  -- One at a time, so each gets its own column in order.
+  insert into public.project_statuses (project_id, name, category) values (v_project.id, 'To Do', 'todo');
+  insert into public.project_statuses (project_id, name, category) values (v_project.id, 'In Progress', 'in_progress');
+  insert into public.project_statuses (project_id, name, category) values (v_project.id, 'In Review', 'in_progress');
+  insert into public.project_statuses (project_id, name, category) values (v_project.id, 'Done', 'done');
   return v_project;
 end;
 $$;
@@ -402,8 +439,17 @@ begin
   if tg_op = 'INSERT' then
     select coalesce(max(position), -1) + 1 into new.position
       from public.project_statuses where project_id = new.project_id;
+    -- A new status gets a column of its own unless it's put in one.
+    if new.column_id is null then
+      insert into public.board_columns (project_id, name) values (new.project_id, trim(new.name))
+      returning id into new.column_id;
+    end if;
   elsif tg_op = 'UPDATE' and new.project_id <> old.project_id then
     raise exception 'A status belongs to one project.' using errcode = '42501';
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') and new.column_id is not null
+     and not exists (select 1 from public.board_columns where id = new.column_id and project_id = new.project_id) then
+    raise exception 'That column is not on this project''s board.' using errcode = '23514';
   end if;
   -- A workflow always has somewhere to start and somewhere to finish.
   if tg_op in ('UPDATE', 'DELETE') and old.category in ('todo', 'done')
@@ -426,6 +472,29 @@ create trigger project_statuses_guard
   before insert or update or delete on public.project_statuses
   for each row execute function public.project_statuses_guard();
 
+-- The workflow's moves, all at once: whether they're the only ones allowed,
+-- and which they are (`[{"from": status id, "to": status id}, …]`).
+create function public.project_workflow_save(p_project uuid, p_restricted boolean, p_moves jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.can_admin_project(p_project) then
+    raise exception 'Only a project admin can change the workflow.' using errcode = '42501';
+  end if;
+  if jsonb_typeof(coalesce(p_moves, '[]')) <> 'array' or exists (
+       select 1 from jsonb_array_elements(coalesce(p_moves, '[]')) m
+        where m ->> 'from' is not distinct from m ->> 'to'
+           or not exists (select 1 from public.project_statuses s where s.id::text = m ->> 'from' and s.project_id = p_project)
+           or not exists (select 1 from public.project_statuses s where s.id::text = m ->> 'to' and s.project_id = p_project)) then
+    raise exception 'Each move goes between two different statuses of this project.' using errcode = '22023';
+  end if;
+  update public.projects set restricted_workflow = coalesce(p_restricted, false) where id = p_project;
+  delete from public.status_transitions where project_id = p_project;
+  insert into public.status_transitions (project_id, from_status_id, to_status_id)
+  select distinct p_project, (m ->> 'from')::uuid, (m ->> 'to')::uuid
+    from jsonb_array_elements(coalesce(p_moves, '[]')) m;
+end;
+$$;
+
 -- Board order. Takes every status of the project, in the new order.
 create function public.project_statuses_reorder(p_project uuid, p_ids uuid[])
 returns void language plpgsql security definer set search_path = '' as $$
@@ -441,6 +510,42 @@ begin
      set position = o.n - 1
     from unnest(p_ids) with ordinality as o(id, n)
    where s.id = o.id;
+end;
+$$;
+
+create function public.board_columns_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    select coalesce(max(position), -1) + 1 into new.position
+      from public.board_columns where project_id = new.project_id;
+  elsif new.project_id <> old.project_id then
+    raise exception 'A column belongs to one project.' using errcode = '42501';
+  end if;
+  new.name := trim(new.name);
+  return new;
+end;
+$$;
+
+create trigger board_columns_guard
+  before insert or update on public.board_columns
+  for each row execute function public.board_columns_guard();
+
+-- Board order. Takes every column of the project, in the new order.
+create function public.board_columns_reorder(p_project uuid, p_ids uuid[])
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.can_admin_project(p_project) then
+    raise exception 'Only a project admin can change the board.' using errcode = '42501';
+  end if;
+  if (select array_agg(id order by id) from public.board_columns where project_id = p_project)
+     is distinct from (select array_agg(x order by x) from unnest(p_ids) x) then
+    raise exception 'Give every column of the board exactly once.' using errcode = '22023';
+  end if;
+  update public.board_columns c
+     set position = o.n - 1
+    from unnest(p_ids) with ordinality as o(id, n)
+   where c.id = o.id;
 end;
 $$;
 
@@ -515,24 +620,30 @@ create trigger workspace_settings_stamp
   for each row execute function public.integrations_stamp();
 
 -- ---------------------------------------------------------------------------
--- Sprints and releases
+-- Cycles and releases
 -- ---------------------------------------------------------------------------
-create table public.sprints (
+
+-- A project's cycles (as Linear's): back to back, each cycle_weeks long, made
+-- and moved on only by cycles_sync. There is always one current and one
+-- upcoming; the rest are past. Managers may rename one or set its goal.
+create table public.cycles (
   id           uuid primary key default gen_random_uuid(),
   project_id   uuid not null references public.projects (id) on delete cascade,
+  number       integer not null,
   name         text not null check (length(trim(name)) between 1 and 80),
   goal         text not null default '' check (length(goal) <= 1000),
-  -- Moves only through sprint_start / sprint_complete.
-  state        public.sprint_state not null default 'future',
-  start_date   date,
-  end_date     date,
+  state        public.cycle_state not null,
+  start_date   date not null,
+  end_date     date not null,
+  -- When it became current (what it started with is in cycle_issues), and ended.
   started_at   timestamptz,
   completed_at timestamptz,
   created_at   timestamptz not null default now(),
+  unique (project_id, number),
   check (end_date >= start_date)
 );
-create index sprints_project_idx on public.sprints (project_id);
-create unique index sprints_one_active on public.sprints (project_id) where state = 'active';
+create unique index cycles_one_current on public.cycles (project_id) where state = 'current';
+create unique index cycles_one_upcoming on public.cycles (project_id) where state = 'upcoming';
 
 create table public.releases (
   id              uuid primary key default gen_random_uuid(),
@@ -679,26 +790,21 @@ begin
 end;
 $$;
 
-create function public.sprints_guard()
+create function public.cycles_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if tg_op = 'INSERT' then
-    if (select kind from public.projects where id = new.project_id) = 'kanban' then
-      raise exception 'Kanban projects have no sprints.' using errcode = '23514';
-    end if;
-  elsif new.project_id <> old.project_id then
-    raise exception 'A sprint belongs to one project.' using errcode = '42501';
-  elsif old.state = 'closed' then
-    raise exception 'A completed sprint can''t be changed.' using errcode = '23514';
+  if old.state = 'past' then
+    raise exception 'A finished cycle can''t be changed.' using errcode = '23514';
   end if;
-  new.name := trim(new.name);
+  -- Clearing the name gives back the number's.
+  new.name := coalesce(nullif(trim(new.name), ''), 'Cycle ' || new.number);
   return new;
 end;
 $$;
 
-create trigger sprints_guard
-  before insert or update on public.sprints
-  for each row execute function public.sprints_guard();
+create trigger cycles_guard
+  before update on public.cycles
+  for each row execute function public.cycles_guard();
 
 create function public.releases_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -752,7 +858,6 @@ create table public.issues (
   assignee_id  uuid references public.profiles (id) on delete set null,
   reporter_id  uuid references public.profiles (id) on delete set null,
   parent_id    uuid references public.issues (id) on delete set null,
-  sprint_id    uuid references public.sprints (id) on delete set null,
   release_id   uuid references public.releases (id) on delete set null,
   story_points numeric(6, 1) check (story_points between 0 and 1000),
   start_date   date,
@@ -773,11 +878,18 @@ create table public.issues (
   flag_reason  text check (length(flag_reason) <= 2000),
   flagged_by   uuid references public.profiles (id) on delete set null,
   flagged_at   timestamptz,
+  -- Where it sits; set by issues_guard when not given (members: Triage).
+  -- Only admins and managers move an issue (issues_guard); sub-tasks sit
+  -- with their parent. A cycle's issues name the cycle.
+  place        public.issue_place not null,
+  cycle_id     uuid references public.cycles (id),
   unique (project_id, number),
-  check (due_date >= start_date)
+  check (due_date >= start_date),
+  constraint issues_place_cycle_check check ((place = 'cycle') = (cycle_id is not null))
 );
 create index issues_project_idx on public.issues (project_id, rank);
-create index issues_sprint_idx on public.issues (sprint_id);
+create index issues_place_idx on public.issues (project_id, place);
+create index issues_cycle_idx on public.issues (cycle_id);
 create index issues_assignee_idx on public.issues (assignee_id);
 create index issues_parent_idx on public.issues (parent_id);
 create index issues_status_idx on public.issues (status_id);
@@ -864,6 +976,10 @@ declare
   v_parent_level public.issue_level;
   v_category     public.status_category;
   v_old_category public.status_category;
+  -- cycles_sync rolling work over, or the service role: not a person's move.
+  -- (The setting is unset, so null, in a session that never synced.)
+  v_system       boolean := auth.uid() is null or coalesce(current_setting('app.cycle_sync', true), '') = 'on';
+  v_reopened     boolean := false;
 begin
   if tg_op = 'INSERT' then
     select * into v_project from public.projects where id = new.project_id for update;
@@ -906,6 +1022,14 @@ begin
   if not found then
     raise exception 'That status is not part of this project.' using errcode = '23514';
   end if;
+  -- A restricted workflow allows only its own moves.
+  if tg_op = 'UPDATE' and new.status_id <> old.status_id and v_project.restricted_workflow and not v_system
+     and not exists (select 1 from public.status_transitions
+                      where from_status_id = old.status_id and to_status_id = new.status_id) then
+    raise exception 'This workflow doesn''t allow moving from % to %.',
+      (select name from public.project_statuses where id = old.status_id),
+      (select name from public.project_statuses where id = new.status_id) using errcode = '23514';
+  end if;
 
   select level into v_level from public.issue_types
    where id = new.type_id
@@ -938,27 +1062,57 @@ begin
     raise exception 'A sub-task needs a parent.' using errcode = '23514';
   end if;
 
-  -- Sprints: a sub-task goes where its parent goes; an epic spans sprints;
-  -- reopening an issue from a completed sprint puts it back on the backlog.
+  -- Where it sits. A sub-task goes where its parent goes. Otherwise admins
+  -- and managers decide: what anyone else adds waits in Triage, and only
+  -- they move an issue between Triage, the Worklog, the Board and cycles.
   if v_level = 'subtask' then
-    new.sprint_id := v_parent.sprint_id;
-  elsif v_level = 'epic' then
-    if new.sprint_id is not null then
-      raise exception 'An epic isn''t planned into a sprint; plan its issues instead.' using errcode = '23514';
+    new.place := v_parent.place;
+    new.cycle_id := v_parent.cycle_id;
+  else
+    if tg_op = 'INSERT' and new.place is null then
+      new.place := case when v_system or public.can_manage_project(new.project_id) then 'worklog' else 'triage' end;
     end if;
-  elsif tg_op = 'UPDATE' and v_old_category = 'done' and v_category <> 'done'
-        and new.sprint_id is not distinct from old.sprint_id
-        and exists (select 1 from public.sprints where id = new.sprint_id and state = 'closed') then
-    new.sprint_id := null;
+    -- Naming a cycle puts it in that cycle; leaving cycles drops the cycle.
+    if new.cycle_id is not null and new.place <> 'cycle'
+       and (tg_op = 'INSERT' or new.cycle_id is distinct from old.cycle_id) then
+      new.place := 'cycle';
+    elsif new.place <> 'cycle' then
+      new.cycle_id := null;
+    end if;
+    -- Reopened from a finished cycle: back to the Worklog to be planned again.
+    if tg_op = 'UPDATE' and v_old_category = 'done' and v_category <> 'done'
+       and new.place = 'cycle' and new.cycle_id is not distinct from old.cycle_id
+       and exists (select 1 from public.cycles where id = new.cycle_id and state = 'past') then
+      new.place := 'worklog';
+      new.cycle_id := null;
+      v_reopened := true;
+    end if;
+    if new.place = 'cycle' and new.cycle_id is null then
+      raise exception 'Say which cycle it goes into.' using errcode = '23514';
+    end if;
+    if v_level = 'epic' and new.place not in ('triage', 'worklog') then
+      raise exception 'An epic stays in the worklog; plan its issues instead.' using errcode = '23514';
+    end if;
+    if not v_system and not v_reopened
+       and ((tg_op = 'INSERT' and new.place <> 'triage')
+            or (tg_op = 'UPDATE' and (new.place, new.cycle_id) is distinct from (old.place, old.cycle_id)))
+       and not public.can_manage_project(new.project_id) then
+      raise exception 'Only the project''s admins and managers move issues out of Triage or plan them.'
+        using errcode = '42501';
+    end if;
   end if;
-  if new.sprint_id is not null and (tg_op = 'INSERT' or new.sprint_id is distinct from old.sprint_id)
+  if new.place = 'board' and (tg_op = 'INSERT' or new.place is distinct from old.place)
+     and 'board' = any (v_project.disabled_features) then
+    raise exception 'This project''s board is turned off.' using errcode = '23514';
+  end if;
+  if new.cycle_id is not null and (tg_op = 'INSERT' or new.cycle_id is distinct from old.cycle_id)
      and v_level <> 'subtask' then
-    if v_project.kind = 'kanban' then
-      raise exception 'Kanban projects have no sprints.' using errcode = '23514';
+    if 'cycles' = any (v_project.disabled_features) then
+      raise exception 'This project''s cycles are turned off.' using errcode = '23514';
     end if;
-    if not exists (select 1 from public.sprints
-                    where id = new.sprint_id and project_id = new.project_id and state <> 'closed') then
-      raise exception 'That sprint is completed or not in this project.' using errcode = '23514';
+    if not exists (select 1 from public.cycles
+                    where id = new.cycle_id and project_id = new.project_id and state <> 'past') then
+      raise exception 'That cycle is finished or not in this project.' using errcode = '23514';
     end if;
   end if;
 
@@ -1000,10 +1154,10 @@ begin
 
   -- Reordering alone isn't an update anyone needs to hear about.
   if tg_op = 'UPDATE' and (new.type_id, new.status_id, new.title, new.description, new.priority, new.assignee_id,
-                           new.reporter_id, new.parent_id, new.sprint_id, new.release_id, new.story_points,
+                           new.reporter_id, new.parent_id, new.place, new.cycle_id, new.release_id, new.story_points,
                            new.start_date, new.due_date, new.labels, new.custom, new.flag_reason)
       is distinct from (old.type_id, old.status_id, old.title, old.description, old.priority, old.assignee_id,
-                        old.reporter_id, old.parent_id, old.sprint_id, old.release_id, old.story_points,
+                        old.reporter_id, old.parent_id, old.place, old.cycle_id, old.release_id, old.story_points,
                         old.start_date, old.due_date, old.labels, old.custom, old.flag_reason) then
     new.updated_at := now();
   elsif tg_op = 'UPDATE' then
@@ -1109,16 +1263,17 @@ create table public.issue_events (
 create index issue_events_issue_idx on public.issue_events (issue_id, created_at);
 create index issue_events_project_idx on public.issue_events (project_id, created_at);
 
--- Committed and completed work per sprint, written by sprint_start and
--- sprint_complete: what the velocity chart and sprint report read.
-create table public.sprint_issues (
-  sprint_id       uuid not null references public.sprints (id) on delete cascade,
+-- Committed and completed work per cycle, written by cycles_sync when a
+-- cycle becomes current and when it ends: what the velocity chart and the
+-- cycle report read.
+create table public.cycle_issues (
+  cycle_id        uuid not null references public.cycles (id) on delete cascade,
   issue_id        uuid not null references public.issues (id) on delete cascade,
   committed       boolean not null default false,
   points_at_start numeric(6, 1),
   points_at_end   numeric(6, 1),
   completed       boolean,
-  primary key (sprint_id, issue_id)
+  primary key (cycle_id, issue_id)
 );
 
 create table public.issue_links (
@@ -2078,6 +2233,13 @@ returns void language sql security definer set search_path = '' as $$
   values (p_issue, p_project, public.current_profile_id(), p_field, p_from, p_to, p_from_id, p_to_id);
 $$;
 
+-- A place in words, as history shows it.
+create function public.issue_place_label(p_place public.issue_place)
+returns text language sql immutable set search_path = '' as $$
+  select case p_place when 'triage' then 'Triage' when 'worklog' then 'Worklog'
+                      when 'board' then 'Board' else 'Cycle' end;
+$$;
+
 create function public.issues_after_write()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -2135,15 +2297,21 @@ begin
       perform public.chat_notify(new.project_id, 'issue_assigned', jsonb_build_object('issue_id', new.id));
     end if;
   end if;
-  if new.sprint_id is distinct from old.sprint_id then
-    perform public.log_issue_event(new.id, new.project_id, 'sprint',
-      (select name from public.sprints where id = old.sprint_id),
-      (select name from public.sprints where id = new.sprint_id), old.sprint_id, new.sprint_id);
-    -- Sub-tasks follow their parent (issues_guard reads the parent's sprint).
-    update public.issues c set sprint_id = new.sprint_id
+  if new.place <> old.place then
+    perform public.log_issue_event(new.id, new.project_id, 'place',
+      public.issue_place_label(old.place), public.issue_place_label(new.place));
+  end if;
+  if new.cycle_id is distinct from old.cycle_id then
+    perform public.log_issue_event(new.id, new.project_id, 'cycle',
+      (select name from public.cycles where id = old.cycle_id),
+      (select name from public.cycles where id = new.cycle_id), old.cycle_id, new.cycle_id);
+  end if;
+  if (new.place, new.cycle_id) is distinct from (old.place, old.cycle_id) then
+    -- Sub-tasks follow their parent (issues_guard reads the parent's place).
+    update public.issues c set place = new.place, cycle_id = new.cycle_id
       from public.issue_types t
      where c.parent_id = new.id and t.id = c.type_id and t.level = 'subtask'
-       and c.sprint_id is distinct from new.sprint_id;
+       and (c.place, c.cycle_id) is distinct from (new.place, new.cycle_id);
   end if;
   if new.priority <> old.priority then
     perform public.log_issue_event(new.id, new.project_id, 'priority', old.priority::text, new.priority::text);
@@ -2559,67 +2727,102 @@ create trigger profiles_drop_push
   execute function public.profiles_drop_push();
 
 -- Sprints: start and complete are the only state changes.
-create function public.sprint_start(
-  p_sprint uuid, p_start date, p_end date, p_name text default null, p_goal text default null)
+-- Brings a project's cycles up to date: a cycle whose last day has passed
+-- ends (what it finished stays in it, the rest rolls into the next), the
+-- upcoming one becomes current, and there is always a new upcoming one.
+-- The first cycle starts on this week's Monday. Anyone who can see the
+-- project may call it; it only does what time already decided. Archived
+-- projects and projects with cycles off are left as they are.
+create function public.cycles_sync(p_project uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
-  v_sprint public.sprints;
+  v_project public.projects;
+  v_cur     public.cycles;
+  v_next    public.cycles;
+  -- The company's day (lib/constants COMPANY_TIME_ZONE): cycles turn over at its midnight.
+  v_today   date := (now() at time zone 'Asia/Karachi')::date;
+  v_number  integer;
 begin
-  select * into v_sprint from public.sprints where id = p_sprint for update;
-  if not found or not public.can_edit_project(v_sprint.project_id) then
-    raise exception 'You can''t start this sprint.' using errcode = '42501';
+  if not public.can_view_project(p_project) then
+    raise exception 'You can''t see this project.' using errcode = '42501';
   end if;
-  if v_sprint.state <> 'future' then
-    raise exception 'This sprint has already started.' using errcode = '23514';
+  select * into v_project from public.projects where id = p_project for update;
+  if v_project.archived_at is not null or 'cycles' = any (v_project.disabled_features) then
+    return;
   end if;
-  if exists (select 1 from public.sprints where project_id = v_sprint.project_id and state = 'active') then
-    raise exception 'Complete the active sprint first.' using errcode = '23514';
+  -- Lets issues_guard know the rollover below is time's doing, not the caller's.
+  perform set_config('app.cycle_sync', 'on', true);
+  loop
+    select * into v_cur from public.cycles where project_id = p_project and state = 'current';
+    if not found then
+      select * into v_next from public.cycles where project_id = p_project and state = 'upcoming';
+      if found and v_next.start_date > v_today then
+        exit;
+      elsif found then
+        update public.cycles set state = 'current', started_at = now() where id = v_next.id returning * into v_cur;
+      else
+        select coalesce(max(number), 0) + 1 into v_number from public.cycles where project_id = p_project;
+        insert into public.cycles (project_id, number, name, state, start_date, end_date, started_at)
+        values (p_project, v_number, 'Cycle ' || v_number, 'current',
+                v_today - (extract(isodow from v_today)::integer - 1),
+                v_today - (extract(isodow from v_today)::integer - 1) + v_project.cycle_weeks * 7 - 1, now())
+        returning * into v_cur;
+      end if;
+      -- What it starts with: what was planned into it, and what rolled over.
+      insert into public.cycle_issues (cycle_id, issue_id, committed, points_at_start)
+      select v_cur.id, i.id, true, i.story_points from public.issues i where i.cycle_id = v_cur.id
+      on conflict (cycle_id, issue_id) do nothing;
+      perform public.chat_notify(p_project, 'cycle_started', jsonb_build_object('cycle_id', v_cur.id));
+    end if;
+    exit when v_cur.end_date >= v_today;
+
+    -- It's over.
+    select * into v_next from public.cycles where project_id = p_project and state = 'upcoming';
+    if not found then
+      insert into public.cycles (project_id, number, name, state, start_date, end_date)
+      values (p_project, v_cur.number + 1, 'Cycle ' || (v_cur.number + 1), 'upcoming',
+              v_cur.end_date + 1, v_cur.end_date + v_project.cycle_weeks * 7)
+      returning * into v_next;
+    end if;
+    insert into public.cycle_issues (cycle_id, issue_id, points_at_end, completed)
+    select v_cur.id, i.id, i.story_points, s.category = 'done'
+      from public.issues i join public.project_statuses s on s.id = i.status_id
+     where i.cycle_id = v_cur.id
+    on conflict (cycle_id, issue_id) do update
+      set points_at_end = excluded.points_at_end, completed = excluded.completed;
+    update public.issues i set cycle_id = v_next.id
+      from public.project_statuses s
+     where i.cycle_id = v_cur.id and s.id = i.status_id and s.category <> 'done';
+    update public.cycles set state = 'past', completed_at = now() where id = v_cur.id;
+    perform public.chat_notify(p_project, 'cycle_completed', jsonb_build_object('cycle_id', v_cur.id));
+  end loop;
+
+  if v_cur.id is not null and not exists (select 1 from public.cycles where project_id = p_project and state = 'upcoming') then
+    insert into public.cycles (project_id, number, name, state, start_date, end_date)
+    values (p_project, v_cur.number + 1, 'Cycle ' || (v_cur.number + 1), 'upcoming',
+            v_cur.end_date + 1, v_cur.end_date + v_project.cycle_weeks * 7);
   end if;
-  if p_start is null or p_end is null or p_end < p_start then
-    raise exception 'A sprint needs a start and an end on or after it.' using errcode = '23514';
-  end if;
-  update public.sprints
-     set state = 'active', start_date = p_start, end_date = p_end, started_at = now(),
-         name = coalesce(nullif(trim(p_name), ''), name), goal = coalesce(p_goal, goal)
-   where id = p_sprint;
-  insert into public.sprint_issues (sprint_id, issue_id, committed, points_at_start)
-  select p_sprint, i.id, true, i.story_points from public.issues i where i.sprint_id = p_sprint;
-  perform public.chat_notify(v_sprint.project_id, 'sprint_started', jsonb_build_object('sprint_id', p_sprint));
+  perform set_config('app.cycle_sync', '', true);
 end;
 $$;
 
--- Unfinished issues go to the backlog, or to a future sprint.
-create function public.sprint_complete(p_sprint uuid, p_move_to uuid default null)
+-- Every project the caller can see whose cycles are due a change: what the
+-- app runs as it loads, so the current cycles it reads are today's.
+create function public.cycles_sync_all()
 returns void language plpgsql security definer set search_path = '' as $$
 declare
-  v_sprint public.sprints;
+  p uuid;
 begin
-  select * into v_sprint from public.sprints where id = p_sprint for update;
-  if not found or not public.can_edit_project(v_sprint.project_id) then
-    raise exception 'You can''t complete this sprint.' using errcode = '42501';
-  end if;
-  if v_sprint.state <> 'active' then
-    raise exception 'Only the active sprint can be completed.' using errcode = '23514';
-  end if;
-  if p_move_to is not null and not exists (
-       select 1 from public.sprints where id = p_move_to and project_id = v_sprint.project_id and state = 'future') then
-    raise exception 'Unfinished issues can only move to a future sprint of this project.' using errcode = '23514';
-  end if;
-
-  insert into public.sprint_issues (sprint_id, issue_id, points_at_end, completed)
-  select p_sprint, i.id, i.story_points, s.category = 'done'
-    from public.issues i join public.project_statuses s on s.id = i.status_id
-   where i.sprint_id = p_sprint
-  on conflict (sprint_id, issue_id) do update
-    set points_at_end = excluded.points_at_end, completed = excluded.completed;
-
-  update public.issues i set sprint_id = p_move_to
-    from public.project_statuses s, public.issue_types t
-   where i.sprint_id = p_sprint and s.id = i.status_id and s.category <> 'done'
-     and t.id = i.type_id and t.level <> 'subtask';
-
-  update public.sprints set state = 'closed', completed_at = now() where id = p_sprint;
-  perform public.chat_notify(v_sprint.project_id, 'sprint_completed', jsonb_build_object('sprint_id', p_sprint));
+  for p in
+    select pr.id from public.projects pr
+     where pr.archived_at is null and not ('cycles' = any (pr.disabled_features))
+       and public.can_view_project(pr.id)
+       and not exists (select 1 from public.cycles c
+                        where c.project_id = pr.id and c.state = 'current'
+                          and c.end_date >= (now() at time zone 'Asia/Karachi')::date)
+  loop
+    perform public.cycles_sync(p);
+  end loop;
 end;
 $$;
 
@@ -2674,8 +2877,8 @@ grant update (email, full_name, title, app_role, active, issue_view) on public.p
 -- Projects are created only by project_create; key, counter and Drive folder
 -- are never client-writable.
 grant select, delete on public.projects to authenticated;
-grant update (name, description, kind, visibility, lead_id, color, archived_at, disabled_features, summary_widgets,
-  test_types, test_levels, test_environments)
+grant update (name, description, visibility, lead_id, color, archived_at, disabled_features, summary_widgets,
+  test_types, test_levels, test_environments, cycle_weeks)
   on public.projects to authenticated;
 
 grant select, delete on public.project_members to authenticated;
@@ -2683,8 +2886,15 @@ grant insert (project_id, profile_id, role) on public.project_members to authent
 grant update (role) on public.project_members to authenticated;
 
 grant select, delete on public.project_statuses to authenticated;
-grant insert (project_id, name, category, wip_limit) on public.project_statuses to authenticated;
-grant update (name, category, wip_limit) on public.project_statuses to authenticated;
+-- Written only by project_workflow_save.
+grant select on public.status_transitions to authenticated;
+grant insert (project_id, name, category, column_id) on public.project_statuses to authenticated;
+grant update (name, category, column_id) on public.project_statuses to authenticated;
+
+-- Positions only through board_columns_reorder.
+grant select, delete on public.board_columns to authenticated;
+grant insert (project_id, name, wip_limit) on public.board_columns to authenticated;
+grant update (name, wip_limit) on public.board_columns to authenticated;
 
 grant select, delete on public.issue_types to authenticated;
 grant insert (name, level, icon, color, archived) on public.issue_types to authenticated;
@@ -2701,9 +2911,9 @@ grant update (chat_webhook_url, chat_events) on public.project_integrations to a
 grant select on public.workspace_settings to authenticated;
 grant update (chat_webhook_url, chat_events) on public.workspace_settings to authenticated;
 
-grant select, delete on public.sprints to authenticated;
-grant insert (project_id, name, goal, start_date, end_date) on public.sprints to authenticated;
-grant update (name, goal, start_date, end_date) on public.sprints to authenticated;
+-- Made, dated and moved on only by cycles_sync; managers name them.
+grant select on public.cycles to authenticated;
+grant update (name, goal) on public.cycles to authenticated;
 
 grant select, delete on public.releases to authenticated;
 grant insert (project_id, name, description, start_date, release_date, status, notes) on public.releases to authenticated;
@@ -2713,17 +2923,18 @@ grant update (name, description, start_date, release_date, status, notes) on pub
 grant select, delete on public.release_approvers to authenticated;
 grant insert (release_id, profile_id) on public.release_approvers to authenticated;
 
--- number, key, resolved_at, created_by are set by issues_guard.
+-- number, key, resolved_at, created_by are set by issues_guard; so is the
+-- place when not given, which only admins and managers change.
 grant select, delete on public.issues to authenticated;
 grant insert (project_id, type_id, status_id, title, description, priority, assignee_id, reporter_id, parent_id,
-              sprint_id, release_id, story_points, start_date, due_date, labels, rank, custom)
+              place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom)
   on public.issues to authenticated;
 -- A flag is set and removed by whoever may edit the issue; who and when are stamped.
 grant update (type_id, status_id, title, description, priority, assignee_id, reporter_id, parent_id,
-              sprint_id, release_id, story_points, start_date, due_date, labels, rank, custom, flag_reason)
+              place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom, flag_reason)
   on public.issues to authenticated;
 
-grant select on public.issue_events, public.sprint_issues to authenticated;
+grant select on public.issue_events, public.cycle_issues to authenticated;
 
 grant select, delete on public.issue_links to authenticated;
 grant insert (source_id, target_id, kind) on public.issue_links to authenticated;
@@ -2800,10 +3011,11 @@ grant execute on function
   public.current_profile_id(), public.is_admin(), public.project_role_of(uuid),
   public.can_view_project(uuid), public.can_edit_project(uuid), public.can_admin_project(uuid),
   public.can_manage_project(uuid), public.can_view_issue(uuid), public.can_edit_issue(uuid),
-  public.bind_profile(), public.project_create(text, text, public.project_kind, public.project_visibility, text),
-  public.project_statuses_reorder(uuid, uuid[]), public.fields_reorder(uuid, uuid[]),
-  public.project_rerank(uuid), public.sprint_start(uuid, date, date, text, text),
-  public.sprint_complete(uuid, uuid), public.todo_leave(uuid), public.todo_move(uuid, uuid),
+  public.bind_profile(), public.project_create(text, text, public.project_visibility, text, text[]),
+  public.project_statuses_reorder(uuid, uuid[]), public.board_columns_reorder(uuid, uuid[]),
+  public.project_workflow_save(uuid, boolean, jsonb),
+  public.fields_reorder(uuid, uuid[]), public.project_rerank(uuid), public.cycles_sync(uuid),
+  public.cycles_sync_all(), public.todo_leave(uuid), public.todo_move(uuid, uuid),
   public.save_push_subscription(text, text, text, text, boolean), public.send_test_notification(),
   public.watched_activity(integer), public.release_decide(uuid, public.release_decision, text),
   public.release_request_approval(uuid), public.test_cases_rerank(uuid),
@@ -2819,16 +3031,18 @@ alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
 alter table public.project_members enable row level security;
 alter table public.project_statuses enable row level security;
+alter table public.board_columns enable row level security;
+alter table public.status_transitions enable row level security;
 alter table public.issue_types enable row level security;
 alter table public.fields enable row level security;
 alter table public.project_integrations enable row level security;
 alter table public.workspace_settings enable row level security;
-alter table public.sprints enable row level security;
+alter table public.cycles enable row level security;
 alter table public.releases enable row level security;
 alter table public.release_approvers enable row level security;
 alter table public.issues enable row level security;
 alter table public.issue_events enable row level security;
-alter table public.sprint_issues enable row level security;
+alter table public.cycle_issues enable row level security;
 alter table public.issue_links enable row level security;
 alter table public.issue_dev_links enable row level security;
 alter table public.issue_watchers enable row level security;
@@ -2888,6 +3102,18 @@ create policy project_statuses_update on public.project_statuses for update to a
 create policy project_statuses_delete on public.project_statuses for delete to authenticated
   using (public.can_admin_project(project_id));
 
+create policy status_transitions_select on public.status_transitions for select to authenticated
+  using (public.can_view_project(project_id));
+
+create policy board_columns_select on public.board_columns for select to authenticated
+  using (public.can_view_project(project_id));
+create policy board_columns_insert on public.board_columns for insert to authenticated
+  with check (public.can_admin_project(project_id));
+create policy board_columns_update on public.board_columns for update to authenticated
+  using (public.can_admin_project(project_id)) with check (public.can_admin_project(project_id));
+create policy board_columns_delete on public.board_columns for delete to authenticated
+  using (public.can_admin_project(project_id));
+
 create policy issue_types_select on public.issue_types for select to authenticated
   using ((select public.current_profile_id()) is not null);
 create policy issue_types_insert on public.issue_types for insert to authenticated
@@ -2918,15 +3144,10 @@ create policy workspace_settings_select on public.workspace_settings for select 
 create policy workspace_settings_update on public.workspace_settings for update to authenticated
   using ((select public.is_admin())) with check ((select public.is_admin()));
 
-create policy sprints_select on public.sprints for select to authenticated
+create policy cycles_select on public.cycles for select to authenticated
   using (public.can_view_project(project_id));
-create policy sprints_insert on public.sprints for insert to authenticated
-  with check (public.can_edit_project(project_id));
-create policy sprints_update on public.sprints for update to authenticated
-  using (public.can_edit_project(project_id)) with check (public.can_edit_project(project_id));
--- Only a sprint that never started; its issues go back to the backlog.
-create policy sprints_delete on public.sprints for delete to authenticated
-  using (state = 'future' and public.can_edit_project(project_id));
+create policy cycles_update on public.cycles for update to authenticated
+  using (public.can_manage_project(project_id)) with check (public.can_manage_project(project_id));
 
 create policy releases_select on public.releases for select to authenticated
   using (public.can_view_project(project_id));
@@ -2956,8 +3177,8 @@ create policy issues_delete on public.issues for delete to authenticated
 create policy issue_events_select on public.issue_events for select to authenticated
   using (public.can_view_project(project_id));
 
-create policy sprint_issues_select on public.sprint_issues for select to authenticated
-  using (exists (select 1 from public.sprints s where s.id = sprint_id));
+create policy cycle_issues_select on public.cycle_issues for select to authenticated
+  using (exists (select 1 from public.cycles c where c.id = cycle_id));
 
 create policy issue_links_select on public.issue_links for select to authenticated
   using (public.can_view_issue(source_id) or public.can_view_issue(target_id));

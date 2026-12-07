@@ -6,14 +6,16 @@ select t.superuser();
 update public.project_members set role = 'admin' where project_id = t.project('OPS') and profile_id = t.pid('sara');
 
 select t.login('sara');
-select t.eq('every feature starts on',
-  (select disabled_features from public.projects where key = 'OPS'), '{}'::text[]);
+select t.eq('a project starts without the features it was created without',
+  (select disabled_features from public.projects where key = 'OPS'), '{cycles}'::text[]);
 select t.eq('a project admin turns features off',
   t.rows($$update public.projects set disabled_features = '{releases,docs,timeline}' where key = 'OPS'$$), 1::bigint);
 select t.eq('…and back on',
   t.rows($$update public.projects set disabled_features = '{board}' where key = 'OPS'$$), 1::bigint);
-select t.throws('Issues and Board can''t both be off',
-  $$update public.projects set disabled_features = '{issues,board}' where key = 'OPS'$$, '23514');
+select t.eq('any of them can be off, Board, Cycles and Tests together',
+  t.rows($$update public.projects set disabled_features = '{board,tests,cycles}' where key = 'OPS'$$), 1::bigint);
+select t.throws('Issues is no longer a feature',
+  $$update public.projects set disabled_features = '{issues}' where key = 'OPS'$$, '23514');
 select t.throws('only known features can be turned off',
   $$update public.projects set disabled_features = '{summary}' where key = 'OPS'$$, '23514');
 select t.throws('…and none of them null',
@@ -42,6 +44,13 @@ select t.eq('…nor the widgets',
 select t.login('amna');
 select t.eq('a workspace admin can, anywhere',
   t.rows($$update public.projects set disabled_features = '{calendar}', summary_widgets = '{people}' where key = 'WEB'$$), 1::bigint);
+
+select public.project_create('NEW', 'New');
+select t.eq('a new project starts with every feature off',
+  (select disabled_features from public.projects where key = 'NEW'), '{board,cycles,timeline,calendar,tests,releases,docs}'::text[]);
+select public.project_create('PICK', 'Picked', 'private', '', '{timeline,calendar,tests,releases,docs}');
+select t.eq('…unless it says which to leave off',
+  (select disabled_features from public.projects where key = 'PICK'), '{timeline,calendar,tests,releases,docs}'::text[]);
 
 select t.login('omar');
 select t.eq('everyone who sees the project reads them',

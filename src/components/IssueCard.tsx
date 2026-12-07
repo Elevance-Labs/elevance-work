@@ -1,7 +1,7 @@
-// An issue as a card, on the board; and as a compact row, on the backlog.
+// An issue as a card, on the board; and as a compact row, on the worklog.
 // Both can be dragged (dnd-kit sortable) and both carry a menu with the same
 // moves, for touch screens, keyboards and anyone who'd rather not drag. A
-// backlog row can be selected, to move several together.
+// worklog row can be selected, to move several together.
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useSortable } from '@dnd-kit/sortable'
@@ -9,7 +9,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { Box, Checkbox, Chip, IconButton, Menu, MenuItem, Paper, Stack, Typography, ListSubheader, alpha } from '@mui/material'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import { formatDate, todayIso } from '../lib/constants'
-import type { PickMode } from '../lib/backlog'
+import type { PickMode } from '../lib/worklog'
 import type { Issue } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PersonAvatar } from './common'
@@ -125,7 +125,7 @@ export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: 
   )
 }
 
-export function BacklogRow({
+export function WorklogRow({
   issue,
   moves,
   draggable = true,

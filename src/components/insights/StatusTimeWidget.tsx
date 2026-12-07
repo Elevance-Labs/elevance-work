@@ -1,5 +1,5 @@
 // Where time goes, status by status: how many issues sit in each now, how
-// many passed through, and how long they stayed, for the current sprint or
+// many passed through, and how long they stayed, for the current cycle or
 // a period. The in-progress status where work waits longest is flagged.
 import { useState } from 'react'
 import { Box, Stack, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
@@ -8,6 +8,7 @@ import { supabase } from '../../lib/supabase'
 import { CATEGORY_HEX, todayIso } from '../../lib/constants'
 import { fetchAll } from '../../lib/paging'
 import { bottleneck, formatDays, timeInStatus, workItems } from '../../lib/insights'
+import { featureOn } from '../../lib/projectFeatures'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
 import type { WidgetProps } from './WidgetFrame'
@@ -25,15 +26,15 @@ export default function StatusTimeWidget({ project, header }: WidgetProps) {
   const meta = useProjectMeta(project.id)
   const statuses = statusesOf(project.id)
   const today = todayIso()
-  const sprint = project.kind === 'scrum' ? meta?.sprints.find((s) => s.state === 'active' && s.started_at) : undefined
+  const cycle = featureOn(project, 'cycles') ? meta?.cycles.find((s) => s.state === 'current' && s.started_at) : undefined
   const [picked, setPicked] = useState<Period | null>(null)
-  const period = picked ?? (sprint ? { mode: 'sprint', from: sprint.start_date ?? today, to: today } : presetPeriod('30', today))
+  const period = picked ?? (cycle ? { mode: 'cycle', from: cycle.start_date ?? today, to: today } : presetPeriod('30', today))
 
-  // The window, as instants; the sprint's runs from when it started to now
+  // The window, as instants; the cycle's runs from when it started to now
   // (when the data was read: `asOf`).
-  const from = period.mode === 'sprint' && sprint ? new Date(sprint.started_at!).getTime() : startOf(period.from)
-  const until = (asOf: number) => (period.mode === 'sprint' ? asOf : Math.min(asOf, endOf(period.to)))
-  const key = period.mode === 'sprint' ? `sprint:${sprint?.id}` : `${period.from}:${period.to}`
+  const from = period.mode === 'cycle' && cycle ? new Date(cycle.started_at!).getTime() : startOf(period.from)
+  const until = (asOf: number) => (period.mode === 'cycle' ? asOf : Math.min(asOf, endOf(period.to)))
+  const key = period.mode === 'cycle' ? `cycle:${cycle?.id}` : `${period.from}:${period.to}`
 
   const q = useWidgetQuery(meta ? `${project.id}:status_time:${key}` : null, async () => {
     const asOf = Date.now()
@@ -41,9 +42,9 @@ export default function StatusTimeWidget({ project, header }: WidgetProps) {
     const toIso = new Date(until(asOf)).toISOString()
     const issues = asIssues(must(await fetchAll((f, t) => {
       let query = supabase.from('issues').select(INSIGHT_COLUMNS).eq('project_id', project.id)
-      // The sprint's issues, or every issue alive in the period.
-      query = period.mode === 'sprint' && sprint
-        ? query.eq('sprint_id', sprint.id)
+      // The cycle's issues, or every issue alive in the period.
+      query = period.mode === 'cycle' && cycle
+        ? query.eq('cycle_id', cycle.id)
         : query.lte('created_at', toIso).or(`resolved_at.is.null,resolved_at.gte.${fromIso}`)
       return query.order('id').range(f, t)
     })))
@@ -52,14 +53,14 @@ export default function StatusTimeWidget({ project, header }: WidgetProps) {
   })
 
   const presets = [
-    ...(sprint ? [{ mode: 'sprint', label: 'Sprint' }] : []),
+    ...(cycle ? [{ mode: 'cycle', label: 'Cycle' }] : []),
     { mode: '14', label: '14 d' },
     { mode: '30', label: '30 d' },
     { mode: '90', label: '90 d' },
   ]
   const picker = (
     <PeriodSelect label="Period" value={period} today={today} presets={presets}
-      onChange={(p) => setPicked(p.mode === 'sprint' && sprint ? { mode: 'sprint', from: sprint.start_date ?? today, to: today } : p)} />
+      onChange={(p) => setPicked(p.mode === 'cycle' && cycle ? { mode: 'cycle', from: cycle.start_date ?? today, to: today } : p)} />
   )
   if (q.error) return <>{header(picker)}<LoadError message={q.error} onRetry={q.retry} /></>
   if (q.loading) return <>{header(picker)}<WidgetLoading /></>
@@ -113,7 +114,7 @@ export default function StatusTimeWidget({ project, header }: WidgetProps) {
           </TableBody>
         </Table>
       </Box>
-      {period.mode !== 'sprint' && (
+      {period.mode !== 'cycle' && (
         <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 1 }}>
           Each issue’s time is counted inside the period only. Done statuses show counts, not time.
         </Typography>

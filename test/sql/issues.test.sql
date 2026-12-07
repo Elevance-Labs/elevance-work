@@ -48,18 +48,13 @@ select t.new_issue('WEB', 'Headline', 'Sub-task', jsonb_build_object('parent_id'
 select t.throws('a type with children can''t change level',
   $$update public.issues set type_id = t.type('Task') where key = 'WEB-3'$$, '23514');
 
--- ---------------- sprints follow the parent ----------------
-insert into public.sprints (project_id, name) values (t.project('WEB'), 'WEB Sprint 1');
-update public.issues set sprint_id = t.sprint('WEB', 'WEB Sprint 1') where key = 'WEB-4';
-select t.eq('a sub-task moves with its parent into a sprint',
-  (select sprint_id from public.issues where key = 'WEB-5'), t.sprint('WEB', 'WEB Sprint 1'));
-update public.issues set sprint_id = null where key = 'WEB-5';
-select t.eq('…and can''t be planned on its own',
-  (select sprint_id from public.issues where key = 'WEB-5'), t.sprint('WEB', 'WEB Sprint 1'));
-select t.throws('an epic isn''t planned into a sprint',
-  $$update public.issues set sprint_id = t.sprint('WEB', 'WEB Sprint 1') where key = 'WEB-3'$$, '23514');
-select t.throws('Kanban projects have no sprints',
-  $$insert into public.sprints (project_id, name) values (t.project('OPS'), 'Nope')$$, '23514');
+-- ---------------- places follow the parent ----------------
+-- (Who moves issues, and cycles, are in cycles.test.sql.)
+select t.eq('what a member adds waits in Triage, and a sub-task sits with its parent',
+  (select string_agg(key || ':' || place, ',' order by key) from public.issues where key in ('WEB-4', 'WEB-5')),
+  'WEB-4:triage,WEB-5:triage');
+select t.throws('…and a member can''t move it out, even in a session that never synced cycles',
+  $$update public.issues set place = 'worklog' where key = 'WEB-4'$$, '42501');
 
 -- ---------------- assignees ----------------
 select t.throws('only a project member can be assigned',

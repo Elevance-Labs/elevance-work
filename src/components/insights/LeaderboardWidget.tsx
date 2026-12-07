@@ -1,10 +1,11 @@
-// Who finished the most lately: this sprint (Scrum, while one runs) or the
+// Who finished the most lately: this cycle (while cycles are on) or the
 // last 30 days, by points (issues when nothing is estimated), then by how
 // much of it was on time.
 import { Box, Stack, Typography } from '@mui/material'
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents'
 import { addDays, formatPoints, isoDate, todayIso } from '../../lib/constants'
 import { leaderboard, personStats } from '../../lib/insights'
+import { featureOn } from '../../lib/projectFeatures'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
 import { PersonName } from '../common'
@@ -22,17 +23,17 @@ export default function LeaderboardWidget({ project, header }: WidgetProps) {
   const meta = useProjectMeta(project.id)
   const statuses = statusesOf(project.id)
   const today = todayIso()
-  const sprint = project.kind === 'scrum' ? meta?.sprints.find((s) => s.state === 'active' && s.started_at) : undefined
-  const window_ = sprint ? { from: isoDate(new Date(sprint.started_at!)), to: today } : { from: addDays(today, -29), to: today }
+  const cycle = featureOn(project, 'cycles') ? meta?.cycles.find((s) => s.state === 'current' && s.started_at) : undefined
+  const window_ = cycle ? { from: isoDate(new Date(cycle.started_at!)), to: today } : { from: addDays(today, -29), to: today }
 
   const q = useWidgetQuery(meta ? `${project.id}:people:${window_.from}:${window_.to}` : null,
     () => loadFinished(project.id, window_, issueTypes))
 
-  const scope = <Typography variant="caption" sx={{ color: 'text.secondary' }}>{sprint ? sprint.name : 'Last 30 days'}</Typography>
+  const scope = <Typography variant="caption" sx={{ color: 'text.secondary' }}>{cycle ? cycle.name : 'Last 30 days'}</Typography>
   if (q.error) return <>{header(scope)}<LoadError message={q.error} onRetry={q.retry} /></>
   if (q.loading || !meta) return <>{header(scope)}<WidgetLoading /></>
-  const { unit, rows } = leaderboard(personStats(q.data!.items, q.data!.sprintRows, meta.sprints, q.data!.byIssue, statuses))
-  if (!rows.length) return <>{header(scope)}<Quiet>Nothing finished yet {sprint ? 'this sprint' : 'in the last 30 days'}.</Quiet></>
+  const { unit, rows } = leaderboard(personStats(q.data!.items, q.data!.cycleRows, meta.cycles, q.data!.byIssue, statuses))
+  if (!rows.length) return <>{header(scope)}<Quiet>Nothing finished yet {cycle ? 'this cycle' : 'in the last 30 days'}.</Quiet></>
 
   return (
     <>

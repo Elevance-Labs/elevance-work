@@ -5,6 +5,9 @@ import { parseIssueKey } from './issues'
 import { addDays, todayIso } from './constants'
 import type { Issue, IssuePriority, ProjectStatus, StatusCategory } from './types'
 
+const PLACES: string[] = ['triage', 'worklog', 'board', 'cycle']
+const NO_CYCLE = '00000000-0000-0000-0000-000000000000'
+
 export type SortKey = 'updated' | 'created' | 'priority' | 'key' | 'due' | 'rank'
 
 export interface IssueFilter {
@@ -16,8 +19,9 @@ export interface IssueFilter {
   assignees: string[]
   reporters: string[]
   priorities: IssuePriority[]
-  // Sprint ids, plus 'open' (any active sprint) and 'backlog' (no sprint).
-  sprints: string[]
+  // Where issues sit: places ('triage', 'worklog', 'board', 'cycle' for any
+  // cycle), 'current' (a current cycle) and cycle ids; any of them.
+  places: string[]
   // Release ids, plus 'none'.
   releases: string[]
   labels: string[]
@@ -39,7 +43,7 @@ export const EMPTY_FILTER: IssueFilter = {
   assignees: [],
   reporters: [],
   priorities: [],
-  sprints: [],
+  places: [],
   releases: [],
   labels: [],
   text: '',
@@ -52,7 +56,7 @@ export const EMPTY_FILTER: IssueFilter = {
 }
 
 const LIST_KEYS = [
-  'projects', 'types', 'statuses', 'categories', 'assignees', 'reporters', 'priorities', 'sprints', 'releases', 'labels',
+  'projects', 'types', 'statuses', 'categories', 'assignees', 'reporters', 'priorities', 'places', 'releases', 'labels',
 ] as const
 const TEXT_KEYS = ['text', 'resolution', 'created', 'updated', 'due', 'flagged', 'sort'] as const
 
@@ -123,7 +127,8 @@ export function isEmptyFilter(filter: IssueFilter, ignore: (keyof IssueFilter)[]
 export interface FilterContext {
   me: string
   statuses: ProjectStatus[]
-  activeSprintIds: string[]
+  // Each project's current cycle (for 'current').
+  currentCycleIds: string[]
   today?: string
 }
 
@@ -184,11 +189,15 @@ export function applyFilter<Q extends FilterableQuery<Q>>(query: Q, filter: Issu
   const reporters = people(filter.reporters, ctx.me)
   if (reporters.ids.length) q = q.in('reporter_id', reporters.ids)
 
-  const sprintIds = [...new Set(filter.sprints.flatMap((s) => (s === 'open' ? ctx.activeSprintIds : s === 'backlog' ? [] : [s])))]
-  const backlog = filter.sprints.includes('backlog')
-  if (backlog && sprintIds.length) q = q.or(`sprint_id.is.null,sprint_id.in.(${sprintIds.join(',')})`)
-  else if (backlog) q = q.is('sprint_id', null)
-  else if (filter.sprints.length) q = q.in('sprint_id', sprintIds)
+  if (filter.places.length) {
+    const places = filter.places.filter((p) => PLACES.includes(p))
+    const cycleIds = [...new Set(filter.places.flatMap((p) => (p === 'current' ? ctx.currentCycleIds : PLACES.includes(p) ? [] : [p])))]
+    // No current cycle anywhere still filters (to nothing): a uuid no cycle has.
+    const cycles = cycleIds.length ? cycleIds : filter.places.includes('current') ? [NO_CYCLE] : []
+    if (places.length && cycles.length) q = q.or(`place.in.(${places.join(',')}),cycle_id.in.(${cycles.join(',')})`)
+    else if (places.length) q = q.in('place', places)
+    else q = q.in('cycle_id', cycles)
+  }
 
   const releaseIds = filter.releases.filter((r) => r !== 'none')
   if (filter.releases.includes('none') && releaseIds.length) q = q.or(`release_id.is.null,release_id.in.(${releaseIds.join(',')})`)

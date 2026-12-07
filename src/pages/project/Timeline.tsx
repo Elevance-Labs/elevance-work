@@ -1,6 +1,6 @@
 // The project's epics laid out against the calendar: a bar from each epic's
 // start to its due date, its issues underneath on request, and the releases
-// and sprints they have to fit around (each release also marks its day down
+// and cycles they have to fit around (each release also marks its day down
 // the whole timeline; clicking one opens it). People who can edit the project
 // drag a bar to move it, or an end to stretch it; everyone else reads.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
@@ -78,12 +78,13 @@ export default function Timeline() {
   const rows = issues ? timelineRows(issues, issueTypes, statuses) : []
   // Releases turned off for the project aren't drawn.
   const releases = featureOn(project, 'releases') ? (meta?.releases ?? []).filter((r) => r.release_date && r.status !== 'archived') : []
-  const sprints = (meta?.sprints ?? []).filter((s) => s.start_date && s.end_date)
+  // Cycles turned off aren't drawn either.
+  const cycles = featureOn(project, 'cycles') ? meta?.cycles ?? [] : []
   const window_ = timelineWindow(
     [
       ...rows.flatMap((r) => [r.start, r.end, ...r.children.flatMap((c) => [c.start_date, c.due_date])]),
       ...releases.map((r) => r.release_date),
-      ...sprints.flatMap((s) => [s.start_date, s.end_date]),
+      ...cycles.flatMap((c) => [c.start_date, c.end_date]),
     ],
     today,
   )
@@ -401,23 +402,23 @@ export default function Timeline() {
               { bgcolor: 'background.subtle' },
             )}
 
-            {sprints.length > 0 && line(
+            {cycles.length > 0 && line(
               30,
-              quiet('Sprints'),
-              sprints.map((s) => {
-                const at = place(window_, s.start_date!, s.end_date!)
+              quiet('Cycles'),
+              cycles.map((c) => {
+                const at = place(window_, c.start_date, c.end_date)
                 return (
-                  <Tooltip key={s.id} title={`${s.name}, ${formatDateRange(s.start_date, s.end_date)}`}>
+                  <Tooltip key={c.id} title={`${c.name}, ${formatDateRange(c.start_date, c.end_date)}`}>
                     <Box sx={{
                       position: 'absolute', left: at.offset * px, width: at.length * px, top: 6, height: 18, borderRadius: 0.5, overflow: 'hidden',
-                      bgcolor: s.state === 'active' ? 'primary.light' : 'action.disabledBackground', color: s.state === 'active' ? 'primary.contrastText' : 'text.secondary',
+                      bgcolor: c.state === 'current' ? 'primary.light' : 'action.disabledBackground', color: c.state === 'current' ? 'primary.contrastText' : 'text.secondary',
                     }}>
-                      <Typography variant="caption" noWrap sx={{ px: 0.75, display: 'block', lineHeight: '18px' }}>{s.name}</Typography>
+                      <Typography variant="caption" noWrap sx={{ px: 0.75, display: 'block', lineHeight: '18px' }}>{c.name}</Typography>
                     </Box>
                   </Tooltip>
                 )
               }),
-              'sprints',
+              'cycles',
             )}
 
             {releases.length > 0 && line(

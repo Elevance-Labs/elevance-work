@@ -1,6 +1,6 @@
 // What nearly every page needs and is small enough to hold once: the people,
 // the issue types, the projects you can see with their workflows, your
-// memberships, and the active sprints. Loaded after sign-in; pages call
+// memberships, and each project's current cycle. Loaded after sign-in; pages call
 // `reload()` after changing any of it.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert, Box, Button } from '@mui/material'
@@ -9,7 +9,7 @@ import { roleIn } from '../lib/permissions'
 import { Splash } from '../components/common'
 import { readWorkspace, takeEarlyWorkspace, type WorkspaceData } from './workspaceRead'
 import { statusesOf } from '../lib/issues'
-import type { IssueType, Profile, Project, ProjectMember, ProjectRole, ProjectStatus, Sprint } from '../lib/types'
+import type { Cycle, IssueType, Profile, Project, ProjectMember, ProjectRole, ProjectStatus } from '../lib/types'
 
 interface Workspace {
   profiles: Profile[]
@@ -18,7 +18,7 @@ interface Workspace {
   projects: Project[]
   statuses: ProjectStatus[]
   memberships: ProjectMember[]
-  activeSprints: Sprint[]
+  currentCycles: Cycle[]
   profileById: (id: string | null | undefined) => Profile | undefined
   typeById: (id: string | null | undefined) => IssueType | undefined
   projectById: (id: string | null | undefined) => Project | undefined

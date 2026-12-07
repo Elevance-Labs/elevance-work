@@ -75,11 +75,12 @@ check('…and finds the late one', rows().length === 1 && rows()[0].includes('Pr
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/OPS/issues')
-check('a project’s Issues tab is limited to it', lastFilters().includes('["project_id","in",["pr-ops"]]') && rows().length === 2, lastFilters())
-check('…and offers its own statuses', !!labelled('Status'))
+check('a project’s old Issues address is the list filtered to it', await waitFor(() => location.pathname === '/issues') &&
+  await waitFor(() => lastFilters().includes('["project_id","in",["pr-ops"]]') && rows().length === 2), lastFilters())
+check('…which offers its own statuses', !!labelled('Status'))
 await pick('Status', 'Doing')
 check('…by id', lastFilters().includes('["status_id","in",["st-ops-doing"]]'), lastFilters())
-check('…keeping the project out of the URL', !location.search.includes('projects='), location.search)
+check('…keeping the project in the URL', location.search.includes('projects=pr-ops'), location.search)
 
 // ---------------- saved filters ----------------
 reset()

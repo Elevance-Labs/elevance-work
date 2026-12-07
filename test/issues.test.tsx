@@ -24,6 +24,26 @@ const lastInsert = (t: string) => captured.inserts.filter((i) => i.table === t).
 const lastUpdate = (t: string) => captured.updates.filter((u) => u.table === t).at(-1)
 
 // ---------------- the create dialog ----------------
+// An admin (or manager) says where it goes: the worklog unless they choose.
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/issues')
+await openCreateIssue()
+await settleLazy()
+await choose('Project', 'Website (WEB)')
+await type('Summary', 'Planned straight in')
+check('an admin chooses where it goes, the worklog to start with', await waitFor(() => !!field('Goes to', dialog()!)) &&
+  !dialog()?.querySelector('[data-testid="goes-to-triage"]'))
+await choose('Goes to', 'Cycle 1 (current)')
+await click(button('Create', dialog()!))
+check('…into the current cycle', lastInsert('issues')?.place === 'cycle' && lastInsert('issues')?.cycle_id === 'cy-1', JSON.stringify(lastInsert('issues')))
+await mountApp('/projects/WEB/cycles?issue=WEB-5')
+await settleLazy()
+await waitFor(() => !!field('Place', dialog()!))
+await choose('Place', 'Board', dialog()!)
+check('…and moves an issue from its view', JSON.stringify(lastUpdate('issues')?.values) === '{"place":"board","cycle_id":null}',
+  JSON.stringify(lastUpdate('issues')))
+
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/issues')
@@ -37,12 +57,14 @@ await type('Summary', 'Cookie banner')
 await write('Description', '<p>Needed for <strong>GDPR</strong></p>')
 await choose('Type', 'Bug')
 await choose('Priority', 'High')
-await choose('Sprint', 'WEB Sprint 1 (active)')
+check('a member isn\'t asked where it goes: it goes to Triage', !field('Goes to', dialog()!) &&
+  !!dialog()?.querySelector('[data-testid="goes-to-triage"]'))
 await click(button('Create', dialog()!))
 const created = lastInsert('issues')
 check('the issue is inserted with what was entered', created?.title === 'Cookie banner' && created.type_id === 't-bug' &&
-  created.priority === 'high' && created.sprint_id === 'sp-1' && String(created.description).includes('<strong>GDPR</strong>'),
+  created.priority === 'high' && !('place' in created) && String(created.description).includes('<strong>GDPR</strong>'),
   JSON.stringify(created))
+check('…and lands in Triage', table('issues').find((i) => i.title === 'Cookie banner')?.place === 'triage')
 check('…in the project chosen', created?.project_id === 'pr-web', String(created?.project_id))
 check('…and the dialog closes', await waitFor(() => !dialog()))
 check('the list underneath reloads with it', await waitFor(() => text().includes('Cookie banner')))
@@ -94,7 +116,10 @@ reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/issues?issue=WEB-2')
 await settleLazy()
-check('?issue=KEY opens the issue over the page', dialog()?.textContent?.includes('Hero banner') && location.pathname === '/projects/WEB/issues')
+check('an old project Issues address is the workspace list, filtered to the project, the issue still open',
+  await waitFor(() => location.pathname === '/issues' && location.search.includes('projects=pr-web') && location.search.includes('issue=WEB-2')),
+  location.pathname + location.search)
+check('?issue=KEY opens the issue over the page', await waitFor(() => !!dialog()?.textContent?.includes('Hero banner')))
 check('…with its parent epic in the breadcrumb', dialog()?.textContent?.includes('WEB-1'))
 check('…with a way to open it as a page', !!dialog()?.querySelector('[aria-label="Open as a page"]'))
 check('…its sub-task', dialog()?.textContent?.includes('Headline copy'))
@@ -124,8 +149,7 @@ check('changing the status saves it', lastUpdate('issues')?.values.status_id ===
   JSON.stringify(lastUpdate('issues')?.filters) === '[["id","eq","i-web-2"]]', JSON.stringify(lastUpdate('issues')))
 await choose('Priority', 'Highest', dialog()!)
 check('…and the priority', lastUpdate('issues')?.values.priority === 'highest')
-await choose('Sprint', 'Backlog', dialog()!)
-check('…and the sprint', lastUpdate('issues')?.values.sprint_id === null)
+check('a member reads where it is, but doesn\'t move it', !field('Place', dialog()!) && !!dialog()?.textContent?.includes('Cycle 1'))
 const releaseField = field('Release', dialog()!)
 check('the release shows the days it has left', !!releaseField?.textContent?.includes('9 days left') &&
   releaseField?.getAttribute('data-release-due') === 'later', releaseField?.textContent ?? 'no release field')
@@ -149,9 +173,9 @@ labelled('Summary', dialog()!)!.dispatchEvent(new window.FocusEvent('focusout', 
 await settle()
 check('the summary is edited in place', lastUpdate('issues')?.values.title === 'Hero banner, take two', JSON.stringify(lastUpdate('issues')))
 
-failNext('issues.update', { code: '23514', message: 'That sprint is completed or not in this project.' })
-await choose('Sprint', 'WEB Sprint 2', dialog()!)
-check('a refused change says why', dialog()?.textContent?.includes('That sprint is completed or not in this project.'))
+failNext('issues.update', { code: '23514', message: 'That status is not part of this project.' })
+await choose('Status', 'Done', dialog()!)
+check('a refused change says why', dialog()?.textContent?.includes('That status is not part of this project.'))
 
 // Watching
 const watchers = () => table('issue_watchers').filter((w) => w.issue_id === 'i-web-2' && w.profile_id === 'p-sara').length

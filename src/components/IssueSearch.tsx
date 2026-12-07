@@ -43,7 +43,7 @@ import SearchIcon from '@mui/icons-material/Search'
 import TuneIcon from '@mui/icons-material/Tune'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
-import { CATEGORY_LABELS, PRIORITIES, PRIORITY_LABELS, errorMessage, formatDate, formatPoints, timeAgo, todayIso } from '../lib/constants'
+import { CATEGORY_LABELS, PLACE_LABELS, PRIORITIES, PRIORITY_LABELS, errorMessage, formatDate, formatPoints, timeAgo, todayIso } from '../lib/constants'
 import { ISSUE_COLUMNS } from '../lib/issues'
 import {
   EMPTY_FILTER,
@@ -61,6 +61,7 @@ import {
 } from '../lib/filters'
 import type { Issue, SavedFilter, StatusCategory } from '../lib/types'
 import { featureOn } from '../lib/projectFeatures'
+import { cycleLabel } from '../lib/cycles'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../workspace/useProjectMeta'
 import { useIssueChanges } from '../workspace/issueEvents'
@@ -113,18 +114,20 @@ function MultiFilter({
   )
 }
 
-export default function IssueSearch({ projectId }: { projectId?: string }) {
+// The places a filter keeps when the project changes (cycle ids are one project's).
+const PLACE_KEYS = ['triage', 'worklog', 'board', 'cycle', 'current']
+
+export default function IssueSearch() {
   const me = useMe()
-  const { projects, issueTypes, statuses, profiles, activeSprints, projectById, typeById, statusById, profileById, statusesOf } = useWorkspace()
-  const meta = useProjectMeta(projectId)
+  const { projects, issueTypes, statuses, profiles, currentCycles, projectById, typeById, statusById, profileById, statusesOf } = useWorkspace()
+  const [params, setParams] = useSearchParams()
+  const filter = useMemo(() => filterFromSearch(params), [params])
+  // One project chosen: its statuses, cycles and releases to filter by.
+  const single = filter.projects.length === 1 ? filter.projects[0] : null
+  const meta = useProjectMeta(single)
   const theme = useTheme()
   const wide = useMediaQuery(theme.breakpoints.up('md'))
   const href = useIssueHref()
-  const [params, setParams] = useSearchParams()
-  const filter = useMemo(() => {
-    const f = filterFromSearch(params)
-    return projectId ? { ...f, projects: [projectId] } : f
-  }, [params, projectId])
   const [text, setText] = useState(filter.text)
   const [rows, setRows] = useState<Issue[] | null>(null)
   const [count, setCount] = useState(0)
@@ -141,11 +144,9 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
   const [pinning, setPinning] = useState<string | null>(null)
 
   const setFilter = useCallback((next: Partial<IssueFilter>) => {
-    const f = { ...filter, ...next }
-    if (projectId) f.projects = []
     setLimit(PAGE)
-    setParams(filterToSearch(f, params), { replace: true })
-  }, [filter, params, projectId, setParams])
+    setParams(filterToSearch({ ...filter, ...next }, params), { replace: true })
+  }, [filter, params, setParams])
 
   // Typing waits for a pause before searching.
   useEffect(() => setText(filter.text), [filter.text])
@@ -160,7 +161,7 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
     const query = applyFilter(
       supabase.from('issues').select(ISSUE_COLUMNS, { count: 'exact' }) as unknown as IssueQuery,
       filter,
-      { me: me.id, statuses, activeSprintIds: activeSprints.map((s) => s.id) },
+      { me: me.id, statuses, currentCycleIds: currentCycles.map((c) => c.id) },
     )
     const { data, error: e, count: total } = await query.range(0, limit - 1)
     if (e) {
@@ -170,7 +171,7 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
     }
     setRows((data ?? []) as unknown as Issue[])
     setCount(total ?? 0)
-  }, [filter, limit, me.id, statuses, activeSprints])
+  }, [filter, limit, me.id, statuses, currentCycles])
 
   useEffect(() => {
     search()
@@ -189,7 +190,7 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
     if (!saveName.trim()) return
     setBusy(true)
     const { error: e } = await supabase.from('saved_filters')
-      .insert({ name: saveName.trim(), shared: saveShared, query: filterToQuery(projectId ? { ...filter, projects: [projectId] } : filter) })
+      .insert({ name: saveName.trim(), shared: saveShared, query: filterToQuery(filter) })
     setBusy(false)
     if (e) return setError(errorMessage(e))
     setSaving(false)
@@ -238,16 +239,17 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
     URL.revokeObjectURL(url)
   }
 
-  const single = projectId ?? (filter.projects.length === 1 ? filter.projects[0] : null)
   const people: Option[] = [
     { value: 'me', label: 'Me' },
     { value: 'none', label: 'Unassigned' },
     ...profiles.filter((p) => p.active && p.id !== me.id).map((p) => ({ value: p.id, label: p.full_name, icon: <PersonAvatar person={p} size={20} /> })),
   ]
-  const sprintOptions: Option[] = [
-    { value: 'open', label: 'Active sprints' },
-    { value: 'backlog', label: 'No sprint (backlog)' },
-    ...(single && meta ? meta.sprints.filter((s) => s.state !== 'closed').map((s) => ({ value: s.id, label: s.name })) : []),
+  // Where issues sit: the places, the current cycles, and (in one project) each cycle.
+  const placeOptions: Option[] = [
+    ...(['triage', 'worklog', 'board'] as const).map((p) => ({ value: p, label: PLACE_LABELS[p] })),
+    { value: 'current', label: 'Current cycle' },
+    { value: 'cycle', label: 'Any cycle' },
+    ...(single && meta ? [...meta.cycles].reverse().map((c) => ({ value: c.id, label: cycleLabel(c) })) : []),
   ]
   const releaseOptions: Option[] = [
     { value: 'none', label: 'No release' },
@@ -255,7 +257,7 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
   ]
   // A project with Releases off doesn't offer the filter (one already set still shows, to clear it).
   const releaseFilter = !single || featureOn(projectById(single), 'releases') || filter.releases.length > 0
-  const emptyHere = isEmptyFilter(filter, projectId ? ['sort', 'projects'] : ['sort'])
+  const emptyHere = isEmptyFilter(filter, ['sort'])
   const showProject = !single
 
   const bar = (
@@ -267,10 +269,8 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
         slotProps={{ htmlInput: { 'aria-label': 'Search text' }, input: { startAdornment: <SearchIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> } }}
         sx={{ width: { xs: '100%', sm: 240 }, bgcolor: 'background.paper' }}
       />
-      {!projectId && (
-        <MultiFilter label="Project" value={filter.projects} onChange={(v) => setFilter({ projects: v, statuses: [], sprints: [], releases: [] })}
-          options={projects.map((p) => ({ value: p.id, label: p.name }))} />
-      )}
+      <MultiFilter label="Project" value={filter.projects} onChange={(v) => setFilter({ projects: v, statuses: [], places: filter.places.filter((p) => PLACE_KEYS.includes(p)), releases: [] })}
+        options={projects.map((p) => ({ value: p.id, label: p.name }))} />
       <MultiFilter label="Type" value={filter.types} onChange={(v) => setFilter({ types: v })}
         options={issueTypes.map((t) => ({ value: t.id, label: t.name, icon: <TypeIcon type={t} /> }))} />
       {single ? (
@@ -303,7 +303,7 @@ export default function IssueSearch({ projectId }: { projectId?: string }) {
         <Grid container spacing={1.5}>
           <Grid size={12}><MultiFilter label="Reporter" value={filter.reporters} onChange={(v) => setFilter({ reporters: v })}
             options={people.filter((p) => p.value !== 'none')} /></Grid>
-          <Grid size={12}><MultiFilter label="Sprint" value={filter.sprints} onChange={(v) => setFilter({ sprints: v })} options={sprintOptions} /></Grid>
+          <Grid size={12}><MultiFilter label="Place" value={filter.places} onChange={(v) => setFilter({ places: v })} options={placeOptions} /></Grid>
           {releaseFilter && (
             <Grid size={12}><MultiFilter label="Release" value={filter.releases} onChange={(v) => setFilter({ releases: v })} options={releaseOptions} /></Grid>
           )}

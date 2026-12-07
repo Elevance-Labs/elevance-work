@@ -95,9 +95,10 @@ create function t.status(p_key text, p_name text) returns uuid language sql stab
       where p.key = p_key and s.name = p_name $$;
 create function t.type(p_name text) returns uuid language sql stable security definer as
   $$ select id from public.issue_types where name = p_name $$;
-create function t.sprint(p_key text, p_name text) returns uuid language sql stable security definer as
-  $$ select s.id from public.sprints s join public.projects p on p.id = s.project_id
-      where p.key = p_key and s.name = p_name $$;
+-- A project's cycle by state ('current', 'upcoming') or number ('3').
+create function t.cycle(p_key text, p_which text) returns uuid language sql stable security definer as
+  $$ select c.id from public.cycles c join public.projects p on p.id = c.project_id
+      where p.key = p_key and (c.state::text = p_which or c.number::text = p_which) $$;
 create function t.notifications(p_name text) returns setof public.notifications
   language sql stable security definer as
   $$ select * from public.notifications where recipient_id = t.pid(p_name) order by created_at, id $$;
@@ -108,9 +109,9 @@ returns text language plpgsql as $$
 declare
   v_key text;
 begin
-  insert into public.issues (project_id, type_id, title, parent_id, sprint_id, assignee_id, story_points, description)
-  values (t.project(p_project), t.type(p_type), p_title,
-          (p_extra ->> 'parent_id')::uuid, (p_extra ->> 'sprint_id')::uuid, (p_extra ->> 'assignee_id')::uuid,
+  insert into public.issues (project_id, type_id, title, parent_id, place, cycle_id, assignee_id, story_points, description)
+  values (t.project(p_project), t.type(p_type), p_title, (p_extra ->> 'parent_id')::uuid,
+          (p_extra ->> 'place')::public.issue_place, (p_extra ->> 'cycle_id')::uuid, (p_extra ->> 'assignee_id')::uuid,
           (p_extra ->> 'story_points')::numeric, coalesce(p_extra ->> 'description', ''))
   returning key into v_key;
   return v_key;

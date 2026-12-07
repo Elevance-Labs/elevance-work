@@ -1,9 +1,9 @@
 // The classic agile charts the Summary's widgets draw (burndown, velocity,
-// sprint report, created vs resolved, cumulative flow). Pure functions over
-// rows already loaded: issues, their history (issue_events) and the sprint
-// snapshots (sprint_issues).
+// cycle report, created vs resolved, cumulative flow). Pure functions over
+// rows already loaded: issues, their history (issue_events) and the cycle
+// snapshots (cycle_issues).
 import { addDays, daysBetween, isoDate } from './constants'
-import type { Issue, IssueEvent, Sprint, SprintIssue, StatusCategory, ProjectStatus } from './types'
+import type { Issue, IssueEvent, Cycle, CycleIssue, StatusCategory, ProjectStatus } from './types'
 
 export type Unit = 'points' | 'issues'
 
@@ -18,7 +18,7 @@ export function daysFrom(from: string, to: string) {
 }
 
 interface IssueState {
-  sprint_id: string | null
+  cycle_id: string | null
   story_points: number | null
   status_id: string
   exists: boolean
@@ -30,7 +30,7 @@ interface IssueState {
  */
 export function stateAt(issue: Issue, events: IssueEvent[], t: number): IssueState {
   const state: IssueState = {
-    sprint_id: issue.sprint_id,
+    cycle_id: issue.cycle_id,
     story_points: issue.story_points,
     status_id: issue.status_id,
     exists: new Date(issue.created_at).getTime() <= t,
@@ -39,7 +39,7 @@ export function stateAt(issue: Issue, events: IssueEvent[], t: number): IssueSta
     .filter((e) => e.issue_id === issue.id && new Date(e.created_at).getTime() > t)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
   for (const e of later) {
-    if (e.field === 'sprint') state.sprint_id = e.from_id
+    if (e.field === 'cycle') state.cycle_id = e.from_id
     else if (e.field === 'status' && e.from_id) state.status_id = e.from_id
     else if (e.field === 'story_points') state.story_points = e.from_value === null ? null : Number(e.from_value)
   }
@@ -48,9 +48,9 @@ export function stateAt(issue: Issue, events: IssueEvent[], t: number): IssueSta
 
 const weight = (points: number | null, unit: Unit) => (unit === 'points' ? points ?? 0 : 1)
 
-/** Whether anything in this sprint carries points; if not, burn down by issue count. */
-export function unitFor(issues: Issue[], sprintIssues: SprintIssue[]): Unit {
-  return issues.some((i) => (i.story_points ?? 0) > 0) || sprintIssues.some((s) => (s.points_at_start ?? 0) > 0)
+/** Whether anything in this cycle carries points; if not, burn down by issue count. */
+export function unitFor(issues: Issue[], cycleIssues: CycleIssue[]): Unit {
+  return issues.some((i) => (i.story_points ?? 0) > 0) || cycleIssues.some((s) => (s.points_at_start ?? 0) > 0)
     ? 'points'
     : 'issues'
 }
@@ -62,33 +62,33 @@ export interface BurndownPoint {
 }
 
 /**
- * Remaining work at the end of each day of a sprint: issues in the sprint at
+ * Remaining work at the end of each day of a cycle: issues in the cycle at
  * that moment and not yet in a done status. Days still to come have no
  * remaining value; the ideal line runs from the starting scope to zero.
  */
 export function burndown(
-  sprint: Sprint,
+  cycle: Cycle,
   issues: Issue[],
   events: IssueEvent[],
   statuses: ProjectStatus[],
   today: string,
   unit: Unit,
 ): BurndownPoint[] {
-  if (!sprint.start_date || !sprint.end_date || !sprint.started_at) return []
+  if (!cycle.start_date || !cycle.end_date || !cycle.started_at) return []
   const category = new Map(statuses.map((s) => [s.id, s.category]))
-  const stop = sprint.completed_at ? new Date(sprint.completed_at).getTime() : Infinity
+  const stop = cycle.completed_at ? new Date(cycle.completed_at).getTime() : Infinity
   const remainingAt = (t: number) =>
     issues.reduce((sum, issue) => {
       const s = stateAt(issue, events, Math.min(t, stop))
-      return s.exists && s.sprint_id === sprint.id && category.get(s.status_id) !== 'done'
+      return s.exists && s.cycle_id === cycle.id && category.get(s.status_id) !== 'done'
         ? sum + weight(s.story_points, unit)
         : sum
     }, 0)
 
-  const start = remainingAt(new Date(sprint.started_at).getTime())
-  const days = daysFrom(sprint.start_date, sprint.end_date)
+  const start = remainingAt(new Date(cycle.started_at).getTime())
+  const days = daysFrom(cycle.start_date, cycle.end_date)
   const span = Math.max(1, days.length - 1)
-  const lastDay = sprint.completed_at ? dayOf(sprint.completed_at) : today
+  const lastDay = cycle.completed_at ? dayOf(cycle.completed_at) : today
   return days.map((day, i) => ({
     day,
     ideal: Math.round((start - (start * i) / span) * 10) / 10,
@@ -97,20 +97,20 @@ export function burndown(
 }
 
 export interface VelocityRow {
-  sprint: Sprint
+  cycle: Cycle
   committed: number
   completed: number
 }
 
-/** Committed (at start) against completed (at completion), per completed sprint, oldest first. */
-export function velocity(sprints: Sprint[], rows: SprintIssue[], unit: Unit = 'points'): VelocityRow[] {
-  return sprints
-    .filter((s) => s.state === 'closed')
+/** Committed (at start) against completed (at completion), per completed cycle, oldest first. */
+export function velocity(cycles: Cycle[], rows: CycleIssue[], unit: Unit = 'points'): VelocityRow[] {
+  return cycles
+    .filter((s) => s.state === 'past')
     .sort((a, b) => (a.completed_at ?? '').localeCompare(b.completed_at ?? ''))
-    .map((sprint) => {
-      const mine = rows.filter((r) => r.sprint_id === sprint.id)
+    .map((cycle) => {
+      const mine = rows.filter((r) => r.cycle_id === cycle.id)
       return {
-        sprint,
+        cycle,
         committed: mine.filter((r) => r.committed).reduce((s, r) => s + weight(r.points_at_start, unit), 0),
         completed: mine.filter((r) => r.completed).reduce((s, r) => s + weight(r.points_at_end, unit), 0),
       }
@@ -119,17 +119,17 @@ export function velocity(sprints: Sprint[], rows: SprintIssue[], unit: Unit = 'p
 
 export const average = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : 0)
 
-export interface SprintReport {
+export interface CycleReport {
   completed: string[]
   notCompleted: string[]
-  // In the sprint when it ended, but not when it started.
+  // In the cycle when it ended, but not when it started.
   added: string[]
   // In it at the start, gone before the end.
   removed: string[]
 }
 
-export function sprintReport(sprintId: string, rows: SprintIssue[]): SprintReport {
-  const mine = rows.filter((r) => r.sprint_id === sprintId)
+export function cycleReport(cycleId: string, rows: CycleIssue[]): CycleReport {
+  const mine = rows.filter((r) => r.cycle_id === cycleId)
   const atEnd = mine.filter((r) => r.completed !== null)
   return {
     completed: atEnd.filter((r) => r.completed).map((r) => r.issue_id),
@@ -182,7 +182,7 @@ export function cumulativeFlow(issues: Issue[], events: IssueEvent[], statuses: 
   })
 }
 
-/** How far through its dates a sprint or release is, 0–1. */
+/** How far through its dates a cycle or release is, 0–1. */
 export function timeProgress(start: string | null, end: string | null, today: string) {
   if (!start || !end) return null
   const total = daysBetween(start, end)

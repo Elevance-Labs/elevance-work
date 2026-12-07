@@ -1,16 +1,21 @@
-// A project's members, custom fields, sprints and releases: what the issue
-// view, the create dialog and the planning pages need about a project. Held
+// A project's members, custom fields, cycles, board columns, workflow moves and releases:
+// what the issue view, the create dialog and the planning pages need about a
+// project. Cycles are brought up to date (cycles_sync) before they're read. Held
 // per project for the session and shared between pages; whatever changes one
 // calls `invalidateProjectMeta` so every reader reloads.
 import { useEffect, useSyncExternalStore } from 'react'
 import { supabase } from '../lib/supabase'
-import type { Field, ProjectMember, Release, Sprint } from '../lib/types'
+import type { BoardColumn, Cycle, Field, ProjectMember, Release, StatusTransition } from '../lib/types'
 
 export interface ProjectMeta {
   members: ProjectMember[]
   fields: Field[]
-  // Every sprint, oldest first.
-  sprints: Sprint[]
+  // Every cycle, oldest first: past ones, the current one, the upcoming one.
+  cycles: Cycle[]
+  // The board's columns, left to right.
+  columns: BoardColumn[]
+  // The moves the workflow allows (obeyed while the project restricts them).
+  transitions: StatusTransition[]
   // Every release, by release date (undated last).
   releases: Release[]
 }
@@ -25,17 +30,27 @@ function notify() {
   for (const l of listeners) l()
 }
 
+// Today's cycles: time may have ended one since they were made (a no-op
+// when nothing is due, or cycles are off).
+const syncedCycles = (projectId: string) =>
+  supabase.rpc('cycles_sync', { p_project: projectId }).then(() =>
+    supabase.from('cycles').select('*').eq('project_id', projectId).order('number'))
+
 async function load(projectId: string) {
-  const [members, fields, sprints, releases] = await Promise.all([
+  const [members, fields, cycles, columns, transitions, releases] = await Promise.all([
     supabase.from('project_members').select('*').eq('project_id', projectId),
     supabase.from('fields').select('*').eq('project_id', projectId).order('position'),
-    supabase.from('sprints').select('*').eq('project_id', projectId).order('created_at'),
+    syncedCycles(projectId),
+    supabase.from('board_columns').select('*').eq('project_id', projectId).order('position'),
+    supabase.from('status_transitions').select('*').eq('project_id', projectId),
     supabase.from('releases').select('*').eq('project_id', projectId).order('created_at'),
   ])
   cache.set(projectId, {
     members: (members.data ?? []) as ProjectMember[],
     fields: (fields.data ?? []) as Field[],
-    sprints: (sprints.data ?? []) as Sprint[],
+    cycles: (cycles.data ?? []) as Cycle[],
+    columns: (columns.data ?? []) as BoardColumn[],
+    transitions: (transitions.data ?? []) as StatusTransition[],
     releases: ((releases.data ?? []) as Release[]).sort((a, b) =>
       (a.release_date ?? '9999').localeCompare(b.release_date ?? '9999') || a.name.localeCompare(b.name)),
   })
@@ -74,7 +89,3 @@ export function useProjectMeta(projectId: string | null | undefined): ProjectMet
   }, [projectId])
   return projectId ? cache.get(projectId) ?? null : null
 }
-
-/** Sprints that can still take issues (active first, then planned in order). */
-export const openSprints = (meta: ProjectMeta | null) =>
-  (meta?.sprints ?? []).filter((s) => s.state !== 'closed').sort((a, b) => Number(b.state === 'active') - Number(a.state === 'active'))

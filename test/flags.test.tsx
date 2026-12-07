@@ -1,7 +1,7 @@
 // Flagged issues: flagging one with a reason (the flag beside the issue's
 // title, a card's menu), changing and removing the flag (each posted as a
 // comment), and the flag showing wherever the issue is listed: board,
-// backlog, the Issues list (and its filter), Work, history.
+// worklog, the Issues list (and its filter), Work, history.
 import {
   setupDom, reporter, button, click, dialog, type, menuItem, settleLazy, freezeToday, waitFor, choose, settle,
 } from './setup'
@@ -123,11 +123,11 @@ check('the history says who flagged it, and why', !!dialog()?.textContent?.inclu
   !!dialog()?.textContent?.includes('Blocked on legal'))
 check('…and who removed the flag', !!dialog()?.textContent?.includes('Sara Iqbal removed the flag'))
 
-// ---------------- the board ----------------
+// ---------------- a board (the current cycle's) ----------------
 reset()
 flag('i-web-2', 'Waiting on the brand team')
 signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/board')
+await mountApp('/projects/WEB/cycles')
 await waitFor(() => card('WEB-2'))
 check('a flagged card carries the flag', flagged(card('WEB-2')) && !flagged(card('WEB-3')))
 check('…its reason on hover', card('WEB-2')?.querySelector('[data-flagged]')?.getAttribute('aria-label') === 'Flagged: Waiting on the brand team')
@@ -150,24 +150,24 @@ check('a card’s menu removes a flag', lastUpdate('issues')?.values.flag_reason
 
 reset()
 signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/board')
+await mountApp('/projects/WEB/cycles')
 await waitFor(() => card('WEB-2'))
 check('with nothing flagged there is no Flagged filter', !button('Flagged'))
 
 reset()
 flag('i-web-2', 'Waiting on the brand team')
 signInAs(PEOPLE.viewer)
-await mountApp('/projects/WEB/board')
+await mountApp('/projects/WEB/cycles')
 await waitFor(() => card('WEB-2'))
 check('a viewer sees the flag on the board too, with no menu to change it', flagged(card('WEB-2')) && !button('Move WEB-2'))
 
-// ---------------- the backlog ----------------
+// ---------------- the worklog ----------------
 reset()
 flag('i-web-5', 'Pricing not agreed')
 signInAs(PEOPLE.member)
-await mountApp('/projects/WEB/backlog')
+await mountApp('/projects/WEB/worklog')
 await waitFor(() => card('WEB-5'))
-check('the backlog marks a flagged issue', flagged(card('WEB-5')) && !flagged(card('WEB-6')))
+check('the worklog marks a flagged issue', flagged(card('WEB-5')) && !flagged(card('WEB-6')))
 await click(button('Move WEB-5'))
 check('…and its menu changes or removes the flag', !!menuItem('Change reason…') && !!menuItem('Remove flag'))
 await click(menuItem('Change reason…'))

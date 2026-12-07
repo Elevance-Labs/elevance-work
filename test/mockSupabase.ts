@@ -71,12 +71,14 @@ const TEST_LISTS = {
 }
 
 const PROJECTS: Row[] = [
-  { id: 'pr-web', key: 'WEB', name: 'Website', description: 'The marketing site', kind: 'scrum', visibility: 'private',
+  // Every feature on: a Board and Cycles.
+  { id: 'pr-web', key: 'WEB', name: 'Website', description: 'The marketing site', visibility: 'private',
     lead_id: 'p-sara', color: '#3f51b5', issue_counter: 6, drive_folder_id: null, archived_at: null, created_at: at('2026-09-01'),
-    disabled_features: [], summary_widgets: null, test_counter: 3, test_run_counter: 2, ...TEST_LISTS },
-  { id: 'pr-ops', key: 'OPS', name: 'Operations', description: '', kind: 'kanban', visibility: 'open',
+    disabled_features: [], summary_widgets: null, test_counter: 3, test_run_counter: 2, cycle_weeks: 2, restricted_workflow: false, ...TEST_LISTS },
+  // A board, no cycles.
+  { id: 'pr-ops', key: 'OPS', name: 'Operations', description: '', visibility: 'open',
     lead_id: 'p-amna', color: '#00897b', issue_counter: 2, drive_folder_id: null, archived_at: null, created_at: at('2026-09-02'),
-    disabled_features: [], summary_widgets: null, test_counter: 0, test_run_counter: 0, ...TEST_LISTS },
+    disabled_features: ['cycles'], summary_widgets: null, test_counter: 0, test_run_counter: 0, cycle_weeks: 2, restricted_workflow: false, ...TEST_LISTS },
 ]
 
 const MEMBERS: Row[] = [
@@ -88,18 +90,24 @@ const MEMBERS: Row[] = [
   { project_id: 'pr-ops', profile_id: 'p-sara', role: 'member' },
 ]
 
-const status = (id: string, project_id: string, name: string, category: string, position: number, wip_limit: number | null = null): Row =>
-  ({ id, project_id, name, category, position, wip_limit })
+// A status in a board column of its own (col-… for st-…), as project_create leaves them.
+const status = (id: string, project_id: string, name: string, category: string, position: number): Row =>
+  ({ id, project_id, name, category, position, column_id: id.replace('st-', 'col-') })
 
 const STATUSES: Row[] = [
   status('st-web-todo', 'pr-web', 'To Do', 'todo', 0),
-  status('st-web-doing', 'pr-web', 'In Progress', 'in_progress', 1, 2),
+  status('st-web-doing', 'pr-web', 'In Progress', 'in_progress', 1),
   status('st-web-review', 'pr-web', 'In Review', 'in_progress', 2),
   status('st-web-done', 'pr-web', 'Done', 'done', 3),
   status('st-ops-todo', 'pr-ops', 'To Do', 'todo', 0),
   status('st-ops-doing', 'pr-ops', 'Doing', 'in_progress', 1),
   status('st-ops-done', 'pr-ops', 'Done', 'done', 2),
 ]
+
+// One per status; WEB's In Progress has a work-in-progress limit of 2.
+const COLUMNS: Row[] = STATUSES.map((st) => ({
+  id: String(st.column_id), project_id: st.project_id, name: st.name, position: st.position, wip_limit: st.id === 'st-web-doing' ? 2 : null,
+}))
 
 export const TYPES = {
   epic: { id: 't-epic', name: 'Epic', level: 'epic', icon: 'epic', color: '#904ee2', archived: false },
@@ -109,11 +117,12 @@ export const TYPES = {
   subtask: { id: 't-sub', name: 'Sub-task', level: 'subtask', icon: 'subtask', color: '#4bade8', archived: false },
 }
 
-const SPRINTS: Row[] = [
-  { id: 'sp-1', project_id: 'pr-web', name: 'WEB Sprint 1', goal: 'Ship the hero', state: 'active', start_date: '2026-10-14',
-    end_date: '2026-10-27', started_at: at('2026-10-14', '09:00'), completed_at: null, created_at: at('2026-10-01') },
-  { id: 'sp-2', project_id: 'pr-web', name: 'WEB Sprint 2', goal: '', state: 'future', start_date: null, end_date: null,
-    started_at: null, completed_at: null, created_at: at('2026-10-02') },
+// WEB's cycles, as cycles_sync keeps them: the current one and the upcoming one.
+const CYCLES: Row[] = [
+  { id: 'cy-1', project_id: 'pr-web', number: 1, name: 'Cycle 1', goal: 'Ship the hero', state: 'current', start_date: '2026-10-14',
+    end_date: '2026-10-27', started_at: at('2026-10-14', '09:00'), completed_at: null, created_at: at('2026-10-14') },
+  { id: 'cy-2', project_id: 'pr-web', number: 2, name: 'Cycle 2', goal: '', state: 'upcoming', start_date: '2026-10-28',
+    end_date: '2026-11-10', started_at: null, completed_at: null, created_at: at('2026-10-14') },
 ]
 
 const RELEASES: Row[] = [
@@ -136,7 +145,8 @@ function issue(n: number, project: 'WEB' | 'OPS', title: string, extra: Row = {}
     assignee_id: null,
     reporter_id: 'p-sara',
     parent_id: null,
-    sprint_id: null,
+    place: project === 'WEB' ? 'worklog' : 'board',
+    cycle_id: null,
     release_id: null,
     story_points: null,
     start_date: null,
@@ -157,11 +167,11 @@ function issue(n: number, project: 'WEB' | 'OPS', title: string, extra: Row = {}
 
 const ISSUES: Row[] = [
   issue(1, 'WEB', 'Launch the new site', { type_id: 't-epic' }),
-  issue(2, 'WEB', 'Hero banner', { type_id: 't-story', parent_id: 'i-web-1', sprint_id: 'sp-1', story_points: 5,
+  issue(2, 'WEB', 'Hero banner', { type_id: 't-story', parent_id: 'i-web-1', place: 'cycle', cycle_id: 'cy-1', story_points: 5,
     assignee_id: 'p-sara', status_id: 'st-web-doing', priority: 'high', release_id: 'rl-1', labels: ['frontend'] }),
-  issue(3, 'WEB', 'Fix the footer links', { type_id: 't-bug', sprint_id: 'sp-1', story_points: 2, status_id: 'st-web-done',
+  issue(3, 'WEB', 'Fix the footer links', { type_id: 't-bug', place: 'cycle', cycle_id: 'cy-1', story_points: 2, status_id: 'st-web-done',
     resolved_at: at('2026-10-16'), release_id: 'rl-1' }),
-  issue(4, 'WEB', 'Headline copy', { type_id: 't-sub', parent_id: 'i-web-2', sprint_id: 'sp-1', assignee_id: 'p-amna' }),
+  issue(4, 'WEB', 'Headline copy', { type_id: 't-sub', parent_id: 'i-web-2', place: 'cycle', cycle_id: 'cy-1', assignee_id: 'p-amna' }),
   issue(5, 'WEB', 'Pricing page', { type_id: 't-story', story_points: 3, due_date: '2026-10-20', assignee_id: 'p-sara' }),
   issue(6, 'WEB', 'Contact form', { type_id: 't-task', story_points: 1 }),
   issue(1, 'OPS', 'Laptop for Hina', { assignee_id: 'p-sara' }),
@@ -383,13 +393,18 @@ function insertDefaults(table: string, row: Row): Row {
       const maxRank = Math.max(0, ...rowsIn('issues').filter((i) => i.project_id === row.project_id).map((i) => Number(i.rank)))
       const parent = find('issues', row.parent_id)
       const level = (Object.values(TYPES).find((t) => t.id === row.type_id) ?? TYPES.task).level
+      // issues_guard: admins and managers add to the worklog unless they say; anyone else to Triage.
+      const role = roleIn(row.project_id)
+      const place = row.cycle_id ? 'cycle' : row.place ?? (role === 'admin' || role === 'manager' ? 'worklog' : 'triage')
       return {
-        description: '', priority: 'medium', assignee_id: null, parent_id: null, sprint_id: null, release_id: null, story_points: null,
+        description: '', priority: 'medium', assignee_id: null, parent_id: null, release_id: null, story_points: null,
         start_date: null, due_date: null, labels: [], custom: {}, rank: maxRank + 1024, ...row,
+        place, cycle_id: place === 'cycle' ? row.cycle_id : null,
         flag_reason: null, flagged_by: null, flagged_at: null,
         status_id: statusId, number, key: `${p.key}-${number}`, reporter_id: row.reporter_id ?? me()?.id, created_by: me()?.id,
         resolved_at: categoryOf(statusId) === 'done' ? now : null, created_at: now, updated_at: now,
-        ...(level === 'subtask' && parent ? { sprint_id: parent.sprint_id } : {}),
+        // A sub-task sits with its parent.
+        ...(level === 'subtask' && parent ? { place: parent.place, cycle_id: parent.cycle_id } : {}),
       }
     }
     case 'comments':
@@ -419,11 +434,20 @@ function insertDefaults(table: string, row: Row): Row {
       return { ...row, decision: null, comment: '', decided_at: null, added_by: me()?.id, created_at: now }
     case 'documents':
       return { issue_id: null, drive_file_id: null, ...row, created_by: me()?.id }
-    case 'sprints':
-      return { goal: '', start_date: null, end_date: null, started_at: null, completed_at: null, ...row, state: 'future' }
-    case 'project_statuses':
-      return { wip_limit: null, ...row,
+    case 'project_statuses': {
+      // project_statuses_guard: a new status gets a column of its own unless it's put in one.
+      let columnId = row.column_id
+      if (!columnId) {
+        columnId = `new-${nextId++}`
+        rowsIn('board_columns').push({ id: columnId, project_id: row.project_id, name: row.name, wip_limit: null,
+          position: Math.max(-1, ...rowsIn('board_columns').filter((c) => c.project_id === row.project_id).map((c) => Number(c.position))) + 1 })
+      }
+      return { ...row, column_id: columnId,
         position: Math.max(-1, ...rowsIn(table).filter((s) => s.project_id === row.project_id).map((s) => Number(s.position))) + 1 }
+    }
+    case 'board_columns':
+      return { wip_limit: null, ...row,
+        position: Math.max(-1, ...rowsIn(table).filter((c) => c.project_id === row.project_id).map((c) => Number(c.position))) + 1 }
     case 'fields':
       return { options: [], issue_type_ids: null, required: false, ...row,
         position: Math.max(-1, ...rowsIn(table).filter((f) => f.project_id === row.project_id).map((f) => Number(f.position))) + 1 }
@@ -470,6 +494,13 @@ function resetApprovals(releaseId: unknown) {
 function updateEffects(table: string, row: Row, values: Row) {
   if (table === 'issues') {
     if ('status_id' in values) row.resolved_at = categoryOf(values.status_id) === 'done' ? row.resolved_at ?? new Date().toISOString() : null
+    // issues_guard: naming a cycle puts it in the cycle; leaving cycles drops it. Sub-tasks follow.
+    if (values.cycle_id) row.place = 'cycle'
+    else if ('place' in values && values.place !== 'cycle') row.cycle_id = null
+    if ('place' in values || 'cycle_id' in values) {
+      for (const c of rowsIn('issues').filter((x) => x.parent_id === row.id && x.type_id === TYPES.subtask.id))
+        Object.assign(c, { place: row.place, cycle_id: row.cycle_id })
+    }
     row.updated_at = new Date().toISOString()
     // issues_guard: a flag stamps who and when; a new reason keeps them; removing it clears them.
     if ('flag_reason' in values) {
@@ -523,7 +554,7 @@ const failures = new Map<string, PgError>()
 
 /**
  * Make the next call matching `key` fail with `error`. Keys look like
- * `issues.insert`, `sprints.delete`, `rpc.sprint_start`, `functions.drive`.
+ * `issues.insert`, `cycles.update`, `rpc.cycles_sync`, `functions.drive`.
  */
 export function failNext(key: string, error: PgError) {
   failures.set(key, error)
@@ -583,16 +614,18 @@ export function reset() {
     projects: copy(PROJECTS),
     project_members: copy(MEMBERS),
     project_statuses: copy(STATUSES),
+    board_columns: copy(COLUMNS),
+    status_transitions: [],
     issue_types: copy(Object.values(TYPES) as unknown as Row[]),
     fields: [],
     project_integrations: [],
     workspace_settings: [{ id: true, chat_webhook_url: null, chat_events: ['release_released'] }],
-    sprints: copy(SPRINTS),
+    cycles: copy(CYCLES),
     releases: copy(RELEASES),
     release_approvers: [],
     issues: copy(ISSUES),
     issue_events: [],
-    sprint_issues: [],
+    cycle_issues: [],
     issue_links: [],
     issue_dev_links: [],
     issue_watchers: [{ issue_id: 'i-web-2', profile_id: 'p-sara' }],
@@ -885,17 +918,37 @@ const RPCS: Record<string, (args: Row) => unknown> = {
   // The stored row, as the database would (what you changed on it sticks).
   bind_profile: () => (authState.bound && (rowsIn('profiles').find((p) => p.id === authState.bound!.id) as Profile | undefined)) ?? authState.bound,
   current_profile_id: () => authState.bound?.id ?? null,
-  project_create: ({ p_key, p_name, p_kind, p_visibility, p_description }) => {
+  project_create: ({ p_key, p_name, p_visibility, p_description, p_disabled_features }) => {
     const id = `new-${nextId++}`
-    const p = { id, key: p_key, name: p_name, kind: p_kind, visibility: p_visibility, description: p_description ?? '',
+    const p = { id, key: p_key, name: p_name, visibility: p_visibility ?? 'private', description: p_description ?? '',
       lead_id: me()?.id, color: '#3f51b5', issue_counter: 0, drive_folder_id: null, archived_at: null, created_at: new Date().toISOString(),
-      disabled_features: [], summary_widgets: null, test_counter: 0, test_run_counter: 0, ...structuredClone(TEST_LISTS) }
+      // Every feature off unless it says.
+      disabled_features: p_disabled_features ?? ['board', 'cycles', 'timeline', 'calendar', 'tests', 'releases', 'docs'], summary_widgets: null, test_counter: 0, test_run_counter: 0, cycle_weeks: 2, restricted_workflow: false,
+      ...structuredClone(TEST_LISTS) }
     rowsIn('projects').push(p)
     rowsIn('project_members').push({ project_id: id, profile_id: me()?.id, role: 'admin' })
-    ;[['To Do', 'todo'], ['In Progress', 'in_progress'], ['In Review', 'in_progress'], ['Done', 'done']].forEach(([name, category], i) =>
-      rowsIn('project_statuses').push({ id: `new-${nextId++}`, project_id: id, name, category, position: i, wip_limit: null }))
+    ;[['To Do', 'todo'], ['In Progress', 'in_progress'], ['In Review', 'in_progress'], ['Done', 'done']].forEach(([name, category], i) => {
+      const columnId = `new-${nextId++}`
+      rowsIn('board_columns').push({ id: columnId, project_id: id, name, position: i, wip_limit: null })
+      rowsIn('project_statuses').push({ id: `new-${nextId++}`, project_id: id, name, category, position: i, column_id: columnId })
+    })
     return p
   },
+  // The workflow's moves, all at once, and whether they're the only ones.
+  project_workflow_save: ({ p_project, p_restricted, p_moves }) => {
+    Object.assign(find('projects', p_project) ?? {}, { restricted_workflow: !!p_restricted })
+    db.status_transitions = rowsIn('status_transitions').filter((t) => t.project_id !== p_project)
+    for (const m of (p_moves ?? []) as { from: string; to: string }[])
+      rowsIn('status_transitions').push({ project_id: p_project, from_status_id: m.from, to_status_id: m.to })
+    return null
+  },
+  board_columns_reorder: ({ p_ids }) => {
+    ;(p_ids as string[]).forEach((id, i) => Object.assign(find('board_columns', id) ?? {}, { position: i }))
+    return null
+  },
+  // Time stands still in the fixtures: the cycles are already today's.
+  cycles_sync: () => null,
+  cycles_sync_all: () => null,
   project_statuses_reorder: ({ p_ids }) => {
     ;(p_ids as string[]).forEach((id, i) => Object.assign(find('project_statuses', id) ?? {}, { position: i }))
     return null
@@ -935,25 +988,6 @@ const RPCS: Record<string, (args: Row) => unknown> = {
   project_rerank: ({ p_project }) => {
     rowsIn('issues').filter((i) => i.project_id === p_project).sort((a, b) => Number(a.rank) - Number(b.rank))
       .forEach((i, n) => (i.rank = (n + 1) * 1024))
-    return null
-  },
-  sprint_start: ({ p_sprint, p_start, p_end, p_name, p_goal }) => {
-    const s = find('sprints', p_sprint)!
-    Object.assign(s, { state: 'active', start_date: p_start, end_date: p_end, started_at: new Date().toISOString(),
-      name: p_name || s.name, goal: p_goal ?? s.goal })
-    for (const i of rowsIn('issues').filter((x) => x.sprint_id === p_sprint))
-      rowsIn('sprint_issues').push({ sprint_id: p_sprint, issue_id: i.id, committed: true, points_at_start: i.story_points, points_at_end: null, completed: null })
-    return null
-  },
-  sprint_complete: ({ p_sprint, p_move_to }) => {
-    for (const i of rowsIn('issues').filter((x) => x.sprint_id === p_sprint)) {
-      const done = categoryOf(i.status_id) === 'done'
-      const line = rowsIn('sprint_issues').find((r) => r.sprint_id === p_sprint && r.issue_id === i.id)
-      if (line) Object.assign(line, { points_at_end: i.story_points, completed: done })
-      else rowsIn('sprint_issues').push({ sprint_id: p_sprint, issue_id: i.id, committed: false, points_at_start: null, points_at_end: i.story_points, completed: done })
-      if (!done) i.sprint_id = p_move_to ?? null
-    }
-    Object.assign(find('sprints', p_sprint)!, { state: 'closed', completed_at: new Date().toISOString() })
     return null
   },
   // As in the push_notifications migration: turning on makes the device the

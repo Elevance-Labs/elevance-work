@@ -1,5 +1,5 @@
 // Flagging an issue, the parts that aren't drawn on their own: saving a flag,
-// the Flag group of a card's menu (board, backlog) with the dialog it opens,
+// the Flag group of a card's menu (board, worklog) with the dialog it opens,
 // and the tint a flagged issue carries wherever it is listed. issues_guard
 // stamps who flagged it and when.
 import { useState } from 'react'
@@ -33,7 +33,7 @@ export function flaggedSx(issue: Pick<Issue, 'flag_reason'>) {
 }
 
 /**
- * Flagging from a card's menu (board, backlog): the menu's Flag group and the
+ * Flagging from a card's menu (board, worklog): the menu's Flag group and the
  * dialog it opens. The page reloads on the change (emitIssueChange).
  */
 export function useFlagMenu(onError: (message: string) => void) {

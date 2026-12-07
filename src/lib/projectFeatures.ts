@@ -1,7 +1,9 @@
 // The parts of a project its admins can turn off (projects.disabled_features).
-// Off only hides a part in the app: its data stays (an issue keeps its release
-// while Releases is off) and nobody's access changes. One of Issues and Board
-// always stays on; the database's check says so too.
+// Off only hides a part in the app (and stops issues being moved into the
+// Board or a cycle while it is off): its data stays (an issue keeps its
+// release while Releases is off) and nobody's access changes. Triage and the
+// Worklog are always there. A new project starts with every one off
+// (project_create).
 import type { Project, ProjectFeature } from './types'
 
 export interface FeatureInfo {
@@ -11,27 +13,22 @@ export interface FeatureInfo {
 }
 
 export const FEATURES: FeatureInfo[] = [
-  { key: 'board', label: 'Board', help: 'Columns by status; drag issues across.' },
-  { key: 'issues', label: 'Issues', help: 'The project’s issue list, with filters.' },
+  { key: 'board', label: 'Board', help: 'Work pushed from the worklog, in the board’s columns; it flows until done.' },
+  { key: 'cycles', label: 'Cycles', help: 'Back-to-back time boxes of the length you set; open work rolls into the next.' },
+  { key: 'tests', label: 'Tests', help: 'End-to-end test cases and their runs. Off hides them, on issues too; tools can still record.' },
   { key: 'timeline', label: 'Timeline', help: 'Epics on a calendar of months.' },
   { key: 'calendar', label: 'Calendar', help: 'The project’s dates beside your meetings.' },
   { key: 'releases', label: 'Releases', help: 'Versions, their notes and dates. Off hides the release field on issues; the values are kept.' },
   { key: 'docs', label: 'Docs', help: 'Google Drive documents linked to the project.' },
 ]
 
-/** Issues and Board: a project keeps at least one way to see its issues. */
-const ONE_OF: ProjectFeature[] = ['issues', 'board']
-
 type WithFeatures = Pick<Project, 'disabled_features'>
+
+/** Every feature: what a new project starts without. */
+export const ALL_FEATURES: ProjectFeature[] = FEATURES.map((f) => f.key)
 
 export function featureOn(project: WithFeatures | null | undefined, feature: ProjectFeature) {
   return !(project?.disabled_features ?? []).includes(feature)
-}
-
-/** Whether this feature may be turned off now: not the last of Issues and Board. */
-export function canDisable(project: WithFeatures, feature: ProjectFeature) {
-  if (!featureOn(project, feature) || !ONE_OF.includes(feature)) return true
-  return ONE_OF.some((f) => f !== feature && featureOn(project, f))
 }
 
 /** The project's disabled list with one feature turned on or off, in a stable order. */
@@ -45,7 +42,8 @@ export function withFeature(project: WithFeatures, feature: ProjectFeature, on: 
 // The project tab each feature is, by its path under /projects/:key.
 const TAB_OF: Record<string, ProjectFeature> = {
   board: 'board',
-  issues: 'issues',
+  cycles: 'cycles',
+  tests: 'tests',
   timeline: 'timeline',
   calendar: 'calendar',
   releases: 'releases',

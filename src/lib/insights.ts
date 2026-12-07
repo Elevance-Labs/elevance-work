@@ -1,4 +1,4 @@
-// The Summary's judgements: will the next release ship, is the sprint on
+// The Summary's judgements: will the next release ship, is the cycle on
 // track, how long work takes and where it waits, who finishes on time, which
 // epics are slipping, and what needs someone today. Pure functions over rows
 // the widgets load; every threshold a verdict uses is here, and README.md
@@ -13,7 +13,7 @@
 import { addDays, daysBetween, isoDate } from './constants'
 import { timeProgress, type BurndownPoint, type Unit } from './reports'
 import type { TimelineRow } from './timeline'
-import type { Issue, IssueEvent, IssueType, ProjectStatus, Release, Sprint, SprintIssue, StatusCategory } from './types'
+import type { Issue, IssueEvent, IssueType, ProjectStatus, Release, Cycle, CycleIssue, StatusCategory } from './types'
 
 const DAY = 86_400_000
 const ms = (t: string) => new Date(t).getTime()
@@ -294,10 +294,10 @@ export function releaseHealth(
 }
 
 // ---------------------------------------------------------------------------
-// Sprints
+// Cycles
 // ---------------------------------------------------------------------------
 
-export interface SprintHealth {
+export interface CycleHealth {
   verdict: Verdict
   // Work at the start, left now, and projected left at the end, in the unit.
   start: number
@@ -308,17 +308,17 @@ export interface SprintHealth {
 const plural = (n: number, unit: Unit) => `${n} ${unit === 'points' ? (n === 1 ? 'point' : 'points') : n === 1 ? 'issue' : 'issues'}`
 
 /**
- * Whether a sprint will finish, from its burndown so far. The pace is the
+ * Whether a cycle will finish, from its burndown so far. The pace is the
  * average daily burn since it started; carried to the end date, the work it
  * leaves is the projection. On track: nothing left. At risk: up to 15% of
  * the starting scope. Otherwise it will spill about that much. A closed
- * sprint says what spilled.
+ * cycle says what spilled.
  */
-export function sprintHealth(sprint: Sprint, points: BurndownPoint[], unit: Unit): SprintHealth {
+export function cycleHealth(cycle: Cycle, points: BurndownPoint[], unit: Unit): CycleHealth {
   const start = points[0]?.ideal ?? 0
   const known = points.filter((p) => p.remaining !== null)
   const remaining = known.at(-1)?.remaining ?? null
-  if (sprint.state === 'closed') {
+  if (cycle.state === 'past') {
     const left = remaining ?? 0
     return {
       verdict: left > 0 ? { tone: 'bad', label: `Spilled ${plural(round1(left), unit)}` } : { tone: 'good', label: 'Completed' },
@@ -339,16 +339,16 @@ export function sprintHealth(sprint: Sprint, points: BurndownPoint[], unit: Unit
 
 const round1 = (n: number) => Math.round(n * 10) / 10
 
-/** Issues that joined / left the sprint after it started. */
-export function scopeChange(sprint: Sprint, byIssue: EventsByIssue) {
-  const since = sprint.started_at ? ms(sprint.started_at) : Infinity
+/** Issues that joined / left the cycle after it started. */
+export function scopeChange(cycle: Cycle, byIssue: EventsByIssue) {
+  const since = cycle.started_at ? ms(cycle.started_at) : Infinity
   const added = new Set<string>()
   const removed = new Set<string>()
   for (const [id, evs] of byIssue) {
     for (const e of evs) {
-      if (e.field !== 'sprint' || ms(e.created_at) <= since) continue
-      if (e.to_id === sprint.id) added.add(id)
-      if (e.from_id === sprint.id) removed.add(id)
+      if (e.field !== 'cycle' || ms(e.created_at) <= since) continue
+      if (e.to_id === cycle.id) added.add(id)
+      if (e.from_id === cycle.id) removed.add(id)
     }
   }
   return { added: [...added], removed: [...removed] }
@@ -430,20 +430,20 @@ export function bottleneck(rows: StatusTime[]): StatusTime | null {
 /**
  * Whether a resolved issue was finished on time:
  * - with a due date, resolved on or before it;
- * - else, if it was in a sprint, it never spilled out of one and was
- *   resolved by the end of the sprint it finished in;
+ * - else, if it was in a cycle, it never spilled out of one and was
+ *   resolved by the end of the cycle it finished in;
  * - else it isn't judged (null). Open issues aren't either.
  */
 export function onTime(
-  issue: Pick<Issue, 'resolved_at' | 'due_date' | 'sprint_id'>,
-  rows: Pick<SprintIssue, 'completed'>[],
-  sprintsById: Map<string, Pick<Sprint, 'end_date'>>,
+  issue: Pick<Issue, 'resolved_at' | 'due_date' | 'cycle_id'>,
+  rows: Pick<CycleIssue, 'completed'>[],
+  cyclesById: Map<string, Pick<Cycle, 'end_date'>>,
 ): boolean | null {
   if (!issue.resolved_at) return null
   const day = dayOf(issue.resolved_at)
   if (issue.due_date) return day <= issue.due_date
   if (rows.some((r) => r.completed === false)) return false
-  const end = issue.sprint_id ? sprintsById.get(issue.sprint_id)?.end_date : null
+  const end = issue.cycle_id ? cyclesById.get(issue.cycle_id)?.end_date : null
   if (end) return day <= end
   return rows.length ? true : null
 }
@@ -462,14 +462,14 @@ export interface PersonStats {
 /** Resolved work per assignee (unassigned work is left out), most points first. */
 export function personStats(
   resolved: Issue[],
-  sprintRows: SprintIssue[],
-  sprints: Sprint[],
+  cycleRows: CycleIssue[],
+  allCycles: Cycle[],
   byIssue: EventsByIssue,
   statuses: ProjectStatus[],
 ): PersonStats[] {
-  const sprintsById = new Map(sprints.map((s) => [s.id, s]))
-  const rowsOf = new Map<string, SprintIssue[]>()
-  for (const r of sprintRows) rowsOf.set(r.issue_id, [...(rowsOf.get(r.issue_id) ?? []), r])
+  const cyclesById = new Map(allCycles.map((s) => [s.id, s]))
+  const rowsOf = new Map<string, CycleIssue[]>()
+  for (const r of cycleRows) rowsOf.set(r.issue_id, [...(rowsOf.get(r.issue_id) ?? []), r])
   const by = new Map<string, { stats: PersonStats; cycles: number[] }>()
   for (const i of resolved) {
     if (!i.assignee_id || !i.resolved_at) continue
@@ -479,7 +479,7 @@ export function personStats(
     }
     entry.stats.issues++
     entry.stats.points += i.story_points ?? 0
-    const ok = onTime(i, rowsOf.get(i.id) ?? [], sprintsById)
+    const ok = onTime(i, rowsOf.get(i.id) ?? [], cyclesById)
     if (ok !== null) {
       entry.stats.judged++
       if (ok) entry.stats.onTime++
@@ -564,7 +564,7 @@ const WEIGHT: Record<AttentionKind, number> = { flagged: 3, blocked: 3, overdue:
  * - blocked by an issue that is still open;
  * - past its due date;
  * - in progress for longer than `agingDays` (see agingThreshold);
- * - in the active sprint or the next release (`focus`) with nobody on it,
+ * - in the current cycle or the next release (`focus`) with nobody on it,
  *   or with no estimate when the project estimates (and the issue is a kind
  *   that is estimated: not in `unestimated`, e.g. sub-tasks).
  */

@@ -41,9 +41,13 @@ export default function App() {
           {/* Each project page checks the project is visible; settings also that you administer it. */}
           <Route path="/projects/:key" element={<pages.projectLayout.Page />}>
             <Route index element={<pages.summary.Page />} />
-            <Route path="backlog" element={<pages.backlog.Page />} />
+            <Route path="worklog" element={<pages.worklog.Page />} />
+            {/* The backlog became the worklog. */}
+            <Route path="backlog" element={<Navigate to="../worklog" relative="path" replace />} />
             <Route path="board" element={<pages.board.Page />} />
-            <Route path="issues" element={<pages.projectIssues.Page />} />
+            <Route path="cycles" element={<pages.cycles.Page />} />
+            {/* No Issues tab: the workspace list, filtered to the project. */}
+            <Route path="issues" element={<pages.projectIssuesRedirect.Page />} />
             <Route path="tests" element={<pages.projectTests.Page />} />
             <Route path="releases" element={<pages.releases.Page />} />
             <Route path="releases/:releaseId" element={<pages.releaseDetail.Page />} />

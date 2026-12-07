@@ -5,12 +5,12 @@ import { supabase } from '../../lib/supabase'
 import { addDays } from '../../lib/constants'
 import { fetchAll, fetchByIds } from '../../lib/paging'
 import { groupEvents, workItems, type EventsByIssue } from '../../lib/insights'
-import type { Issue, IssueEvent, IssueType, SprintIssue } from '../../lib/types'
+import type { Issue, IssueEvent, IssueType, CycleIssue } from '../../lib/types'
 import { must } from './useWidgetQuery'
 
 /** What the widgets read about an issue (no description, custom values or labels). */
 export const INSIGHT_COLUMNS =
-  'id, project_id, number, key, type_id, status_id, title, priority, assignee_id, parent_id, sprint_id, release_id, ' +
+  'id, project_id, number, key, type_id, status_id, title, priority, assignee_id, parent_id, cycle_id, release_id, ' +
   'story_points, start_date, due_date, resolved_at, created_at, flag_reason'
 
 /** The rows widgets read: Issue's shape, minus what INSIGHT_COLUMNS leaves out. */
@@ -73,11 +73,11 @@ export async function loadFinished(projectId: string, period: { from: string; to
   })))
   const items = workItems(rows, types)
   const ids = items.map((i) => i.id)
-  const [sprintRows, byIssue] = await Promise.all([
+  const [cycleRows, byIssue] = await Promise.all([
     ids.length
-      ? fetchByIds<SprintIssue>(ids, (group, f, t) => supabase.from('sprint_issues').select('*').in('issue_id', group).order('sprint_id').range(f, t))
-      : Promise.resolve({ data: [] as SprintIssue[], error: null }),
+      ? fetchByIds<CycleIssue>(ids, (group, f, t) => supabase.from('cycle_issues').select('*').in('issue_id', group).order('cycle_id').range(f, t))
+      : Promise.resolve({ data: [] as CycleIssue[], error: null }),
     statusEvents(ids),
   ])
-  return { items, sprintRows: must(sprintRows), byIssue }
+  return { items, cycleRows: must(cycleRows), byIssue }
 }

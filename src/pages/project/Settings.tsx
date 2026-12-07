@@ -1,6 +1,6 @@
-// A project's settings, for its admins: details, the features it uses,
-// people, workflow, custom fields, test case lists, its Google Chat space,
-// and archiving or deleting it.
+// A project's settings, for its admins: details, the features it uses (and
+// how long its cycles run), people, workflow, the board's columns, custom
+// fields, test case lists, its Google Chat space, and archiving or deleting it.
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -15,6 +15,7 @@ import {
   FormControlLabel,
   FormGroup,
   IconButton,
+  Menu,
   MenuItem,
   Paper,
   Stack,
@@ -40,20 +41,18 @@ import {
   CATEGORY_LABELS,
   CHAT_EVENT_LABELS,
   PROJECT_COLORS,
-  PROJECT_KIND_HELP,
-  PROJECT_KIND_LABELS,
   PROJECT_ROLE_HELP,
   PROJECT_ROLE_LABELS,
   PROJECT_ROLES,
   errorMessage,
 } from '../../lib/constants'
 import type {
+  BoardColumn,
   ChatEvent,
   Field,
   FieldKind,
   ProjectIntegrations,
   ProjectFeature,
-  ProjectKind,
   ProjectRole,
   ProjectStatus,
   ProjectVisibility,
@@ -64,10 +63,12 @@ import { invalidateProjectMeta, useProjectMeta } from '../../workspace/useProjec
 import { ConfirmDialog, FormDialog, Loading, PersonName } from '../../components/common'
 import { PersonPicker } from '../../components/pickers'
 import { TokenManager } from '../../components/ApiTokens'
-import { FEATURES, canDisable, featureOn, withFeature } from '../../lib/projectFeatures'
+import { FEATURES, featureOn, withFeature } from '../../lib/projectFeatures'
+import { boardColumns } from '../../lib/cycles'
+import { everyMove, moveKey, movesToSave, stuckStatuses } from '../../lib/workflow'
 import { useProject } from './projectContext'
 
-type TabKey = 'details' | 'features' | 'people' | 'workflow' | 'fields' | 'tests' | 'chat' | 'danger'
+type TabKey = 'details' | 'features' | 'people' | 'workflow' | 'board' | 'fields' | 'tests' | 'chat' | 'danger'
 
 const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   text: 'Text',
@@ -105,7 +106,7 @@ function Details() {
   const { reload, profiles } = useWorkspace()
   const meta = useProjectMeta(project.id)
   const [form, setForm] = useState({
-    name: project.name, description: project.description, kind: project.kind, visibility: project.visibility,
+    name: project.name, description: project.description, visibility: project.visibility,
     lead_id: project.lead_id, color: project.color,
   })
   const s = useSaver()
@@ -120,10 +121,6 @@ function Details() {
       <TextField label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       <TextField label="Key" value={project.key} disabled helperText="Keys never change: they're in every issue key and shared link." />
       <TextField label="Description" multiline minRows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-      <TextField select label="Type" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ProjectKind })}
-        helperText={PROJECT_KIND_HELP[form.kind]}>
-        {(['scrum', 'kanban'] as ProjectKind[]).map((k) => <MenuItem key={k} value={k}>{PROJECT_KIND_LABELS[k]}</MenuItem>)}
-      </TextField>
       <TextField select label="Access" value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value as ProjectVisibility })}
         helperText={form.visibility === 'open' ? 'Everyone in the workspace can read it and comment; members edit.' : 'Only its members (and workspace admins) can see it.'}>
         <MenuItem value="private">Private</MenuItem>
@@ -153,38 +150,47 @@ function Features() {
   const [saving, setSaving] = useState<ProjectFeature | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  async function toggle(feature: ProjectFeature, on: boolean) {
+  async function update(feature: ProjectFeature, values: Record<string, unknown>) {
     setSaving(feature)
     setError(null)
-    const { error: e } = await supabase.from('projects').update({ disabled_features: withFeature(project, feature, on) }).eq('id', project.id)
+    const { error: e } = await supabase.from('projects').update(values).eq('id', project.id)
     if (e) setError(errorMessage(e))
-    else await reload()
+    else {
+      await reload()
+      // Cycles turned on start (or catch up) as the project's meta reloads.
+      await invalidateProjectMeta(project.id)
+    }
     setSaving(null)
   }
+  const toggle = (feature: ProjectFeature, on: boolean) => update(feature, { disabled_features: withFeature(project, feature, on) })
 
   return (
     <Stack spacing={2} sx={{ maxWidth: 560 }}>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         Turn off what this project doesn't use: its tab goes for everyone. Nothing is deleted; turning it back on brings it all back.
+        Triage and the worklog are always there.
       </Typography>
       <Paper variant="outlined">
         {FEATURES.map((f, i) => {
           const on = featureOn(project, f.key)
-          const locked = on && !canDisable(project, f.key)
-          const control = (
-            <Switch checked={on} disabled={locked || saving !== null} onChange={(e) => toggle(f.key, e.target.checked)}
-              slotProps={{ input: { 'aria-label': f.label } }} />
-          )
           return (
-            <Stack key={f.key} direction="row" spacing={2} sx={{ alignItems: 'center', px: 2, py: 1.25, borderTop: i ? 1 : 0, borderColor: 'divider' }}>
-              <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                <Typography variant="body2" sx={{ fontWeight: 500 }}>{f.label}</Typography>
-                <Typography variant="caption" sx={{ color: 'text.secondary' }}>{f.help}</Typography>
-              </Box>
-              {locked
-                ? <Tooltip title="Keep Issues or Board: one of them shows the project's issues."><span>{control}</span></Tooltip>
-                : control}
-            </Stack>
+            <Box key={f.key} sx={{ px: 2, py: 1.25, borderTop: i ? 1 : 0, borderColor: 'divider' }}>
+              <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>{f.label}</Typography>
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>{f.help}</Typography>
+                </Box>
+                <Switch checked={on} disabled={saving !== null} onChange={(e) => toggle(f.key, e.target.checked)}
+                  slotProps={{ input: { 'aria-label': f.label } }} />
+              </Stack>
+              {f.key === 'cycles' && on && (
+                <TextField select size="small" label="Each cycle runs" value={project.cycle_weeks} disabled={saving !== null} sx={{ mt: 1.5, minWidth: 180 }}
+                  helperText="A new length starts with the upcoming cycle; the current one keeps its dates."
+                  onChange={(e) => update('cycles', { cycle_weeks: Number(e.target.value) })}>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((w) => <MenuItem key={w} value={w}>{w} week{w === 1 ? '' : 's'}</MenuItem>)}
+                </TextField>
+              )}
+            </Box>
           )
         })}
       </Paper>
@@ -264,23 +270,119 @@ function People() {
   )
 }
 
+// The workflow builder: which status an issue may move to from each one. Open
+// (any to any) unless restricted; restricting starts from every move, so
+// nothing is blocked until it's unticked. Saved all at once.
+function WorkflowMoves() {
+  const { project } = useProject()
+  const { statusesOf, reload } = useWorkspace()
+  const meta = useProjectMeta(project.id)
+  const statuses = statusesOf(project.id)
+  const saved = (meta?.transitions ?? []).map((t) => moveKey(t.from_status_id, t.to_status_id))
+  const [restricted, setRestricted] = useState(project.restricted_workflow)
+  const [moves, setMoves] = useState<string[] | null>(null)
+  const s = useSaver()
+  // Until edited, what's saved (or, if nothing is, every move).
+  const current = moves ?? (saved.length ? saved : everyMove(statuses))
+  const dirty = restricted !== project.restricted_workflow || (moves !== null && moves.slice().sort().join() !== saved.slice().sort().join())
+  const toggle = (key: string) => setMoves(current.includes(key) ? current.filter((k) => k !== key) : [...current, key])
+  const { unreachable, deadEnds } = stuckStatuses(current, statuses)
+
+  async function save() {
+    if (await s.run(() => supabase.rpc('project_workflow_save', {
+      p_project: project.id, p_restricted: restricted, p_moves: movesToSave(current, statuses),
+    }))) {
+      setMoves(null)
+      await Promise.all([reload(), invalidateProjectMeta(project.id)])
+    }
+  }
+
+  if (!meta) return null
+  return (
+    <Box sx={{ mt: 4 }} data-workflow-moves>
+      <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600 }}>Moves</Typography>
+      <FormControlLabel sx={{ mt: 0.5 }} label="Only allow the moves ticked below"
+        control={<Switch checked={restricted} onChange={(e) => setRestricted(e.target.checked)} />} />
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1.5 }}>
+        {restricted
+          ? 'An issue moves only from a status (a row) to one ticked in its row, everywhere: the board, cycles and the issue itself.'
+          : 'Any status can move to any other. Turn this on to choose the moves.'}
+      </Typography>
+      {restricted && (
+        <>
+          <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
+            <Table size="small" aria-label="Allowed moves">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>From ╲ To</TableCell>
+                  {statuses.map((to) => <TableCell key={to.id} align="center" sx={{ whiteSpace: 'nowrap' }}>{to.name}</TableCell>)}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {statuses.map((from) => (
+                  <TableRow key={from.id} data-from={from.name}>
+                    <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 500 }}>{from.name}</TableCell>
+                    {statuses.map((to) => (
+                      <TableCell key={to.id} align="center" padding="checkbox">
+                        {from.id === to.id ? (
+                          <Typography variant="body2" sx={{ color: 'text.disabled' }}>—</Typography>
+                        ) : (
+                          <Checkbox size="small" checked={current.includes(moveKey(from.id, to.id))} onChange={() => toggle(moveKey(from.id, to.id))}
+                            slotProps={{ input: { 'aria-label': `${from.name} to ${to.name}` } }} />
+                        )}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Paper>
+          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+            <Button size="small" onClick={() => setMoves(everyMove(statuses))}>Allow all</Button>
+            <Button size="small" onClick={() => setMoves([])}>Clear</Button>
+          </Stack>
+          {(unreachable.length > 0 || deadEnds.length > 0) && (
+            <Alert severity="warning" sx={{ mt: 1.5 }}>
+              {unreachable.length > 0 && <>Nothing moves into {unreachable.map((x) => x.name).join(', ')}. </>}
+              {deadEnds.length > 0 && <>Nothing leaves {deadEnds.map((x) => x.name).join(', ')}, and {deadEnds.length === 1 ? 'it isn’t' : 'they aren’t'} done.</>}
+            </Alert>
+          )}
+        </>
+      )}
+      {s.error && <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
+      <Stack direction="row" spacing={1.5} sx={{ mt: 1.5, alignItems: 'center' }}>
+        <Button variant="contained" onClick={save} loading={s.busy} disabled={!dirty}>Save moves</Button>
+        {s.saved && !dirty && <Typography variant="body2" sx={{ color: 'text.secondary' }}>Saved.</Typography>}
+      </Stack>
+    </Box>
+  )
+}
+
+// A status's column: one of the board's, a new one of its own (a new status
+// only: the database makes it), or none (off the board).
+const NEW_COLUMN = 'new'
+const NO_COLUMN = 'none'
+
 function Workflow() {
   const { project } = useProject()
   const { statusesOf, reload } = useWorkspace()
+  const meta = useProjectMeta(project.id)
   const statuses = statusesOf(project.id)
-  const [editing, setEditing] = useState<Partial<ProjectStatus> | null>(null)
+  const columns = [...(meta?.columns ?? [])].sort((a, b) => a.position - b.position)
+  const [editing, setEditing] = useState<(Partial<ProjectStatus> & { column: string }) | null>(null)
   const [deleting, setDeleting] = useState<ProjectStatus | null>(null)
   const s = useSaver()
 
   async function save() {
     if (!editing?.name?.trim()) return s.setError('Give the status a name.')
-    const values = { name: editing.name.trim(), category: editing.category ?? 'todo', wip_limit: editing.wip_limit || null }
+    const values = { name: editing.name.trim(), category: editing.category ?? 'todo' }
+    const column = editing.column === NEW_COLUMN ? {} : { column_id: editing.column === NO_COLUMN ? null : editing.column }
     const ok = await s.run(() => editing.id
-      ? supabase.from('project_statuses').update(values).eq('id', editing.id)
-      : supabase.from('project_statuses').insert({ ...values, project_id: project.id }))
+      ? supabase.from('project_statuses').update({ ...values, ...column }).eq('id', editing.id)
+      : supabase.from('project_statuses').insert({ ...values, ...column, project_id: project.id }))
     if (ok) {
       setEditing(null)
-      await reload()
+      await Promise.all([reload(), invalidateProjectMeta(project.id)])
     }
   }
 
@@ -293,22 +395,25 @@ function Workflow() {
   return (
     <Box sx={{ maxWidth: 720 }}>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-        The board's columns, in order. Issues can move from any status to any other; the category decides what counts as done.
+        The statuses issues move through, in order. Issues can move from any status to any other; the category decides what counts as done.
+        Each sits in one of the board's columns (several can share one).
       </Typography>
       {s.error && !editing && <Alert severity="error" sx={{ mb: 2 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
       <Paper variant="outlined">
         <Table size="small">
-          <TableHead><TableRow><TableCell>Status</TableCell><TableCell>Category</TableCell><TableCell>WIP limit</TableCell><TableCell /></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>Status</TableCell><TableCell>Category</TableCell><TableCell>Board column</TableCell><TableCell /></TableRow></TableHead>
           <TableBody>
             {statuses.map((st, i) => (
               <TableRow key={st.id}>
                 <TableCell>{st.name}</TableCell>
                 <TableCell>{CATEGORY_LABELS[st.category]}</TableCell>
-                <TableCell>{st.wip_limit ?? '—'}</TableCell>
+                <TableCell sx={{ color: st.column_id ? undefined : 'text.secondary' }}>
+                  {columns.find((c) => c.id === st.column_id)?.name ?? 'Not on the board'}
+                </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   <IconButton size="small" aria-label={`Move ${st.name} left`} disabled={i === 0} onClick={() => moveStatus(i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
                   <IconButton size="small" aria-label={`Move ${st.name} right`} disabled={i === statuses.length - 1} onClick={() => moveStatus(i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" aria-label={`Edit ${st.name}`} onClick={() => { s.setError(null); setEditing(st) }}><EditOutlinedIcon fontSize="small" /></IconButton>
+                  <IconButton size="small" aria-label={`Edit ${st.name}`} onClick={() => { s.setError(null); setEditing({ ...st, column: st.column_id ?? NO_COLUMN }) }}><EditOutlinedIcon fontSize="small" /></IconButton>
                   <IconButton size="small" aria-label={`Delete ${st.name}`} onClick={() => setDeleting(st)}><DeleteOutlineIcon fontSize="small" /></IconButton>
                 </TableCell>
               </TableRow>
@@ -316,15 +421,19 @@ function Workflow() {
           </TableBody>
         </Table>
       </Paper>
-      <Button sx={{ mt: 2 }} variant="outlined" onClick={() => { s.setError(null); setEditing({ category: 'in_progress' }) }}>Add status</Button>
+      <Button sx={{ mt: 2 }} variant="outlined" onClick={() => { s.setError(null); setEditing({ category: 'in_progress', column: NEW_COLUMN }) }}>Add status</Button>
       <FormDialog open={!!editing} title={editing?.id ? 'Edit status' : 'New status'} busy={s.busy} error={s.error} maxWidth="xs"
         onSubmit={save} onClose={() => setEditing(null)}>
-        <TextField label="Name" autoFocus value={editing?.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-        <TextField select label="Category" value={editing?.category ?? 'todo'} onChange={(e) => setEditing({ ...editing, category: e.target.value as StatusCategory })}>
+        <TextField label="Name" autoFocus value={editing?.name ?? ''} onChange={(e) => editing && setEditing({ ...editing, name: e.target.value })} />
+        <TextField select label="Category" value={editing?.category ?? 'todo'} onChange={(e) => editing && setEditing({ ...editing, category: e.target.value as StatusCategory })}>
           {(['todo', 'in_progress', 'done'] as StatusCategory[]).map((c) => <MenuItem key={c} value={c}>{CATEGORY_LABELS[c]}</MenuItem>)}
         </TextField>
-        <TextField label="WIP limit" type="number" value={editing?.wip_limit ?? ''} helperText="The column turns red when it holds more. Leave empty for none."
-          onChange={(e) => setEditing({ ...editing, wip_limit: e.target.value ? Number(e.target.value) : null })} slotProps={{ htmlInput: { min: 1 } }} />
+        <TextField select label="Board column" value={editing?.column ?? NEW_COLUMN} onChange={(e) => editing && setEditing({ ...editing, column: e.target.value })}
+          helperText={editing?.column === NO_COLUMN ? 'Issues in this status won’t show on the board or in cycles.' : undefined}>
+          {!editing?.id && <MenuItem value={NEW_COLUMN}>A new column of its own</MenuItem>}
+          {columns.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
+          {editing?.id && <MenuItem value={NO_COLUMN}>Not on the board</MenuItem>}
+        </TextField>
       </FormDialog>
       <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.name}?`} destructive confirmLabel="Delete" busy={s.busy} error={s.error}
         message="Only a status no issue is in can be deleted: move its issues first."
@@ -332,6 +441,119 @@ function Workflow() {
           if (deleting && await s.run(() => supabase.from('project_statuses').delete().eq('id', deleting.id))) {
             setDeleting(null)
             await reload()
+          }
+        }}
+        onClose={() => { setDeleting(null); s.setError(null) }} />
+      <WorkflowMoves />
+    </Box>
+  )
+}
+
+// The board's columns (shared by the Board and cycles), left to right: each
+// holds one or more statuses; a status in none stays off the board.
+function Board() {
+  const { project } = useProject()
+  const { statusesOf, reload } = useWorkspace()
+  const meta = useProjectMeta(project.id)
+  const statuses = statusesOf(project.id)
+  const columns = boardColumns(meta?.columns ?? [], statuses)
+  const offBoard = statuses.filter((st) => !st.column_id)
+  const [editing, setEditing] = useState<Partial<BoardColumn> | null>(null)
+  const [deleting, setDeleting] = useState<BoardColumn | null>(null)
+  const [statusMenu, setStatusMenu] = useState<{ anchor: HTMLElement; status: ProjectStatus } | null>(null)
+  const s = useSaver()
+
+  const refresh = () => Promise.all([reload(), invalidateProjectMeta(project.id)])
+
+  async function save() {
+    if (!editing?.name?.trim()) return s.setError('Give the column a name.')
+    const values = { name: editing.name.trim(), wip_limit: editing.wip_limit || null }
+    const ok = await s.run(() => editing.id
+      ? supabase.from('board_columns').update(values).eq('id', editing.id)
+      : supabase.from('board_columns').insert({ ...values, project_id: project.id }))
+    if (ok) {
+      setEditing(null)
+      await refresh()
+    }
+  }
+
+  async function moveColumn(i: number, by: number) {
+    const ids = columns.map((c) => c.id)
+    ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
+    if (await s.run(() => supabase.rpc('board_columns_reorder', { p_project: project.id, p_ids: ids }))) await refresh()
+  }
+
+  async function putStatus(status: ProjectStatus, columnId: string | null) {
+    setStatusMenu(null)
+    if (await s.run(() => supabase.from('project_statuses').update({ column_id: columnId }).eq('id', status.id))) await refresh()
+  }
+
+  const statusChip = (st: ProjectStatus) => (
+    <Chip key={st.id} size="small" label={st.name} variant="outlined" onClick={(e) => setStatusMenu({ anchor: e.currentTarget, status: st })}
+      aria-label={`Move ${st.name} to another column`} />
+  )
+
+  if (!meta) return <Loading />
+  return (
+    <Box sx={{ maxWidth: 720 }}>
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+        The columns of the board and of every cycle, left to right. Put several statuses in one column to show them together;
+        a card dropped there takes the column’s first status (or keeps its own). Click a status to move it.
+      </Typography>
+      {s.error && !editing && <Alert severity="error" sx={{ mb: 2 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
+      <Paper variant="outlined">
+        <Table size="small">
+          <TableHead><TableRow><TableCell>Column</TableCell><TableCell>Statuses</TableCell><TableCell>WIP limit</TableCell><TableCell /></TableRow></TableHead>
+          <TableBody>
+            {columns.map((c, i) => (
+              <TableRow key={c.id} data-board-column={c.name}>
+                <TableCell>{c.name}</TableCell>
+                <TableCell>
+                  <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+                    {c.statuses.length ? c.statuses.map(statusChip) : <Typography variant="caption" sx={{ color: 'text.secondary' }}>None yet</Typography>}
+                  </Stack>
+                </TableCell>
+                <TableCell>{c.wip_limit ?? '—'}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                  <IconButton size="small" aria-label={`Move ${c.name} left`} disabled={i === 0} onClick={() => moveColumn(i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
+                  <IconButton size="small" aria-label={`Move ${c.name} right`} disabled={i === columns.length - 1} onClick={() => moveColumn(i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
+                  <IconButton size="small" aria-label={`Edit ${c.name}`} onClick={() => { s.setError(null); setEditing(c) }}><EditOutlinedIcon fontSize="small" /></IconButton>
+                  <IconButton size="small" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Paper>
+      {offBoard.length > 0 && (
+        <Stack direction="row" spacing={1} sx={{ mt: 2, alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>Not on the board:</Typography>
+          {offBoard.map(statusChip)}
+        </Stack>
+      )}
+      <Button sx={{ mt: 2 }} variant="outlined" onClick={() => { s.setError(null); setEditing({}) }}>Add column</Button>
+      <Menu anchorEl={statusMenu?.anchor} open={!!statusMenu} onClose={() => setStatusMenu(null)}
+        slotProps={{ list: { dense: true, 'aria-label': `Move ${statusMenu?.status.name ?? 'status'} to` } }}>
+        {columns.map((c) => (
+          <MenuItem key={c.id} disabled={statusMenu?.status.column_id === c.id} onClick={() => statusMenu && putStatus(statusMenu.status, c.id)}>
+            {c.name}
+          </MenuItem>
+        ))}
+        <MenuItem disabled={!statusMenu?.status.column_id} onClick={() => statusMenu && putStatus(statusMenu.status, null)}>Off the board</MenuItem>
+      </Menu>
+      <FormDialog open={!!editing} title={editing?.id ? 'Edit column' : 'New column'} busy={s.busy} error={s.error} maxWidth="xs"
+        onSubmit={save} onClose={() => setEditing(null)}>
+        <TextField label="Name" autoFocus value={editing?.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+          slotProps={{ htmlInput: { maxLength: 40 } }} />
+        <TextField label="WIP limit" type="number" value={editing?.wip_limit ?? ''} helperText="The column turns red when it holds more. Leave empty for none."
+          onChange={(e) => setEditing({ ...editing, wip_limit: e.target.value ? Number(e.target.value) : null })} slotProps={{ htmlInput: { min: 1 } }} />
+      </FormDialog>
+      <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.name}?`} destructive confirmLabel="Delete" busy={s.busy} error={s.error}
+        message="Its statuses come off the board until you put them in another column. No issue changes."
+        onConfirm={async () => {
+          if (deleting && await s.run(() => supabase.from('board_columns').delete().eq('id', deleting.id))) {
+            setDeleting(null)
+            await refresh()
           }
         }}
         onClose={() => { setDeleting(null); s.setError(null) }} />
@@ -510,7 +732,7 @@ function Chat() {
     const r = (data as ProjectIntegrations | null) ?? null
     setRow(r)
     setUrl(r?.chat_webhook_url ?? '')
-    setEvents(r?.chat_events ?? ['issue_created', 'status_changed', 'comment_added', 'sprint_started', 'sprint_completed', 'release_released'])
+    setEvents(r?.chat_events ?? ['issue_created', 'status_changed', 'comment_added', 'cycle_started', 'cycle_completed', 'release_released'])
   }, [project.id])
 
   useEffect(() => {
@@ -576,7 +798,7 @@ function Danger() {
         <Paper variant="outlined" sx={{ p: 2.5, borderColor: 'error.light' }}>
           <Typography variant="subtitle1" color="error">Delete this project</Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-            Deletes every issue, comment, sprint and release in it, for good. Its Drive folder and files stay in Google Drive.
+            Deletes every issue, comment, cycle and release in it, for good. Its Drive folder and files stay in Google Drive.
           </Typography>
           <Button color="error" variant="outlined" onClick={() => setConfirming(true)}>Delete project</Button>
         </Paper>
@@ -599,10 +821,12 @@ function Danger() {
 }
 
 export default function ProjectSettings() {
+  const { project } = useProject()
   const [params, setParams] = useSearchParams()
   const tab = (params.get('tab') as TabKey) || 'details'
   const tabs: [TabKey, string][] = [
-    ['details', 'Details'], ['features', 'Features'], ['people', 'People'], ['workflow', 'Workflow'], ['fields', 'Fields'], ['tests', 'Tests'],
+    ['details', 'Details'], ['features', 'Features'], ['people', 'People'], ['workflow', 'Workflow'], ['board', 'Board'], ['fields', 'Fields'],
+    ...(featureOn(project, 'tests') ? [['tests', 'Tests'] as [TabKey, string]] : []),
     ['chat', 'Google Chat'], ['danger', 'Archive & delete'],
   ]
   return (
@@ -614,8 +838,9 @@ export default function ProjectSettings() {
       {tab === 'features' && <Features />}
       {tab === 'people' && <People />}
       {tab === 'workflow' && <Workflow />}
+      {tab === 'board' && <Board />}
       {tab === 'fields' && <Fields />}
-      {tab === 'tests' && <Tests />}
+      {tab === 'tests' && featureOn(project, 'tests') && <Tests />}
       {tab === 'chat' && <Chat />}
       {tab === 'danger' && <Danger />}
     </Box>

@@ -1,12 +1,14 @@
-// The backlog (Scrum): the active and planned sprints, then everything not
-// yet planned, in rank order. Drag issues between them, or use each row's
-// menu. Sprints are created here, started and completed through the
-// database's sprint_start / sprint_complete. Quick filters narrow every
-// list; the Epics panel (as Jira's) filters by epic, and a row joins an
-// epic by its chip, its menu, or being dropped on the epic in the panel.
-// Rows can be selected (click, Cmd/Ctrl, Shift) and moved together: by the
-// selection's bar, a selected row's menu, or dragging one of them.
+// The worklog: Triage (what's been proposed) above the Worklog (accepted,
+// waiting to be planned), each in rank order. Admins and managers accept or
+// decline what's in Triage, order the worklog, and push issues on to the
+// Board or a cycle, by dragging, each row's menu, or a selection's bar;
+// everyone who edits proposes issues to Triage (issues_guard puts them
+// there). Quick filters narrow both lists; the Epics panel (as Jira's)
+// filters by epic, and a row joins an epic by its chip, its menu, or being
+// dropped on the epic in the panel. Rows can be selected (click, Cmd/Ctrl,
+// Shift) and moved together.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import {
   DndContext,
   DragOverlay,
@@ -42,43 +44,47 @@ import {
 import AddIcon from '@mui/icons-material/Add'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
-import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import ViewSidebarOutlinedIcon from '@mui/icons-material/ViewSidebarOutlined'
 import CloseIcon from '@mui/icons-material/Close'
 import BoltIcon from '@mui/icons-material/Bolt'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined'
 import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
-import { addDays, errorMessage, formatDateRange, formatPoints, todayIso } from '../../lib/constants'
+import { PLACE_LABELS, errorMessage, formatPoints } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, categoryOf, isDone, sumPoints } from '../../lib/issues'
 import { isPlainKey } from '../../lib/search'
+import { featureOn } from '../../lib/projectFeatures'
+import { placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
 import {
-  EMPTY_BACKLOG_FILTER,
+  EMPTY_WORKLOG_FILTER,
   NO_EPIC,
-  backlogFiltered,
+  worklogFiltered,
   blockRanks,
   epicDropId,
   epicTargetOf,
-  matchesBacklog,
+  matchesWorklog,
   nextSelection,
-  type BacklogFilter,
+  type WorklogFilter,
   type PickMode,
-} from '../../lib/backlog'
-import type { Issue, Sprint, StatusCategory } from '../../lib/types'
+} from '../../lib/worklog'
+import type { Issue, IssueLevel, StatusCategory } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
-import { invalidateProjectMeta, useProjectMeta } from '../../workspace/useProjectMeta'
+import { useProjectMeta } from '../../workspace/useProjectMeta'
 import { emitIssueChange, useIssueChanges } from '../../workspace/issueEvents'
-import { ConfirmDialog, FormDialog, Loading } from '../../components/common'
-import { BacklogRow, type MoveGroup } from '../../components/IssueCard'
+import { ConfirmDialog, Loading } from '../../components/common'
+import { WorklogRow, type MoveGroup } from '../../components/IssueCard'
 import { useFlagMenu } from '../../components/issue/flagging'
 import AssigneeFilter from '../../components/AssigneeFilter'
-import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/backlog/Epics'
+import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/worklog/Epics'
 import { TypeIcon } from '../../components/IssueBits'
 import { useProject } from './projectContext'
 
-const BACKLOG = 'backlog'
-const listId = (sprintId: string | null) => `list:${sprintId ?? BACKLOG}`
+/** The page's two lists. */
+type ListId = 'triage' | 'worklog'
+const LISTS: ListId[] = ['triage', 'worklog']
+const listDropId = (list: ListId) => `list:${list}`
 const EPIC_DROP = epicDropId('')
 
 // Whether the Epics panel is open, remembered in this browser.
@@ -116,7 +122,6 @@ function CategoryCounts({ issues, categoryFor }: { issues: Issue[]; categoryFor:
   const chips: [StatusCategory, string, string, string][] = [
     ['todo', 'grey.300', 'grey.700', 'To do'],
     ['in_progress', '#cce0ff', '#09326c', 'In progress'],
-    ['done', '#baf3db', '#164b35', 'Done'],
   ]
   return (
     <Stack direction="row" spacing={0.5}>
@@ -145,17 +150,19 @@ function DropList({ id, children, empty }: { id: string; children: ReactNode; em
   )
 }
 
-function QuickCreate({ onCreate }: { onCreate: (title: string, typeId: string) => Promise<boolean> }) {
+function QuickCreate({ label, onCreate }: { label: string; onCreate: (title: string, typeId: string) => Promise<boolean> }) {
   const { issueTypes } = useWorkspace()
   const types = issueTypes.filter((t) => t.level === 'standard' && !t.archived)
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [typeId, setTypeId] = useState(types.find((t) => t.name === 'Story')?.id ?? types[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
+  // A second Enter while saving adds nothing.
+  const saving = useRef(false)
   if (!open) {
     return (
       <Button startIcon={<AddIcon />} size="small" onClick={() => setOpen(true)} sx={{ m: 0.5 }}>
-        Create issue
+        {label}
       </Button>
     )
   }
@@ -164,9 +171,11 @@ function QuickCreate({ onCreate }: { onCreate: (title: string, typeId: string) =
       component="form"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (!title.trim()) return
+        if (!title.trim() || saving.current) return
+        saving.current = true
         setBusy(true)
         const ok = await onCreate(title.trim(), typeId)
+        saving.current = false
         setBusy(false)
         if (ok) setTitle('')
       }}
@@ -184,7 +193,7 @@ function QuickCreate({ onCreate }: { onCreate: (title: string, typeId: string) =
   )
 }
 
-export default function Backlog() {
+export default function Worklog() {
   const { project, role } = useProject()
   const me = useMe()
   const theme = useTheme()
@@ -192,10 +201,12 @@ export default function Backlog() {
   const { typeById, statusesOf, issueTypes } = useWorkspace()
   const meta = useProjectMeta(project.id)
   const statuses = statusesOf(project.id)
-  const editable = can.planSprints(role)
+  // Admins and managers place issues; whoever edits proposes and tidies them.
+  const plans = can.planIssues(role)
+  const canEdit = can.editIssues(role)
   const [issues, setIssues] = useState<Issue[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<BacklogFilter>(EMPTY_BACKLOG_FILTER)
+  const [filter, setFilter] = useState<WorklogFilter>(EMPTY_WORKLOG_FILTER)
   // "Recently updated" counts back from when the issues were loaded.
   const [now, setNow] = useState(() => Date.now())
   const [panelOpen, setPanelOpen] = useState(readPanel)
@@ -207,21 +218,8 @@ export default function Backlog() {
   const listsRef = useRef<HTMLDivElement>(null)
   const [collapsed, setCollapsed] = useState<string[]>([])
   const [dragging, setDragging] = useState<Issue | null>(null)
-  const [sprintMenu, setSprintMenu] = useState<{ anchor: HTMLElement; sprint: Sprint } | null>(null)
-  const [starting, setStarting] = useState<Sprint | null>(null)
-  const [editing, setEditing] = useState<Sprint | null>(null)
-  const [completing, setCompleting] = useState<Sprint | null>(null)
-  const [deleting, setDeleting] = useState<Sprint | null>(null)
-  const [form, setForm] = useState({ name: '', goal: '', start: '', end: '', weeks: '2' })
-  const [moveTo, setMoveTo] = useState(BACKLOG)
+  const [declining, setDeclining] = useState<Issue[] | null>(null)
   const [busy, setBusy] = useState(false)
-  const [dialogError, setDialogError] = useState<string | null>(null)
-
-  const sprints = useMemo(
-    () => (meta?.sprints ?? []).filter((s) => s.state !== 'closed').sort((a, b) => Number(b.state === 'active') - Number(a.state === 'active')),
-    [meta],
-  )
-  const activeSprint = sprints.find((s) => s.state === 'active')
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).order('rank')
@@ -241,23 +239,31 @@ export default function Backlog() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
-  const all = issues ?? []
-  const epics = all.filter((i) => typeById(i.type_id)?.level === 'epic').sort(byRank)
+  const all = useMemo(() => issues ?? [], [issues])
+  const levelOf = (i: Issue): IssueLevel | undefined => typeById(i.type_id)?.level
+  const epics = all.filter((i) => levelOf(i) === 'epic').sort(byRank)
   const openEpics = epics.filter((e) => !isDone(e, statuses))
   const epicById = (id: string | null) => (id ? epics.find((e) => e.id === id) : undefined)
   const categoryFor = (i: Issue) => categoryOf(i, statuses)
-  // Only standard issues are planned: sub-tasks follow their parent, epics span sprints.
-  const plannable = all.filter((i) => typeById(i.type_id)?.level === 'standard')
-  const shown = (i: Issue) => matchesBacklog(i, filter, me.id, now)
-  const patchFilter = (p: Partial<BacklogFilter>) => setFilter((f) => ({ ...f, ...p }))
-  const canEdit = can.editIssues(role)
+  const shown = (i: Issue) => matchesWorklog(i, filter, me.id, now)
+  const patchFilter = (p: Partial<WorklogFilter>) => setFilter((f) => ({ ...f, ...p }))
   const epicType = issueTypes.find((x) => x.level === 'epic' && !x.archived)
-  const listIn = (rows: Issue[], sprintId: string | null) =>
-    rows
-      .filter((i) => typeById(i.type_id)?.level === 'standard' && i.sprint_id === sprintId && (sprintId !== null || categoryFor(i) !== 'done'))
-      .sort(byRank)
-  const inList = (sprintId: string | null) => listIn(all, sprintId)
-  const listOf = (i: Issue) => i.sprint_id ?? BACKLOG
+  const boardOn = featureOn(project, 'board')
+  const cyclesOn = featureOn(project, 'cycles')
+
+  // Which list a row is in: Triage holds whatever's proposed (epics too); the
+  // Worklog the accepted issues, and those left on a Board or in cycles that
+  // were turned off (nowhere else to see them). Sub-tasks go with their parent.
+  const listOf = (i: Issue): ListId | null => {
+    const level = levelOf(i)
+    if (level === 'subtask' || categoryFor(i) === 'done') return null
+    if (i.place === 'triage') return 'triage'
+    if (level !== 'standard') return null
+    if (i.place === 'worklog' || (i.place === 'board' && !boardOn) || (i.place === 'cycle' && !cyclesOn)) return 'worklog'
+    return null
+  }
+  const listIn = (rows: Issue[], list: ListId) => rows.filter((i) => listOf(i) === list).sort(byRank)
+  const inList = (list: ListId) => listIn(all, list)
 
   // Saving several rows at once: shown at once, each saved; on a refusal the
   // page reloads (some may have saved) and says why.
@@ -273,15 +279,15 @@ export default function Backlog() {
     } else if (changed) emitIssueChange(patches.size === 1 ? [...patches.keys()][0] : undefined)
   }
 
-  // Move issues (in this order) together into a sprint, or the backlog
-  // (null), at `index` among what is there already.
-  async function move(group: Issue[], sprintId: string | null, index: number | 'end') {
+  // Move issues (in this order) together into Triage or the Worklog, at
+  // `index` among what is there already.
+  async function move(group: Issue[], list: ListId, index: number | 'end') {
     if (!group.length) return
     const ids = group.map((i) => i.id)
     const place = (rows: Issue[]) => {
-      const list = listIn(rows, sprintId)
-      const others = list.length - list.filter((i) => ids.includes(i.id)).length
-      return blockRanks(list, index === 'end' ? others : Math.min(index, others), ids)
+      const rowsIn = listIn(rows, list)
+      const others = rowsIn.length - rowsIn.filter((i) => ids.includes(i.id)).length
+      return blockRanks(rowsIn, index === 'end' ? others : Math.min(index, others), ids)
     }
     let rows = all
     let ranks = place(rows)
@@ -294,8 +300,15 @@ export default function Backlog() {
       ranks = place(rows)
       if (!ranks) return load()
     }
-    const patches = new Map(group.map((i, k) => [i.id, { sprint_id: sprintId, rank: ranks[k] }]))
-    await saveEach(patches, rows, group.some((i) => i.sprint_id !== sprintId))
+    const patches = new Map(group.map((i, k) => [i.id, { place: list, cycle_id: null, rank: ranks[k] } as Partial<Issue>]))
+    await saveEach(patches, rows, group.some((i) => i.place !== list))
+  }
+
+  // On to the Board or a cycle (or back to Triage / the Worklog, at the top).
+  async function send(group: Issue[], target: PlaceTarget) {
+    if (target.place === 'triage' || target.place === 'worklog') return move(group, target.place, target.place === 'triage' ? 'end' : 0)
+    await saveEach(new Map(group.map((i) => [i.id, placePatch(target)])), all, true)
+    setSelected((s) => s.filter((id) => !group.some((g) => g.id === id)))
   }
 
   // Put issues under an epic, or out of theirs (null).
@@ -317,13 +330,27 @@ export default function Backlog() {
     return true
   }
 
+  // Declining deletes (as does deleting an issue: its sub-tasks go with it).
+  async function decline() {
+    if (!declining) return
+    setBusy(true)
+    const { error: e } = await supabase.from('issues').delete().in('id', declining.map((i) => i.id))
+    setBusy(false)
+    if (e) return setError(errorMessage(e))
+    const gone = declining.map((i) => i.id)
+    setDeclining(null)
+    setSelected((s) => s.filter((id) => !gone.includes(id)))
+    setIssues((rows) => rows && rows.filter((r) => !gone.includes(r.id)))
+    emitIssueChange()
+  }
+
   const openEpicMenu = (group: Issue[], anchor?: HTMLElement | null) => {
     const at = anchor ?? listsRef.current?.querySelector<HTMLElement>(`[data-issue="${group[0].key}"]`)
     if (at) setEpicMenu({ issues: group, anchor: at })
   }
 
   // The selection: the selected rows the filters show, in list order.
-  const listed = [...sprints.flatMap((s) => inList(s.id)), ...inList(null)]
+  const listed = LISTS.flatMap(inList)
   const picked = listed.filter((i) => selected.includes(i.id) && shown(i))
   // A selected row acts for the whole selection; any other row for itself.
   const groupOf = (i: Issue) => (picked.length > 1 && picked.some((p) => p.id === i.id) ? picked : [i])
@@ -347,36 +374,51 @@ export default function Backlog() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Where a group may go: what every one of them may go to, but where they all are.
+  const targetsFor = (group: Issue[]) => {
+    if (!meta) return []
+    const levels = [...new Set(group.map(levelOf))]
+    const level: IssueLevel = levels.includes('epic') ? 'epic' : 'standard'
+    return placeTargets(project, meta.cycles, level).filter((t) =>
+      !group.every((g) => (t.place === 'cycle' ? g.cycle_id === t.cycleId : g.place === t.place)))
+  }
+
   const flags = useFlagMenu(setError)
   const movesFor = (i: Issue): MoveGroup[] => {
-    if (!editable) return []
     const group = groupOf(i)
-    const allIn = (sprintId: string | null) => group.every((g) => g.sprint_id === sprintId)
-    const hasEpic = group.some((g) => !!g.parent_id)
-    return [
-      {
-        title: group.length > 1 ? `Move ${group.length} issues to` : 'Move to',
-        options: [
-          ...sprints.map((s) => ({ label: s.name, disabled: allIn(s.id), onSelect: () => move(group, s.id, 'end') })),
-          { label: 'Backlog', disabled: allIn(null), onSelect: () => move(group, null, 0) },
-        ],
-      },
-      {
-        title: 'Order',
-        options: [
-          { label: 'Top', onSelect: () => move(group, i.sprint_id, 0) },
-          { label: 'Bottom', onSelect: () => move(group, i.sprint_id, 'end') },
-        ],
-      },
-      {
+    const many = group.length > 1
+    const list = listOf(i)
+    const groups: MoveGroup[] = []
+    if (plans) {
+      groups.push({
+        title: many ? `Move ${group.length} issues to` : 'Move to',
+        options: targetsFor(group).map((t) => ({ label: t.label, onSelect: () => send(group, t) })),
+      })
+      if (list) {
+        groups.push({
+          title: 'Order',
+          options: [
+            { label: 'Top', onSelect: () => move(group, list, 0) },
+            { label: 'Bottom', onSelect: () => move(group, list, 'end') },
+          ],
+        })
+      }
+    }
+    if (canEdit && levelOf(i) === 'standard') {
+      const hasEpic = group.some((g) => !!g.parent_id)
+      groups.push({
         title: 'Epic',
         options: [
           { label: hasEpic ? 'Change epic…' : 'Add to epic…', onSelect: () => openEpicMenu(group) },
           ...(hasEpic ? [{ label: 'Remove from epic', onSelect: () => setEpic(group, null) }] : []),
         ],
-      },
-      flags.group(i),
-    ]
+      })
+    }
+    if (canEdit) groups.push(flags.group(i))
+    if (plans && group.every((g) => g.place === 'triage')) {
+      groups.push({ title: 'Triage', options: [{ label: many ? `Decline ${group.length} issues…` : 'Decline…', onSelect: () => setDeclining(group) }] })
+    }
+    return groups
   }
 
   function onDragEnd(e: DragEndEvent) {
@@ -388,27 +430,28 @@ export default function Backlog() {
     const overId = String(e.over.id)
     if (overId.startsWith(EPIC_DROP)) {
       const epic = overId.slice(EPIC_DROP.length)
-      setEpic(group, epic === NO_EPIC ? null : epic)
+      setEpic(group.filter((g) => levelOf(g) === 'standard'), epic === NO_EPIC ? null : epic)
       return
     }
     if (overId.startsWith('list:')) {
-      const target = overId.slice(5)
-      move(group, target === BACKLOG ? null : target, target === BACKLOG ? 0 : 'end')
+      const target = overId.slice(5) as ListId
+      move(group, target, target === 'worklog' ? 0 : 'end')
       return
     }
     const over = all.find((i) => i.id === overId)
-    if (!over || group.some((g) => g.id === over.id)) return
-    const list = inList(over.sprint_id)
+    const overList = over && listOf(over)
+    if (!over || !overList || group.some((g) => g.id === over.id)) return
+    const list = inList(overList)
     const others = list.filter((i) => !group.some((g) => g.id === i.id))
     // Down the same list it lands after the row it's over; else before it.
-    const down = listOf(issue) === listOf(over) && list.indexOf(issue) < list.indexOf(over)
-    move(group, over.sprint_id, others.indexOf(over) + (down ? 1 : 0))
+    const down = listOf(issue) === overList && list.indexOf(issue) < list.indexOf(over)
+    move(group, overList, others.indexOf(over) + (down ? 1 : 0))
   }
 
-  async function quickCreate(sprintId: string | null, title: string, typeId: string) {
-    const last = inList(sprintId).at(-1)
+  async function quickCreate(list: ListId, title: string, typeId: string) {
+    const last = inList(list).at(-1)
     const { data, error: e } = await supabase.from('issues')
-      .insert({ project_id: project.id, type_id: typeId, title, sprint_id: sprintId, ...(last ? { rank: last.rank + 1 } : {}) })
+      .insert({ project_id: project.id, type_id: typeId, title, place: list, ...(last ? { rank: last.rank + 1 } : {}) })
       .select(ISSUE_COLUMNS).single()
     if (e || !data) {
       setError(errorMessage(e))
@@ -418,174 +461,90 @@ export default function Backlog() {
     return true
   }
 
-  async function createSprint() {
-    setError(null)
-    const n = (meta?.sprints.length ?? 0) + 1
-    const { error: e } = await supabase.from('sprints').insert({ project_id: project.id, name: `${project.key} Sprint ${n}` })
-    if (e) return setError(errorMessage(e))
-    await invalidateProjectMeta(project.id)
-  }
-
-  function openStart(s: Sprint) {
-    const start = s.start_date ?? todayIso()
-    setForm({ name: s.name, goal: s.goal, start, end: s.end_date ?? addDays(start, 13), weeks: '2' })
-    setDialogError(null)
-    setStarting(s)
-  }
-
-  function openEdit(s: Sprint) {
-    setForm({ name: s.name, goal: s.goal, start: s.start_date ?? '', end: s.end_date ?? '', weeks: '' })
-    setDialogError(null)
-    setEditing(s)
-  }
-
-  async function start() {
-    if (!starting) return
-    setBusy(true)
-    const { error: e } = await supabase.rpc('sprint_start', {
-      p_sprint: starting.id, p_start: form.start, p_end: form.end, p_name: form.name, p_goal: form.goal,
-    })
-    setBusy(false)
-    if (e) return setDialogError(errorMessage(e))
-    setStarting(null)
-    await invalidateProjectMeta(project.id)
-    emitIssueChange()
-  }
-
-  async function saveEdit() {
-    if (!editing) return
-    setBusy(true)
-    const { error: e } = await supabase.from('sprints')
-      .update({ name: form.name.trim(), goal: form.goal, start_date: form.start || null, end_date: form.end || null }).eq('id', editing.id)
-    setBusy(false)
-    if (e) return setDialogError(errorMessage(e))
-    setEditing(null)
-    invalidateProjectMeta(project.id)
-  }
-
-  async function complete() {
-    if (!completing) return
-    setBusy(true)
-    setDialogError(null)
-    let target: string | null = moveTo === BACKLOG ? null : moveTo
-    if (moveTo === 'new') {
-      const n = (meta?.sprints.length ?? 0) + 1
-      const { data, error: e } = await supabase.from('sprints').insert({ project_id: project.id, name: `${project.key} Sprint ${n}` }).select().single()
-      if (e || !data) {
-        setBusy(false)
-        return setDialogError(errorMessage(e))
-      }
-      target = (data as Sprint).id
-    }
-    const { error: e } = await supabase.rpc('sprint_complete', { p_sprint: completing.id, p_move_to: target })
-    setBusy(false)
-    if (e) return setDialogError(errorMessage(e))
-    setCompleting(null)
-    await invalidateProjectMeta(project.id)
-    await load()
-    emitIssueChange()
-  }
-
-  async function removeSprint() {
-    if (!deleting) return
-    setBusy(true)
-    const { error: e } = await supabase.from('sprints').delete().eq('id', deleting.id)
-    setBusy(false)
-    if (e) return setError(errorMessage(e))
-    setDeleting(null)
-    await invalidateProjectMeta(project.id)
-    await load()
-  }
-
   if (!issues || !meta) return <Loading />
 
   const epicChip = (i: Issue) => {
     const epic = epicById(i.parent_id)
-    return epic ? <EpicLozenge epic={epic} onClick={editable ? (anchor) => openEpicMenu([i], anchor) : undefined} /> : null
+    return epic ? <EpicLozenge epic={epic} onClick={canEdit ? (anchor) => openEpicMenu([i], anchor) : undefined} /> : null
+  }
+  // A row's extra: its epic, and where it is when that's not this list (a
+  // Board or cycles turned off).
+  const extraOf = (i: Issue) => {
+    const away = i.place === 'board' || i.place === 'cycle'
+    return (
+      <>
+        {away && <Chip size="small" variant="outlined" label={`${placeName(i, meta.cycles)} (off)`} sx={{ height: 20 }} />}
+        {epicChip(i)}
+      </>
+    )
   }
 
-  const section = (sprint: Sprint | null) => {
-    const id = sprint?.id ?? BACKLOG
-    const rows = inList(sprint?.id ?? null)
+  const section = (list: ListId) => {
+    const rows = inList(list)
     const visible = rows.filter(shown)
-    const open = !collapsed.includes(id)
-    const doneCount = rows.filter((i) => categoryFor(i) === 'done').length
+    const open = !collapsed.includes(list)
+    const triage = list === 'triage'
+    const empty = rows.length
+      ? visible.length ? '' : 'No issues here match the filters.'
+      : triage
+        ? 'Nothing waiting. What members add lands here for an admin or manager to accept.'
+        : 'The worklog is empty.'
     return (
-      <Paper key={id} variant="outlined" sx={{ mb: 2, overflow: 'hidden' }} data-list={sprint?.name ?? 'Backlog'}>
+      <Paper key={list} variant="outlined" sx={{ mb: 2, overflow: 'hidden' }} data-list={PLACE_LABELS[list]}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 1, bgcolor: 'background.subtle', flexWrap: 'wrap', rowGap: 0.5 }}>
-          <IconButton size="small" aria-label={open ? 'Collapse' : 'Expand'} onClick={() => setCollapsed((c) => (open ? [...c, id] : c.filter((x) => x !== id)))}>
+          <IconButton size="small" aria-label={open ? 'Collapse' : 'Expand'} onClick={() => setCollapsed((c) => (open ? [...c, list] : c.filter((x) => x !== list)))}>
             {open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
           </IconButton>
-          <Typography variant="subtitle2">{sprint?.name ?? 'Backlog'}</Typography>
-          {sprint && (
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {sprint.start_date ? formatDateRange(sprint.start_date, sprint.end_date) : 'No dates'}
+          <Typography variant="subtitle2">{PLACE_LABELS[list]}</Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            ({rows.length} issue{rows.length === 1 ? '' : 's'})
+          </Typography>
+          {triage && rows.length > 0 && plans && (
+            <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
+              · accept by moving to the worklog, the board or a cycle
             </Typography>
           )}
-          {sprint?.state === 'active' && <Chip size="small" color="primary" label="Active" />}
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            ({rows.length} issue{rows.length === 1 ? '' : 's'}{sprint && doneCount ? `, ${doneCount} done` : ''})
-          </Typography>
           <Box sx={{ flexGrow: 1 }} />
           <CategoryCounts issues={rows} categoryFor={categoryFor} />
-          {sprint && editable && sprint.state === 'future' && (
-            <Tooltip title={activeSprint ? 'Complete the active sprint first' : ''}>
-              <span>
-                <Button size="small" variant="outlined" disabled={!!activeSprint || !rows.length} onClick={() => openStart(sprint)}>Start sprint</Button>
-              </span>
-            </Tooltip>
-          )}
-          {sprint?.state === 'active' && editable && (
-            <Button size="small" variant="contained" onClick={() => { setMoveTo(BACKLOG); setDialogError(null); setCompleting(sprint) }}>
-              Complete sprint
-            </Button>
-          )}
-          {sprint && editable && (
-            <IconButton size="small" aria-label={`${sprint.name} actions`} onClick={(e) => setSprintMenu({ anchor: e.currentTarget, sprint })}>
-              <MoreHorizIcon />
-            </IconButton>
-          )}
-          {!sprint && editable && <Button size="small" variant="outlined" onClick={createSprint}>Create sprint</Button>}
         </Stack>
-        {sprint?.goal && open && (
-          <Typography variant="body2" sx={{ px: 2, pb: 1, bgcolor: 'background.subtle', color: 'text.secondary' }}>{sprint.goal}</Typography>
-        )}
         {open && (
           <>
             <SortableContext items={visible.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-              <DropList id={listId(sprint?.id ?? null)}
-                empty={rows.length ? (visible.length ? '' : 'No issues here match the filters.') : sprint ? 'Plan this sprint: drag issues here, or use an issue’s menu.' : 'The backlog is empty.'}>
+              <DropList id={listDropId(list)} empty={empty}>
                 {visible.map((i) => (
-                  <BacklogRow key={i.id} issue={i} moves={movesFor(i)} draggable={editable} extra={epicChip(i)}
-                    selected={selected.includes(i.id)} onPick={editable ? (mode) => pick(i, mode, visible.map((v) => v.id)) : undefined} />
+                  <WorklogRow key={i.id} issue={i} moves={movesFor(i)} draggable={plans} extra={extraOf(i)}
+                    selected={selected.includes(i.id)} onPick={plans ? (mode) => pick(i, mode, visible.map((v) => v.id)) : undefined} />
                 ))}
               </DropList>
             </SortableContext>
-            {can.editIssues(role) && <QuickCreate onCreate={(title, typeId) => quickCreate(sprint?.id ?? null, title, typeId)} />}
+            {(triage ? canEdit : plans) && (
+              <QuickCreate label={triage ? 'Propose an issue' : 'Create issue'} onCreate={(title, typeId) => quickCreate(list, title, typeId)} />
+            )}
           </>
         )}
       </Paper>
     )
   }
 
-  const unfinished = completing ? inList(completing.id).filter((i) => categoryFor(i) !== 'done') : []
-  const finished = completing ? inList(completing.id).filter((i) => categoryFor(i) === 'done') : []
-
   const assignees = [...new Set(listed.map((i) => i.assignee_id ?? 'none'))]
-  const filtered = backlogFiltered(filter)
+  const filtered = worklogFiltered(filter)
+  const plannable = all.filter((i) => levelOf(i) === 'standard')
   const panel = (
     <EpicsPanel epics={epics} issues={plannable} statuses={statuses} selected={filter.epic}
-      withoutEpic={listed.filter((i) => !i.parent_id).length}
+      withoutEpic={listed.filter((i) => levelOf(i) === 'standard' && !i.parent_id).length}
       onSelect={(epic) => { patchFilter({ epic }); if (narrow) togglePanel(false) }}
       onClose={() => togglePanel(false)} onCreate={canEdit && epicType ? createEpic : undefined}
       onOpenEpic={() => narrow && togglePanel(false)} />
   )
+  const bulkTargets = targetsFor(picked)
+  const onward = [boardOn && { to: 'board', label: 'Board' }, cyclesOn && { to: 'cycles', label: 'Cycles' }]
+    .filter((x): x is { to: string; label: string } => !!x)
 
   return (
     <Box>
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
-        <TextField placeholder="Search the backlog" value={filter.text} onChange={(e) => patchFilter({ text: e.target.value })}
-          slotProps={{ htmlInput: { 'aria-label': 'Search the backlog' } }} sx={{ width: { xs: '100%', sm: 240 }, bgcolor: 'background.paper' }} />
+        <TextField placeholder="Search the worklog" value={filter.text} onChange={(e) => patchFilter({ text: e.target.value })}
+          slotProps={{ htmlInput: { 'aria-label': 'Search the worklog' } }} sx={{ width: { xs: '100%', sm: 240 }, bgcolor: 'background.paper' }} />
         <AssigneeFilter assignees={assignees} value={filter.people} onChange={(people) => patchFilter({ people })} />
         <QuickChip label="Only my issues" on={filter.mine} onClick={() => patchFilter({ mine: !filter.mine })} />
         <QuickChip label="Recently updated" on={filter.recent} onClick={() => { setNow(Date.now()); patchFilter({ recent: !filter.recent }) }} />
@@ -596,11 +555,16 @@ export default function Backlog() {
           <Chip label={filter.epic === NO_EPIC ? 'Without epic' : `Epic: ${epicById(filter.epic)?.title ?? '…'}`} color="primary"
             onDelete={() => patchFilter({ epic: '' })} sx={{ maxWidth: 240 }} />
         )}
-        {filtered && <Button size="small" onClick={() => setFilter(EMPTY_BACKLOG_FILTER)}>Clear filters</Button>}
+        {filtered && <Button size="small" onClick={() => setFilter(EMPTY_WORKLOG_FILTER)}>Clear filters</Button>}
         <Box sx={{ flexGrow: 1 }} />
-        <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
-          {inList(null).length} issues not yet planned
-        </Typography>
+        {onward.length > 0 && (
+          <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
+            Planned work is on the{' '}
+            {onward.map((o, k) => (
+              <span key={o.to}>{k > 0 && ' and '}<Link to={`/projects/${project.key}/${o.to}`}>{o.label.toLowerCase()}</Link></span>
+            ))}
+          </Typography>
+        )}
         <Tooltip title={`${panelOpen ? 'Hide' : 'Show'} the epics panel (E)`}>
           <Button size="small" variant={panelOpen ? 'contained' : 'outlined'} startIcon={<ViewSidebarOutlinedIcon sx={{ transform: 'scaleX(-1)' }} />}
             aria-pressed={panelOpen} aria-keyshortcuts="E" onClick={() => togglePanel()}>
@@ -618,7 +582,7 @@ export default function Backlog() {
             </Box>
           )}
           <Box ref={listsRef} data-selecting={picked.length > 0} sx={{ flexGrow: 1, minWidth: 0 }}>
-            {editable && picked.length > 0 && (
+            {plans && picked.length > 0 && (
               <Paper elevation={3} role="toolbar" aria-label="Selected issues"
                 sx={{ position: 'sticky', top: { xs: 64, sm: 72 }, zIndex: 3, mb: 1.5, px: 1.5, py: 0.5, display: 'flex', alignItems: 'center',
                   gap: 1, flexWrap: 'wrap' }}>
@@ -627,21 +591,27 @@ export default function Backlog() {
                 </Typography>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>· {formatPoints(sumPoints(picked))} points</Typography>
                 <Box sx={{ flexGrow: 1 }} />
-                <Button size="small" startIcon={<DriveFileMoveOutlinedIcon />} onClick={(e) => setBulkMenu(e.currentTarget)}>Move to</Button>
-                <Button size="small" startIcon={<BoltIcon />} onClick={(e) => openEpicMenu(picked, e.currentTarget)}>Epic</Button>
+                <Button size="small" startIcon={<DriveFileMoveOutlinedIcon />} disabled={!bulkTargets.length} onClick={(e) => setBulkMenu(e.currentTarget)}>
+                  Move to
+                </Button>
+                {picked.every((i) => levelOf(i) === 'standard') && (
+                  <Button size="small" startIcon={<BoltIcon />} onClick={(e) => openEpicMenu(picked, e.currentTarget)}>Epic</Button>
+                )}
+                {picked.every((i) => i.place === 'triage') && (
+                  <Button size="small" color="error" startIcon={<DeleteOutlineIcon />} onClick={() => setDeclining(picked)}>Decline</Button>
+                )}
                 <Tooltip title="Clear the selection (Esc)">
                   <IconButton size="small" aria-label="Clear the selection" onClick={() => setSelected([])}><CloseIcon fontSize="small" /></IconButton>
                 </Tooltip>
               </Paper>
             )}
-            {sprints.map((s) => section(s))}
-            {section(null)}
+            {LISTS.map(section)}
           </Box>
         </Box>
         <DragOverlay>
           {dragging && (
             <Box sx={{ position: 'relative' }}>
-              <BacklogRow issue={dragging} moves={[]} overlay extra={epicChip(dragging)} />
+              <WorklogRow issue={dragging} moves={[]} overlay extra={epicChip(dragging)} />
               {groupOf(dragging).length > 1 && (
                 <Chip size="small" color="primary" label={`${groupOf(dragging).length} issues`}
                   sx={{ position: 'absolute', top: -10, right: -6, fontWeight: 700 }} />
@@ -660,76 +630,14 @@ export default function Backlog() {
         onPick={(epicId) => epicMenu && setEpic(epicMenu.issues, epicId)} onClose={() => setEpicMenu(null)} />
       <Menu anchorEl={bulkMenu} open={!!bulkMenu} onClose={() => setBulkMenu(null)}
         slotProps={{ list: { 'aria-label': `Move ${picked.length} issues to`, dense: true } }}>
-        {[...sprints.map((s) => ({ id: s.id as string | null, name: s.name })), { id: null, name: 'Backlog' }].map((t) => (
-          <MenuItem key={t.id ?? BACKLOG} disabled={picked.every((i) => i.sprint_id === t.id)}
-            onClick={() => { setBulkMenu(null); move(picked, t.id, t.id ? 'end' : 0) }}>
-            {t.name}
-          </MenuItem>
+        {bulkTargets.map((t) => (
+          <MenuItem key={t.key} onClick={() => { setBulkMenu(null); send(picked, t) }}>{t.label}</MenuItem>
         ))}
       </Menu>
-
-      <Menu anchorEl={sprintMenu?.anchor} open={!!sprintMenu} onClose={() => setSprintMenu(null)}>
-        <MenuItem onClick={() => { const s = sprintMenu!.sprint; setSprintMenu(null); openEdit(s) }}>Edit sprint</MenuItem>
-        {sprintMenu?.sprint.state === 'future' && (
-          <MenuItem sx={{ color: 'error.main' }} onClick={() => { const s = sprintMenu!.sprint; setSprintMenu(null); setDeleting(s) }}>
-            Delete sprint
-          </MenuItem>
-        )}
-      </Menu>
-
-      <FormDialog open={!!starting} title={`Start ${starting?.name ?? 'sprint'}`} submitLabel="Start" busy={busy} error={dialogError}
-        onSubmit={start} onClose={() => setStarting(null)}>
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {starting && `${inList(starting.id).length} issues, ${formatPoints(sumPoints(inList(starting.id)))} points will be committed.`}
-        </Typography>
-        <TextField label="Sprint name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-        <TextField select label="Duration" value={form.weeks} onChange={(e) => {
-          const weeks = e.target.value
-          setForm({ ...form, weeks, end: weeks === 'custom' ? form.end : addDays(form.start, Number(weeks) * 7 - 1) })
-        }}>
-          {['1', '2', '3', '4'].map((w) => <MenuItem key={w} value={w}>{w} week{w === '1' ? '' : 's'}</MenuItem>)}
-          <MenuItem value="custom">Custom</MenuItem>
-        </TextField>
-        <Stack direction="row" spacing={2}>
-          <TextField label="Start date" type="date" value={form.start} fullWidth slotProps={{ inputLabel: { shrink: true } }} onChange={(e) => {
-            const startDate = e.target.value
-            setForm({ ...form, start: startDate, end: form.weeks === 'custom' ? form.end : addDays(startDate, Number(form.weeks) * 7 - 1) })
-          }} />
-          <TextField label="End date" type="date" value={form.end} fullWidth slotProps={{ inputLabel: { shrink: true } }}
-            onChange={(e) => setForm({ ...form, end: e.target.value, weeks: 'custom' })} />
-        </Stack>
-        <TextField label="Sprint goal" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} multiline minRows={2} />
-      </FormDialog>
-
-      <FormDialog open={!!editing} title={`Edit ${editing?.name ?? 'sprint'}`} busy={busy} error={dialogError}
-        onSubmit={saveEdit} onClose={() => setEditing(null)}>
-        <TextField label="Sprint name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-        <Stack direction="row" spacing={2}>
-          <TextField label="Start date" type="date" value={form.start} fullWidth slotProps={{ inputLabel: { shrink: true } }}
-            onChange={(e) => setForm({ ...form, start: e.target.value })} />
-          <TextField label="End date" type="date" value={form.end} fullWidth slotProps={{ inputLabel: { shrink: true } }}
-            onChange={(e) => setForm({ ...form, end: e.target.value })} />
-        </Stack>
-        <TextField label="Sprint goal" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} multiline minRows={2} />
-      </FormDialog>
-
-      <FormDialog open={!!completing} title={`Complete ${completing?.name ?? 'sprint'}`} submitLabel="Complete sprint" busy={busy}
-        error={dialogError} onSubmit={complete} onClose={() => setCompleting(null)}>
-        <Typography variant="body2">
-          {finished.length} issue{finished.length === 1 ? '' : 's'} done ({formatPoints(sumPoints(finished))} points),{' '}
-          {unfinished.length} still open.
-        </Typography>
-        {unfinished.length > 0 && (
-          <TextField select label="Move the open issues to" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
-            <MenuItem value={BACKLOG}>Backlog</MenuItem>
-            {sprints.filter((s) => s.state === 'future').map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
-            <MenuItem value="new">A new sprint</MenuItem>
-          </TextField>
-        )}
-      </FormDialog>
-
-      <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.name}?`} confirmLabel="Delete" destructive busy={busy}
-        message="Its issues go back to the backlog." onConfirm={removeSprint} onClose={() => setDeleting(null)} />
+      <ConfirmDialog open={!!declining} title={declining && declining.length > 1 ? `Decline ${declining.length} issues?` : `Decline ${declining?.[0]?.key}?`}
+        confirmLabel="Decline" destructive busy={busy}
+        message="Declined issues are deleted, with their sub-tasks, comments and history. This can't be undone."
+        onConfirm={decline} onClose={() => setDeclining(null)} />
       {flags.dialog}
     </Box>
   )

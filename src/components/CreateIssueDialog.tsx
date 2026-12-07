@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Alert, Checkbox, FormControlLabel, Grid, MenuItem, TextField } from '@mui/material'
+import { Alert, Checkbox, FormControlLabel, Grid, MenuItem, TextField, Typography } from '@mui/material'
 import { supabase } from '../lib/supabase'
 import { can, assignable } from '../lib/permissions'
 import { errorMessage } from '../lib/constants'
 import { ISSUE_COLUMNS, parentLevelFor } from '../lib/issues'
 import { sanitizeHtml, isBlankHtml } from '../lib/richText'
-import type { CustomValues, Issue, IssuePriority } from '../lib/types'
+import type { CustomValues, Issue, IssuePlace, IssuePriority } from '../lib/types'
 import { featureOn } from '../lib/projectFeatures'
+import { placePatch, placeTargets } from '../lib/cycles'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
-import { openSprints, useProjectMeta } from '../workspace/useProjectMeta'
+import { useProjectMeta } from '../workspace/useProjectMeta'
 import { emitIssueChange } from '../workspace/issueEvents'
 import { FormDialog } from './common'
 import { CustomFieldInput } from './CustomFields'
@@ -20,9 +21,11 @@ export interface CreateDefaults {
   projectId?: string
   typeId?: string
   parent?: Issue
-  sprintId?: string | null
+  // Where it goes (admins and managers; anyone else's goes to Triage).
+  place?: IssuePlace
+  cycleId?: string | null
   statusId?: string
-  // Called with the new issue (e.g. the backlog adds it in place).
+  // Called with the new issue (e.g. the worklog adds it in place).
   onCreated?: (issue: Issue) => void
 }
 
@@ -57,7 +60,9 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
   const [labels, setLabels] = useState<string[]>([])
   const [points, setPoints] = useState('')
   const [due, setDue] = useState('')
-  const [sprintId, setSprintId] = useState<string>(defaults.sprintId ?? '')
+  // The place's key (lib/cycles placeKey): where the caller asked, else the worklog.
+  const askedPlace = defaults.place === 'cycle' && defaults.cycleId ? `cycle:${defaults.cycleId}` : defaults.place ?? 'worklog'
+  const [placeKey, setPlaceKey] = useState(askedPlace)
   const [releaseId, setReleaseId] = useState('')
   const [parent, setParent] = useState<Issue | null>(defaults.parent ?? null)
   const [custom, setCustom] = useState<CustomValues>({})
@@ -70,13 +75,16 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
   const fields = meta ? fieldsFor(meta.fields, typeId) : []
   const parentLevel = parentLevelFor(level)
   const parentTypeIds = issueTypes.filter((t) => t.level === parentLevel).map((t) => t.id)
-  const sprints = openSprints(meta)
   const releasesOn = featureOn(project, 'releases')
+  // Only admins and managers choose where it goes; a sub-task goes with its parent.
+  const plans = can.planIssues(roleOf(projectId))
+  const targets = project && meta && plans ? placeTargets(project, meta.cycles, level) : []
+  const target = targets.find((t) => t.key === placeKey) ?? targets.find((t) => t.key === 'worklog')
 
   function switchProject(id: string) {
     setProjectId(id)
     setParent(null)
-    setSprintId('')
+    setPlaceKey('worklog')
     setReleaseId('')
     setAssignee(null)
     setCustom({})
@@ -103,7 +111,7 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
         labels,
         story_points: points === '' ? null : Number(points),
         due_date: due || null,
-        sprint_id: level === 'standard' && sprintId ? sprintId : null,
+        ...(target ? placePatch(target) : {}),
         release_id: (releasesOn && releaseId) || null,
         parent_id: parent?.id ?? null,
         custom,
@@ -179,12 +187,18 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
             )}
           </Grid>
         )}
-        {project?.kind === 'scrum' && level === 'standard' && (
+        {targets.length > 0 && (
           <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField select label="Sprint" value={sprintId} fullWidth onChange={(e) => setSprintId(e.target.value)}>
-              <MenuItem value="">Backlog</MenuItem>
-              {sprints.map((s) => <MenuItem key={s.id} value={s.id}>{s.name}{s.state === 'active' ? ' (active)' : ''}</MenuItem>)}
+            <TextField select label="Goes to" value={target?.key ?? 'worklog'} fullWidth onChange={(e) => setPlaceKey(e.target.value)}>
+              {targets.map((t) => <MenuItem key={t.key} value={t.key}>{t.label}</MenuItem>)}
             </TextField>
+          </Grid>
+        )}
+        {project && !plans && level !== 'subtask' && (
+          <Grid size={12}>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }} data-testid="goes-to-triage">
+              It goes to Triage, for the project’s admins and managers to accept.
+            </Typography>
           </Grid>
         )}
         <Grid size={{ xs: 6, sm: 3 }}>

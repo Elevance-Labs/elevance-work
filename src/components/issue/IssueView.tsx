@@ -58,7 +58,9 @@ import type {
   Attachment, Comment, CommentReaction, CustomValues, DevLink, Doc, Issue, IssueDetail, IssueEvent, IssueLink, IssueViewMode, Profile,
 } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
-import { openSprints, useProjectMeta } from '../../workspace/useProjectMeta'
+import { useProjectMeta } from '../../workspace/useProjectMeta'
+import { placeKey, placeName, placePatch, placeTargets } from '../../lib/cycles'
+import { allowedStatuses } from '../../lib/workflow'
 import { emitIssueChange } from '../../workspace/issueEvents'
 import { ConfirmDialog, Loading, Section } from '../common'
 import { CustomFieldInput, CustomFieldValue } from '../CustomFields'
@@ -266,6 +268,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
 
   const type = typeById(issue.type_id)
   const level = type?.level ?? 'standard'
+  const testsOn = featureOn(project, 'tests')
 
   // A section with something in it shows; an empty one only once asked for
   // from the quick-add buttons (and only to whoever can add to it).
@@ -290,7 +293,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         : reveal('children'),
     },
     editable && { key: 'links', label: 'Link issue', icon: <AddLinkIcon />, onClick: reveal('links') },
-    can.editTests(role) && testCount === 0 && { key: 'tests', label: 'Add test cases', icon: <FactCheckOutlinedIcon />, onClick: reveal('tests') },
+    testsOn && can.editTests(role) && testCount === 0 && { key: 'tests', label: 'Add test cases', icon: <FactCheckOutlinedIcon />, onClick: reveal('tests') },
     editable && { key: 'attach', label: 'Attach', icon: <AttachFileIcon />, htmlFor: attachInputId },
     can.addDocs(role) && { key: 'docs', label: 'Add doc', icon: <DescriptionOutlinedIcon />, onClick: reveal('docs') },
     todoCount === 0 && { key: 'todos', label: 'Add todo', icon: <ChecklistOutlinedIcon />, onClick: reveal('todos') },
@@ -632,7 +635,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       )}>
       {editingDescription ? (
         <Box>
-          <RichTextEditor label="Description" value={description} onChange={editDescription} mentionables={mentionables} autoFocus
+          <RichTextEditor value={description} onChange={editDescription} mentionables={mentionables} autoFocus
             minHeight={160} onSubmit={saveDescription} />
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
             <Button variant="contained" size="small" onClick={saveDescription}>Save</Button>
@@ -658,24 +661,30 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Section>
   )
 
-  // A Scrum issue picks its sprint; a sub-task shows its parent's.
-  const sprintField =
-    meta && project.kind === 'scrum' && level === 'standard' ? (
-      <TextField select label="Sprint" value={issue.sprint_id ?? ''} disabled={!editable} fullWidth
-        onChange={(e) => save({ sprint_id: e.target.value || null })}>
-        <MenuItem value="">Backlog</MenuItem>
-        {[...openSprints(meta), ...meta.sprints.filter((s) => s.state === 'closed' && s.id === issue.sprint_id)].map((s) => (
-          <MenuItem key={s.id} value={s.id} disabled={s.state === 'closed'}>{s.name}{s.state === 'active' ? ' (active)' : ''}</MenuItem>
-        ))}
-      </TextField>
-    ) : level === 'subtask' && issue.sprint_id ? (
-      <Detail label="Sprint">
-        <Typography variant="body2">{meta?.sprints.find((s) => s.id === issue.sprint_id)?.name} (from its parent)</Typography>
-      </Detail>
-    ) : null
+  // Where it sits: admins and managers move it; everyone else reads it. A
+  // sub-task sits with its parent.
+  const targets = meta && can.planIssues(role) ? placeTargets(project, meta.cycles, level) : []
+  const here = placeKey(issue)
+  const placeField = !meta ? null : targets.length ? (
+    <TextField select label="Place" value={here} fullWidth
+      onChange={(e) => {
+        const t = targets.find((x) => x.key === e.target.value)
+        if (t) save(placePatch(t))
+      }}>
+      {targets.map((t) => <MenuItem key={t.key} value={t.key}>{t.label}</MenuItem>)}
+      {/* Somewhere it can't be moved to (a finished cycle, a board that's off). */}
+      {!targets.some((t) => t.key === here) && <MenuItem value={here} disabled>{placeName(issue, meta.cycles)}</MenuItem>}
+    </TextField>
+  ) : (
+    <Detail label="Place">
+      <Typography variant="body2">{placeName(issue, meta.cycles)}{level === 'subtask' ? ' (with its parent)' : ''}</Typography>
+    </Detail>
+  )
 
   const statusField = (
-    <StatusSelect value={issue.status_id} statuses={statuses} disabled={!editable} onChange={(id) => save({ status_id: id })} />
+    // Only the moves the workflow allows from where it is.
+    <StatusSelect value={issue.status_id} statuses={allowedStatuses(project, meta?.transitions ?? [], statuses, issue.status_id)}
+      disabled={!editable} onChange={(id) => save({ status_id: id })} />
   )
 
   // How long the issue's release has: whoever works on it sees the days left.
@@ -718,9 +727,9 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         <PersonPicker label="Reporter" value={issue.reporter_id} options={profiles.filter((p) => p.active)} disabled={!editable}
           allowNone={false} onChange={(id) => id && save({ reporter_id: id })} />
       </Grid>
-      {sprintField && <Grid size={releasesOn ? 6 : 12}>{sprintField}</Grid>}
+      {placeField && <Grid size={releasesOn ? 6 : 12}>{placeField}</Grid>}
       {meta && releasesOn && (
-        <Grid size={sprintField ? 6 : 12}>
+        <Grid size={placeField ? 6 : 12}>
           <TextField select label="Release" value={issue.release_id ?? ''} disabled={!editable} fullWidth
             helperText={releaseDue?.text} data-release-due={releaseDue?.tone}
             slotProps={{ formHelperText: { sx: { mx: 0, fontWeight: releaseDue?.tone === 'later' ? undefined : 600,
@@ -796,9 +805,11 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         <Links issue={issue} links={data.links} role={role} startAdding={revealed.includes('links')}
           onChange={(links) => setData((d) => d && { ...d, links })} />
       )}
-      {/* Mounted while folded away, to know whether there are any. */}
-      <IssueTestCases key={issue.id} issue={issue} project={project} role={role} shown={show('tests')}
-        autoStart={revealed.includes('tests')} onCount={setTestCount} />
+      {/* Mounted while folded away, to know whether there are any; not at all with Tests off. */}
+      {testsOn && (
+        <IssueTestCases key={issue.id} issue={issue} project={project} role={role} shown={show('tests')}
+          autoStart={revealed.includes('tests')} onCount={setTestCount} />
+      )}
       <Development links={data.devLinks} />
       <Attachments issueId={issue.id} attachments={data.attachments} role={role} inputId={attachInputId} collapsed={!show('attach')}
         onChange={(attachments) => setData((d) => d && { ...d, attachments })} />

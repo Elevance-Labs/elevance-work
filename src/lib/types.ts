@@ -3,14 +3,15 @@
 
 export type AppRole = 'admin' | 'member'
 export type ProjectRole = 'admin' | 'manager' | 'member' | 'viewer'
-export type ProjectKind = 'scrum' | 'kanban'
 export type ProjectVisibility = 'private' | 'open'
-export type ProjectFeature = 'timeline' | 'calendar' | 'issues' | 'board' | 'releases' | 'docs'
+export type ProjectFeature = 'board' | 'cycles' | 'timeline' | 'calendar' | 'tests' | 'releases' | 'docs'
 export type StatusCategory = 'todo' | 'in_progress' | 'done'
 export type IssueLevel = 'epic' | 'standard' | 'subtask'
 export type IssuePriority = 'highest' | 'high' | 'medium' | 'low' | 'lowest'
 export type FieldKind = 'text' | 'number' | 'date' | 'select' | 'multi_select' | 'user' | 'url' | 'checkbox'
-export type SprintState = 'future' | 'active' | 'closed'
+/** Where an issue sits; only a project's admins and managers move it (issues_guard). */
+export type IssuePlace = 'triage' | 'worklog' | 'board' | 'cycle'
+export type CycleState = 'upcoming' | 'current' | 'past'
 export type ReleaseStatus = 'unreleased' | 'released' | 'archived'
 export type ReleaseDecision = 'approved' | 'rejected'
 export type LinkKind = 'blocks' | 'relates' | 'duplicates' | 'clones'
@@ -24,8 +25,8 @@ export type ChatEvent =
   | 'status_changed'
   | 'issue_assigned'
   | 'comment_added'
-  | 'sprint_started'
-  | 'sprint_completed'
+  | 'cycle_started'
+  | 'cycle_completed'
   | 'release_released'
 export type WorkspaceChatEvent = 'release_released'
 
@@ -49,21 +50,24 @@ export interface Project {
   key: string
   name: string
   description: string
-  kind: ProjectKind
   visibility: ProjectVisibility
   lead_id: string | null
   color: string
   drive_folder_id: string | null
   archived_at: string | null
   created_at: string
-  /** What its admins have turned off (lib/projectFeatures); one of Issues and Board stays on. */
+  /** What its admins have turned off (lib/projectFeatures); off only hides. */
   disabled_features: ProjectFeature[]
-  /** The Summary's widgets in order (components/insights/registry); null is the kind's default. */
+  /** The Summary's widgets in order (components/insights/registry); null is the default. */
   summary_widgets: string[] | null
   // Test cases: the project's own lists (Settings → Tests).
   test_types: string[]
   test_levels: string[]
   test_environments: string[]
+  /** How long each cycle runs, 1–8 weeks; a change applies from the upcoming cycle. */
+  cycle_weeks: number
+  /** Only the moves in status_transitions are allowed (else any to any); set by project_workflow_save. */
+  restricted_workflow: boolean
 }
 
 export interface ProjectMember {
@@ -77,6 +81,23 @@ export interface ProjectStatus {
   project_id: string
   name: string
   category: StatusCategory
+  position: number
+  /** Its board column; null keeps it off the board. */
+  column_id: string | null
+}
+
+/** A move a project's workflow allows (obeyed while it is restricted). */
+export interface StatusTransition {
+  project_id: string
+  from_status_id: string
+  to_status_id: string
+}
+
+/** A board column, left to right by position; it holds one or more statuses. */
+export interface BoardColumn {
+  id: string
+  project_id: string
+  name: string
   position: number
   wip_limit: number | null
 }
@@ -113,14 +134,17 @@ export interface WorkspaceSettings {
   chat_events: WorkspaceChatEvent[]
 }
 
-export interface Sprint {
+/** A cycle: made, dated and moved on by cycles_sync; managers name it. */
+export interface Cycle {
   id: string
   project_id: string
+  number: number
   name: string
   goal: string
-  state: SprintState
-  start_date: string | null
-  end_date: string | null
+  state: CycleState
+  start_date: string
+  end_date: string
+  /** When it became current (what it began with is in cycle_issues), and ended. */
   started_at: string | null
   completed_at: string | null
   created_at: string
@@ -153,7 +177,7 @@ export interface ReleaseApprover {
 
 export type CustomValues = Record<string, string | number | boolean | string[]>
 
-// What lists, boards and the backlog read (no description: see IssueDetail).
+// What lists, boards and the worklog read (no description: see IssueDetail).
 export interface Issue {
   id: string
   project_id: string
@@ -166,7 +190,8 @@ export interface Issue {
   assignee_id: string | null
   reporter_id: string | null
   parent_id: string | null
-  sprint_id: string | null
+  place: IssuePlace
+  cycle_id: string | null
   release_id: string | null
   story_points: number | null
   start_date: string | null
@@ -201,8 +226,8 @@ export interface IssueEvent {
   created_at: string
 }
 
-export interface SprintIssue {
-  sprint_id: string
+export interface CycleIssue {
+  cycle_id: string
   issue_id: string
   committed: boolean
   points_at_start: number | null

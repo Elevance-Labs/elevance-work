@@ -1,4 +1,4 @@
-// The backlog's quick filters (words, people, yours, recently updated,
+// The worklog's quick filters (words, people, yours, recently updated,
 // flagged, an epic or no epic), what its epics panel says of each epic, and
 // selecting rows to move together (ranks for a block, the next selection).
 import type { Issue, ProjectStatus } from './types'
@@ -13,7 +13,7 @@ export const NO_EPIC = 'none'
 /** The drop target's id for an epic in the Epics panel (NO_EPIC: out of any). */
 export const epicDropId = (epicId: string) => `epic:${epicId}`
 
-export interface BacklogFilter {
+export interface WorklogFilter {
   text: string
   people: string[] // assignee ids, 'none' for unassigned; any of them
   mine: boolean
@@ -22,14 +22,14 @@ export interface BacklogFilter {
   epic: string
 }
 
-export const EMPTY_BACKLOG_FILTER: BacklogFilter = { text: '', people: [], mine: false, recent: false, flagged: false, epic: '' }
+export const EMPTY_WORKLOG_FILTER: WorklogFilter = { text: '', people: [], mine: false, recent: false, flagged: false, epic: '' }
 
 /** Whether any quick filter is narrowing the lists. */
-export const backlogFiltered = (f: BacklogFilter) =>
+export const worklogFiltered = (f: WorklogFilter) =>
   !!f.text.trim() || f.people.length > 0 || f.mine || f.recent || f.flagged || !!f.epic
 
 /** Whether an issue passes every quick filter that is on. `now` in milliseconds. */
-export function matchesBacklog(i: Issue, f: BacklogFilter, meId: string, now: number) {
+export function matchesWorklog(i: Issue, f: WorklogFilter, meId: string, now: number) {
   const t = f.text.trim().toLowerCase()
   if (t && !i.key.toLowerCase().includes(t) && !i.title.toLowerCase().includes(t)) return false
   if (f.people.length && !f.people.includes(i.assignee_id ?? 'none')) return false

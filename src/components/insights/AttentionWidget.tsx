@@ -1,6 +1,6 @@
 // Open work someone should look at today, worst first, each with why:
 // flagged, blocked, overdue, in progress for longer than the team usually takes, or
-// in the sprint or next release with nobody on it or no estimate.
+// in the cycle or next release with nobody on it or no estimate.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Box, Button, Chip, Stack, Typography } from '@mui/material'
@@ -49,9 +49,9 @@ export default function AttentionWidget({ project, header }: WidgetProps) {
   if (open.loading || recent.loading || !meta) return <>{header()}<WidgetLoading /></>
 
   const items = open.data!.rows.filter((i) => typeById(i.type_id)?.level !== 'epic')
-  const sprint = meta.sprints.find((s) => s.state === 'active')
+  const cycle = meta.cycles.find((s) => s.state === 'current')
   const release = featureOn(project, 'releases') ? nextRelease(meta.releases) : null
-  const focus = new Set(items.filter((i) => (sprint && i.sprint_id === sprint.id) || (release && i.release_id === release.id)).map((i) => i.id))
+  const focus = new Set(items.filter((i) => (cycle && i.cycle_id === cycle.id) || (release && i.release_id === release.id)).map((i) => i.id))
   const finished = workItems(recent.data!.resolved, issueTypes)
   const agingDays = agingThreshold(finished.map((i) => cycleDays(i, recent.data!.byIssue, statuses)!))
   const list = needsAttention({

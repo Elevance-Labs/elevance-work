@@ -36,7 +36,7 @@ const dayOf = (d: string) => document.querySelector(`[data-agenda-day="${d}"]`)
 check('this week groups by day, from today to Sunday', !!dayOf('2026-10-21')?.textContent?.startsWith('Today') &&
   !dayOf('2026-10-22') && !dayOf('2026-10-26'))
 check('…the overdue still on top', agenda()?.querySelector('[data-agenda]') === document.querySelector('[data-agenda="overdue"]'))
-check('…and no sprints on it', !text().includes('Sprint ends'))
+check('…and no cycles on it', !text().includes('Cycle 1'))
 check('the choice is remembered on this device', window.localStorage.getItem('el-work:agenda-span') === 'week')
 
 await click(document.querySelector<HTMLInputElement>('[data-agenda-day="2026-10-21"] [data-agenda="todo"] input'))

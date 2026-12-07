@@ -1,6 +1,7 @@
 // Project features: what a project's admins turn off goes from its tabs, its
-// addresses land on the summary, and Releases off hides the release field
-// (keeping its value), the release widget and release dates on calendars.
+// addresses land on the summary, Releases off hides the release field
+// (keeping its value), the release widget and release dates on calendars,
+// and Tests off hides an issue's test cases.
 import { setupDom, reporter, text, button, click, dialog, choose, freezeToday, waitFor, field, settleLazy } from './setup'
 setupDom()
 
@@ -19,7 +20,7 @@ reset()
 web().disabled_features = ['timeline', 'releases', 'docs']
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
-check('a feature turned off has no tab', tabs().join() === 'Summary,Backlog,Board,Calendar,Issues,Tests', tabs().join())
+check('a feature turned off has no tab', tabs().join() === 'Summary,Worklog,Board,Cycles,Calendar,Tests', tabs().join())
 
 for (const path of ['/projects/WEB/releases', '/projects/WEB/releases/rl-1', '/projects/WEB/docs', '/projects/WEB/timeline']) {
   reset()
@@ -30,23 +31,38 @@ for (const path of ['/projects/WEB/releases', '/projects/WEB/releases/rl-1', '/p
 }
 
 reset()
-table('projects').find((p) => p.id === 'pr-ops')!.disabled_features = ['board']
+web().disabled_features = ['board', 'cycles', 'tests']
 signInAs(PEOPLE.member)
-await mountApp('/projects/OPS/backlog')
-check('a Kanban project without a board sends its backlog address to the summary', await waitFor(() => location.pathname === '/projects/OPS'),
-  location.pathname)
+await mountApp('/projects/WEB')
+check('Board, Cycles and Tests go too; the worklog stays', tabs().join() === 'Summary,Worklog,Timeline,Calendar,Releases,Docs', tabs().join())
+check('there is no Issues tab', !tabs().includes('Issues'))
+for (const path of ['/projects/WEB/board', '/projects/WEB/cycles', '/projects/WEB/tests']) {
+  reset()
+  web().disabled_features = ['board', 'cycles', 'tests']
+  signInAs(PEOPLE.member)
+  await mountApp(path)
+  check(`…and ${path.slice(14)} lands on the summary`, await waitFor(() => location.pathname === '/projects/WEB'), location.pathname)
+}
+await mountApp('/projects/WEB/worklog?issue=WEB-5')
+await settleLazy()
+check('Tests off: an issue offers no test cases', await waitFor(() => !!field('Story points', dialog()!)) &&
+  !button('Add test cases', dialog()!) && !dialog()!.textContent!.includes('Test cases'))
+await mountApp('/projects/WEB/worklog')
+check('…and the worklog lists what\'s left in cycles that are off', await waitFor(() => text().includes('Hero banner')) &&
+  text().includes('Cycle 1 (off)'), text().slice(0, 400))
 
 // ---------------- Releases off ----------------
 reset()
 web().disabled_features = ['releases']
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
-check('with Releases off the summary has no release widget', await waitFor(() => !!document.querySelector('[data-widget="sprint"]')) &&
+check('with Releases off the summary has no release widget', await waitFor(() => !!document.querySelector('[data-widget="cycle"]')) &&
   !document.querySelector('[data-widget="release"]'))
 
-await mountApp('/projects/WEB/board?issue=WEB-2')
+await mountApp('/projects/WEB/cycles?issue=WEB-2')
 await settleLazy()
-check('…the issue view hides the release field', await waitFor(() => !!field('Sprint', dialog()!)) && !field('Release', dialog()!))
+check('…the issue view hides the release field', await waitFor(() => !!field('Story points', dialog()!) && dialog()!.textContent!.includes('Place')) &&
+  !field('Release', dialog()!))
 check('…while the issue keeps its release', table('issues').find((i) => i.id === 'i-web-2')!.release_id === 'rl-1')
 
 reset()
@@ -93,17 +109,21 @@ check('(with Releases on, the release is on the calendar)', await waitFor(() => 
 
 // ---------------- settings ----------------
 reset()
-web().disabled_features = ['issues']
+web().disabled_features = ['timeline']
 signInAs(PEOPLE.admin)
 await mountApp('/projects/WEB/settings?tab=features')
 const sw = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
-check('features are switches in the settings', await waitFor(() => !!sw('Docs')) && sw('Docs')!.checked && !sw('Issues')!.checked)
-check('…and the last of Issues and Board can\'t be turned off', sw('Board')!.disabled)
+check('features are switches in the settings', await waitFor(() => !!sw('Docs')) && sw('Docs')!.checked && !sw('Timeline')!.checked &&
+  sw('Cycles')!.checked && sw('Tests')!.checked && !sw('Issues'))
+check('…any of them can be off, Board too', !sw('Board')!.disabled)
 await click(sw('Docs'))
 check('turning one off saves the project\'s list', await waitFor(() => JSON.stringify(lastUpdate('projects')?.values) ===
-  '{"disabled_features":["issues","docs"]}'), JSON.stringify(lastUpdate('projects')))
+  '{"disabled_features":["timeline","docs"]}'), JSON.stringify(lastUpdate('projects')))
 check('…and its tab goes', await waitFor(() => !tabs().includes('Docs')), tabs().join())
-await click(sw('Issues'))
-check('turning one back on brings its tab back', await waitFor(() => tabs().includes('Issues')) && !sw('Board')!.disabled, tabs().join())
+await click(sw('Timeline'))
+check('turning one back on brings its tab back', await waitFor(() => tabs().includes('Timeline')), tabs().join())
+await choose('Each cycle runs', '3 weeks')
+check('with Cycles on, their length is set here', await waitFor(() => JSON.stringify(lastUpdate('projects')?.values) === '{"cycle_weeks":3}'),
+  JSON.stringify(lastUpdate('projects')))
 
 done()

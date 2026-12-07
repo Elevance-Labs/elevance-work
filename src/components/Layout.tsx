@@ -71,6 +71,12 @@ const RAIL_WIDTH = 68
 const withLeftInset = (px: number) => `calc(${px}px + env(safe-area-inset-left))`
 /** Keeps a full-width fixed bar's contents clear of the notch on a phone on its side. */
 const SAFE_SIDES = { pl: 'env(safe-area-inset-left)', pr: 'env(safe-area-inset-right)' }
+/**
+ * The header's left padding on a wide screen, so the app switcher's icon (a
+ * 40px button) sits over the navigation's icons: the rail's centre (less its
+ * 1px border), or the open list's icon (12px list + 16px item padding + 12).
+ */
+const headerStart = (rail: boolean) => `${(rail ? (RAIL_WIDTH - 1) / 2 : 12 + 16 + 12) - 20}px`
 
 interface NavItem {
   to: string
@@ -249,7 +255,7 @@ export default function Layout() {
     <LayoutContext.Provider value={actions}>
       <Box sx={{ display: 'flex', minHeight: '100vh' }}>
         <AppBar position="fixed" color="inherit" elevation={0} sx={{ zIndex: theme.zIndex.drawer + 1, borderBottom: 1, borderColor: 'divider', ...SAFE_SIDES }}>
-          <Toolbar sx={{ gap: { xs: 0.75, sm: 1.5 } }}>
+          <Toolbar sx={{ gap: { xs: 0.75, sm: 1.5 }, ...(desktop && { pl: { xs: headerStart(rail) } }) }}>
             {!desktop && (
               <IconButton edge="start" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>
                 <MenuIcon />

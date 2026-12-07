@@ -39,7 +39,7 @@ import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { invalidateProjectMeta, useProjectMeta } from '../../workspace/useProjectMeta'
 import { emitIssueChange, useIssueChanges } from '../../workspace/issueEvents'
 import { ConfirmDialog, EmptyState, FormDialog, Loading, Section } from '../../components/common'
-import { BacklogRow } from '../../components/IssueCard'
+import { WorklogRow } from '../../components/IssueCard'
 import { IssuePicker } from '../../components/pickers'
 import ReleaseForm from '../../components/ReleaseForm'
 import ReleaseNotesCard from '../../components/releases/ReleaseNotesCard'
@@ -239,7 +239,7 @@ export default function ReleaseDetail() {
         )}
         <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', '& > :last-child': { borderBottom: 0 } }}>
           {[...issues].sort(byRank).map((i) => (
-            <BacklogRow key={i.id} issue={i} moves={[]} draggable={false} extra={manages && release.status !== 'archived' && (
+            <WorklogRow key={i.id} issue={i} moves={[]} draggable={false} extra={manages && release.status !== 'archived' && (
               <Tooltip title="Remove from this release">
                 <IconButton size="small" aria-label={`Remove ${i.key} from the release`} onClick={() => takeOut(i)}>
                   <CloseIcon fontSize="small" />

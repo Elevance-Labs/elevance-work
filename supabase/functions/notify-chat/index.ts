@@ -1,5 +1,5 @@
 // Posts to Google Chat: a project's space (project_integrations) for its
-// issues, comments, sprints and releases; the workspace's space
+// issues, comments, cycles and releases; the workspace's space
 // (workspace_settings) for releases.
 //
 // Called only by Postgres, through pg_net (`chat_notify` /
@@ -101,9 +101,9 @@ Deno.serve(async (req) => {
         return await statusChanged(admin, String(body.issue_event_id));
       case "comment_added":
         return await commentAdded(admin, String(body.comment_id));
-      case "sprint_started":
-      case "sprint_completed":
-        return await sprintMoved(admin, event, String(body.sprint_id));
+      case "cycle_started":
+      case "cycle_completed":
+        return await cycleMoved(admin, event, String(body.cycle_id));
       case "release_released":
         return await released(admin, String(body.release_id), body.workspace === true);
       default:
@@ -174,35 +174,39 @@ async function commentAdded(admin: Admin, commentId: string) {
   return post(webhook, { text: `*${plain(author)}* commented on *${plain(issue.key)}*: ${snippet(c.body)}` }, issue.key);
 }
 
-async function sprintMoved(admin: Admin, event: string, sprintId: string) {
-  const { data: s } = await admin.from("sprints")
-    .select("name, goal, start_date, end_date, project_id, projects!inner(key, name)").eq("id", sprintId).maybeSingle();
+// A cycle starting or ending: time's doing (cycles_sync), so it's sent once
+// someone opens the project after the day turns.
+async function cycleMoved(admin: Admin, event: string, cycleId: string) {
+  const { data: s } = await admin.from("cycles")
+    .select("name, number, goal, start_date, end_date, project_id, projects!inner(key, name)").eq("id", cycleId).maybeSingle();
   if (!s) return json({ error: "not_found" }, 404);
   const webhook = await projectWebhook(admin, s.project_id, event);
   if (!webhook) return json({ ok: true, skipped: "not wanted" });
   const project = s.projects as unknown as { key: string; name: string };
-  const { data: lines } = await admin.from("sprint_issues").select("committed, completed, points_at_start, points_at_end")
-    .eq("sprint_id", sprintId);
-  const rows = lines ?? [];
-  const started = event === "sprint_started";
+  const { data: lines } = await admin.from("cycle_issues").select("committed, completed, points_at_start, points_at_end")
+    .eq("cycle_id", cycleId);
+  const all = lines ?? [];
+  const started = event === "cycle_started";
+  // Ended: what was in it at the end (committed or added).
+  const rows = started ? all.filter((r) => r.committed) : all.filter((r) => r.completed !== null);
   const points = (xs: typeof rows, f: "points_at_start" | "points_at_end") =>
     xs.reduce((sum, r) => sum + Number(r[f] ?? 0), 0);
   const summary = started
     ? `${rows.length} issues · ${points(rows, "points_at_start")} points`
     : `${rows.filter((r) => r.completed).length} of ${rows.length} issues done · ` +
-      `${points(rows.filter((r) => r.completed), "points_at_end")} points completed`;
+      `${points(rows.filter((r) => r.completed), "points_at_end")} points completed; the rest rolled over`;
 
   return post(webhook, {
-    text: `${started ? "Sprint started" : "Sprint completed"}: *${plain(s.name)}* (${plain(project.name)})`,
+    text: `${started ? "Cycle started" : "Cycle ended"}: *${plain(s.name)}* (${plain(project.name)})`,
     cardsV2: [{
-      cardId: `sprint-${sprintId}-${event}`,
+      cardId: `cycle-${cycleId}-${event}`,
       card: {
-        header: { title: `${started ? "Sprint started" : "Sprint completed"} · ${esc(s.name)}`, subtitle: esc(project.name) },
+        header: { title: `${started ? "Cycle started" : "Cycle ended"} · ${esc(s.name)}`, subtitle: esc(project.name) },
         sections: [
           { widgets: [line("Dates", `${dayLabel(s.start_date)} – ${dayLabel(s.end_date)}`), line("Goal", orDash(s.goal)),
-                      line(started ? "Committed" : "Result", esc(summary))] },
-          { widgets: [button(started ? "Open board" : "Sprint report",
-                             appUrl(`/projects/${project.key}/${started ? "board" : `reports?sprint=${sprintId}`}`))] },
+                      line(started ? "Starts with" : "Result", esc(summary))] },
+          { widgets: [button(started ? "Open the cycle" : "See the cycle",
+                             appUrl(`/projects/${project.key}/cycles${started ? "" : `?cycle=${s.number}`}`))] },
         ],
       },
     }],

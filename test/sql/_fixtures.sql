@@ -7,8 +7,8 @@
 --   zara   deactivated; was a member of WEB
 --   bilal  never signed in (no auth user)
 --
---   WEB  scrum, private
---   OPS  kanban, open
+--   WEB  private, every feature on (board and cycles)
+--   OPS  open, cycles off
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-00000000000a'),
   ('00000000-0000-0000-0000-00000000000b'),
@@ -26,8 +26,8 @@ insert into public.profiles (user_id, email, full_name, app_role, active) values
 
 -- As Amna, without dropping to `authenticated` (fixtures ignore RLS).
 select set_config('test.uid', '00000000-0000-0000-0000-00000000000a', false);
-select public.project_create('WEB', 'Website', 'scrum', 'private', 'The marketing site');
-select public.project_create('OPS', 'Operations', 'kanban', 'open', '');
+select public.project_create('WEB', 'Website', 'private', 'The marketing site', '{}');
+select public.project_create('OPS', 'Operations', 'open', '', '{cycles}');
 insert into public.project_members (project_id, profile_id, role) values
   (t.project('WEB'), t.pid('sara'), 'member'),
   (t.project('WEB'), t.pid('omar'), 'viewer'),

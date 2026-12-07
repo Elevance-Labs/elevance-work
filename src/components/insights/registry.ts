@@ -6,7 +6,7 @@ import type { WidgetProps } from './WidgetFrame'
 
 export const WIDGET_COMPONENTS: Record<WidgetKey, LazyExoticComponent<ComponentType<WidgetProps>>> = {
   release: lazy(() => import('./ReleaseWidget')),
-  sprint: lazy(() => import('./SprintHealthWidget')),
+  cycle: lazy(() => import('./CycleHealthWidget')),
   flow: lazy(() => import('./FlowWidget')),
   attention: lazy(() => import('./AttentionWidget')),
   status_time: lazy(() => import('./StatusTimeWidget')),
@@ -15,7 +15,7 @@ export const WIDGET_COMPONENTS: Record<WidgetKey, LazyExoticComponent<ComponentT
   epics: lazy(() => import('./EpicsWidget')),
   activity: lazy(() => import('./ActivityWidget')),
   velocity: lazy(() => import('./VelocityWidget')),
-  sprint_report: lazy(() => import('./SprintReportWidget')),
+  cycle_report: lazy(() => import('./CycleReportWidget')),
   created_resolved: lazy(() => import('./CreatedResolvedWidget')),
   cumulative_flow: lazy(() => import('./CumulativeFlowWidget')),
 }

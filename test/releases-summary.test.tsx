@@ -145,30 +145,30 @@ const widgetText = (key: string) => widget(key)?.textContent ?? ''
 const widgetsShown = () => [...document.querySelectorAll<HTMLElement>('[data-widget]')].map((w) => w.dataset.widget).join()
 
 reset()
-// WEB-3 (2 points, done on the 16th in the sprint) was Sara's; WEB-6 blocks the hero banner.
+// WEB-3 (2 points, done on the 16th in the cycle) was Sara's; WEB-6 blocks the hero banner.
 Object.assign(table('issues').find((i) => i.id === 'i-web-3')!, { assignee_id: 'p-sara' })
 table('issue_links').push({ id: 'l-1', source_id: 'i-web-6', target_id: 'i-web-2', kind: 'blocks', created_at: TODAY })
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
-check('a Scrum summary shows its default widgets, in order', await waitFor(() =>
-  widgetsShown() === 'release,sprint,attention,status_time,people,leaderboard,epics,flow,activity'), widgetsShown())
+check('a summary shows its default widgets, in order', await waitFor(() =>
+  widgetsShown() === 'release,cycle,attention,status_time,people,leaderboard,epics,flow,activity'), widgetsShown())
 check('the next release leads, with its progress', await waitFor(() => widgetText('release').includes('v1.0') &&
   widgetText('release').includes('1 of 2 issues done') && widgetText('release').includes('2 of 7 points')), widgetText('release'))
 check('…a verdict from time gone against work done (too little history to forecast)',
   widget('release')?.querySelector('[data-verdict]')?.textContent === 'On track' && widgetText('release').includes('three weeks of finished work'))
 check('…and what is blocked', widgetText('release').includes('1 blocked'))
-check('the sprint says it will spill at this pace', await waitFor(() => widget('sprint')?.querySelector('[data-verdict]')?.textContent === 'Will spill ~5 points'),
-  widgetText('sprint'))
-check('…over its burndown', !!widget('sprint')?.querySelector('svg[aria-label="WEB Sprint 1 burndown"]'))
+check('the cycle says it will spill at this pace', await waitFor(() => widget('cycle')?.querySelector('[data-verdict]')?.textContent === 'Will spill ~5 points'),
+  widgetText('cycle'))
+check('…over its burndown', !!widget('cycle')?.querySelector('svg[aria-label="Cycle 1 burndown"]'))
 check('needs attention names what is blocked and overdue', await waitFor(() =>
   !!widget('attention')?.querySelector('[data-reason="blocked"]') && widgetText('attention').includes('Blocked by WEB-6') &&
   widgetText('attention').includes('1 day overdue')), widgetText('attention'))
 check('…but not a sub-task for having no estimate', !widgetText('attention').includes('Not estimated'), widgetText('attention'))
-check('time in status lists the workflow for the sprint', await waitFor(() => !!widget('status_time')?.querySelector('[data-status="In Progress"]')),
+check('time in status lists the workflow for the cycle', await waitFor(() => !!widget('status_time')?.querySelector('[data-status="In Progress"]')),
   widgetText('status_time'))
 check('people: what each finished, and on time', await waitFor(() => widgetText('people').includes('Sara Iqbal') && widgetText('people').includes('100%')),
   widgetText('people'))
-check('the leaderboard ranks the sprint', await waitFor(() => widget('leaderboard')?.querySelector('[data-rank="1"]')?.textContent?.includes('Sara Iqbal')))
+check('the leaderboard ranks the cycle', await waitFor(() => widget('leaderboard')?.querySelector('[data-rank="1"]')?.textContent?.includes('Sara Iqbal')))
 check('epics under way, with their progress', await waitFor(() => widgetText('epics').includes('Launch the new site') && widgetText('epics').includes('0 of 1 done')))
 check('the summary asks only for what each widget needs', captured.selects.filter((q) => q.table === 'issues').every((q) => q.filters.length > 0),
   JSON.stringify(captured.selects.filter((q) => q.table === 'issues' && !q.filters.length)))
@@ -190,23 +190,23 @@ check('…while the others load', await waitFor(() => widgetText('epics').includ
 await click(button('Retry', widget('attention')!))
 check('…and retrying loads it', await waitFor(() => widgetText('attention').includes('1 day overdue')), widgetText('attention'))
 
-// Kanban
+// Without cycles
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/OPS')
-check('a Kanban summary has flow where a sprint would be, and no sprint widget', await waitFor(() =>
-  widgetsShown() === 'release,flow,attention,status_time,people,leaderboard,epics,activity'), widgetsShown())
+check('a project without cycles has no cycle widget', await waitFor(() =>
+  widgetsShown() === 'release,attention,status_time,people,leaderboard,epics,flow,activity'), widgetsShown())
 check('…with nothing to release, it says so', await waitFor(() => widgetText('release').includes('No release planned')))
 check('…nor finished', await waitFor(() => widgetText('flow').includes('Nothing finished in the last 12 weeks')))
 
 // Customising, by a project admin; the old reports are widgets to add.
 reset()
-table('sprints').find((s) => s.id === 'sp-1')!.state = 'closed'
-table('sprints').find((s) => s.id === 'sp-1')!.completed_at = '2026-10-20T12:00:00Z'
-table('sprint_issues').push(
-  { sprint_id: 'sp-1', issue_id: 'i-web-2', committed: true, points_at_start: 5, points_at_end: 5, completed: false },
-  { sprint_id: 'sp-1', issue_id: 'i-web-3', committed: true, points_at_start: 2, points_at_end: 2, completed: true },
-  { sprint_id: 'sp-1', issue_id: 'i-web-6', committed: false, points_at_start: null, points_at_end: 1, completed: true },
+table('cycles').find((s) => s.id === 'cy-1')!.state = 'past'
+table('cycles').find((s) => s.id === 'cy-1')!.completed_at = '2026-10-20T12:00:00Z'
+table('cycle_issues').push(
+  { cycle_id: 'cy-1', issue_id: 'i-web-2', committed: true, points_at_start: 5, points_at_end: 5, completed: false },
+  { cycle_id: 'cy-1', issue_id: 'i-web-3', committed: true, points_at_start: 2, points_at_end: 2, completed: true },
+  { cycle_id: 'cy-1', issue_id: 'i-web-6', committed: false, points_at_start: null, points_at_end: 1, completed: true },
 )
 signInAs(PEOPLE.admin)
 await mountApp('/projects/WEB')
@@ -214,21 +214,21 @@ await click(button('Customize'))
 check('a project admin customises the summary', await waitFor(() => dialog()?.textContent?.includes('Customize the summary')))
 const toggle = (label: string) => dialog()!.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
 await click(toggle('Velocity'))
-await click(toggle('Sprint report'))
+await click(toggle('Cycle report'))
 await click(toggle('Recent activity'))
 await click(button('Move Next release down', dialog()!))
 await click(button('Save', dialog()!))
 const saved = captured.updates.find((u) => u.table === 'projects')
 check('…saving the layout for everyone', JSON.stringify(saved?.values.summary_widgets) ===
-  '["sprint","release","attention","status_time","people","leaderboard","epics","flow","velocity","sprint_report"]', JSON.stringify(saved?.values))
-check('…which shows at once', await waitFor(() => widgetsShown().startsWith('sprint,release') && !!widget('velocity')))
-check('the closed sprint spilled', await waitFor(() => widget('sprint')?.querySelector('[data-verdict]')?.textContent === 'Spilled 5 points'),
-  widgetText('sprint'))
+  '["cycle","release","attention","status_time","people","leaderboard","epics","flow","velocity","cycle_report"]', JSON.stringify(saved?.values))
+check('…which shows at once', await waitFor(() => widgetsShown().startsWith('cycle,release') && !!widget('velocity')))
+check('the finished cycle spilled', await waitFor(() => widget('cycle')?.querySelector('[data-verdict]')?.textContent === 'Spilled 5 points'),
+  widgetText('cycle'))
 check('velocity compares committed with completed', await waitFor(() => !!widget('velocity')?.querySelector('svg[aria-label="Velocity"]') &&
   widgetText('velocity').includes('average completed (points)')))
-check('the sprint report lists completed, not completed and added work', await waitFor(() =>
-  /Completed \(2\)/.test(widgetText('sprint_report')) && /Not completed \(1\)/.test(widgetText('sprint_report')) &&
-  /Added after the sprint started \(1\)/.test(widgetText('sprint_report'))), widgetText('sprint_report').slice(0, 300))
+check('the cycle report lists completed, not completed and added work', await waitFor(() =>
+  /Completed \(2\)/.test(widgetText('cycle_report')) && /Not completed \(1\)/.test(widgetText('cycle_report')) &&
+  /Added after the cycle started \(1\)/.test(widgetText('cycle_report'))), widgetText('cycle_report').slice(0, 300))
 
 reset()
 table('projects').find((p) => p.id === 'pr-ops')!.summary_widgets = ['created_resolved', 'cumulative_flow']

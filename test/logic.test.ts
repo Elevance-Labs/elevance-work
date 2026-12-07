@@ -5,7 +5,7 @@
 import { setupDom, reporter } from './setup'
 setupDom()
 
-const { burndown, velocity, sprintReport, createdVsResolved, cumulativeFlow, stateAt, unitFor } =
+const { burndown, velocity, cycleReport, createdVsResolved, cumulativeFlow, stateAt, unitFor } =
   await import('../src/lib/reports')
 const insights = await import('../src/lib/insights')
 const widgetsLib = await import('../src/lib/widgets')
@@ -23,11 +23,13 @@ const { suggestKey } = await import('../src/lib/projects')
 const { matchesWords, searchTodos, searchNotes, isShortcut, isPlainKey } = await import('../src/lib/search')
 const { viewSearch } = await import('../src/lib/filters')
 const todosLib = await import('../src/lib/todos')
-const backlogLib = await import('../src/lib/backlog')
+const backlogLib = await import('../src/lib/worklog')
+const cyclesLib = await import('../src/lib/cycles')
+const workflowLib = await import('../src/lib/workflow')
 const tc = await import('../src/lib/testCases')
 type Issue = import('../src/lib/types').Issue
 type IssueEvent = import('../src/lib/types').IssueEvent
-type Sprint = import('../src/lib/types').Sprint
+type Cycle = import('../src/lib/types').Cycle
 type GoogleCalendarEvent = import('../src/lib/types').GoogleCalendarEvent
 type Release = import('../src/lib/types').Release
 type Todo = import('../src/lib/types').Todo
@@ -36,13 +38,13 @@ type ProjectStatus = import('../src/lib/types').ProjectStatus
 const { check, done } = reporter()
 
 const statuses: ProjectStatus[] = [
-  { id: 'todo', project_id: 'p', name: 'To Do', category: 'todo', position: 0, wip_limit: null },
-  { id: 'doing', project_id: 'p', name: 'Doing', category: 'in_progress', position: 1, wip_limit: null },
-  { id: 'done', project_id: 'p', name: 'Done', category: 'done', position: 2, wip_limit: null },
+  { id: 'todo', project_id: 'p', name: 'To Do', category: 'todo', position: 0, column_id: null },
+  { id: 'doing', project_id: 'p', name: 'Doing', category: 'in_progress', position: 1, column_id: null },
+  { id: 'done', project_id: 'p', name: 'Done', category: 'done', position: 2, column_id: null },
 ]
 const issue = (id: string, extra: Partial<Issue> = {}): Issue => ({
   id, project_id: 'p', number: 1, key: id.toUpperCase(), type_id: 't', status_id: 'todo', title: id, priority: 'medium',
-  assignee_id: null, reporter_id: null, parent_id: null, sprint_id: null, release_id: null, story_points: null, start_date: null,
+  assignee_id: null, reporter_id: null, parent_id: null, place: 'worklog', cycle_id: null, release_id: null, story_points: null, start_date: null,
   due_date: null, labels: [], rank: 1, custom: {}, resolved_at: null, created_at: '2026-10-01T09:00:00', updated_at: '2026-10-01T09:00:00',
   flag_reason: null, flagged_by: null, flagged_at: null, ...extra,
 })
@@ -53,45 +55,45 @@ const ev = (issue_id: string, field: string, at: string, from: string | null, to
 })
 
 // ---------------- rebuilding the past ----------------
-const a = issue('a', { sprint_id: 's', story_points: 5, status_id: 'done' })
+const a = issue('a', { cycle_id: 's', story_points: 5, status_id: 'done' })
 const history = [
-  ev('a', 'sprint', '2026-10-05T10:00:00', null, 's'),
+  ev('a', 'cycle', '2026-10-05T10:00:00', null, 's'),
   ev('a', 'status', '2026-10-08T15:00:00', 'todo', 'done'),
   ev('a', 'story_points', '2026-10-06T10:00:00', null, null, { from_value: '3', to_value: '5' }),
 ]
 const before = stateAt(a, history, new Date('2026-10-04T12:00:00').getTime())
-check('before it was planned, it was in no sprint, at 3 points', before.sprint_id === null && before.story_points === 3 && before.status_id === 'todo',
+check('before it was planned, it was in no cycle, at 3 points', before.cycle_id === null && before.story_points === 3 && before.status_id === 'todo',
   JSON.stringify(before))
 const mid = stateAt(a, history, new Date('2026-10-07T12:00:00').getTime())
-check('mid-sprint: in the sprint, re-estimated, not done', mid.sprint_id === 's' && mid.story_points === 5 && mid.status_id === 'todo', JSON.stringify(mid))
+check('mid-cycle: in the cycle, re-estimated, not done', mid.cycle_id === 's' && mid.story_points === 5 && mid.status_id === 'todo', JSON.stringify(mid))
 check('after: done', stateAt(a, history, Date.now()).status_id === 'done')
 
 // ---------------- burndown ----------------
-const sprint: Sprint = { id: 's', project_id: 'p', name: 'S1', goal: '', state: 'active', start_date: '2026-10-05', end_date: '2026-10-09',
+const cycle0: Cycle = { id: 's', project_id: 'p', number: 1, name: 'S1', goal: '', state: 'current', start_date: '2026-10-05', end_date: '2026-10-09',
   started_at: '2026-10-05T12:00:00', completed_at: null, created_at: '2026-10-01T00:00:00' }
-const b = issue('b', { sprint_id: 's', story_points: 3 })
-const burn = burndown(sprint, [a, b], [...history, ev('b', 'sprint', '2026-10-05T10:00:00', null, 's')], statuses, '2026-10-08', 'points')
+const b = issue('b', { cycle_id: 's', story_points: 3 })
+const burn = burndown(cycle0, [a, b], [...history, ev('b', 'cycle', '2026-10-05T10:00:00', null, 's')], statuses, '2026-10-08', 'points')
 check('burndown starts from the scope committed at the start', burn[0].remaining === 6 && burn[0].ideal === 6, JSON.stringify(burn))
-check('…rises when work is re-estimated mid-sprint', burn[1].remaining === 8, JSON.stringify(burn.map((p) => p.remaining)))
+check('…rises when work is re-estimated mid-cycle', burn[1].remaining === 8, JSON.stringify(burn.map((p) => p.remaining)))
 check('…and burns as work is done', burn[3].remaining === 3, JSON.stringify(burn.map((p) => p.remaining)))
 check('…has no future values', burn[4].remaining === null)
 check('…and an ideal line to zero', burn[4].ideal === 0)
-check('a sprint with no estimates burns by issue count', unitFor([issue('x', { sprint_id: 's' })], []) === 'issues')
+check('a cycle with no estimates burns by issue count', unitFor([issue('x', { cycle_id: 's' })], []) === 'issues')
 
-// ---------------- velocity and the sprint report ----------------
-const closed = (id: string, completed_at: string): Sprint => ({ ...sprint, id, state: 'closed', completed_at })
+// ---------------- velocity and the cycle report ----------------
+const closed = (id: string, completed_at: string): Cycle => ({ ...cycle0, id, state: 'past', completed_at })
 const rows = [
-  { sprint_id: 's1', issue_id: 'a', committed: true, points_at_start: 5, points_at_end: 5, completed: true },
-  { sprint_id: 's1', issue_id: 'b', committed: true, points_at_start: 3, points_at_end: 3, completed: false },
-  { sprint_id: 's1', issue_id: 'c', committed: false, points_at_start: null, points_at_end: 2, completed: true },
-  { sprint_id: 's1', issue_id: 'd', committed: true, points_at_start: 1, points_at_end: null, completed: null },
-  { sprint_id: 's0', issue_id: 'e', committed: true, points_at_start: 4, points_at_end: 4, completed: true },
+  { cycle_id: 's1', issue_id: 'a', committed: true, points_at_start: 5, points_at_end: 5, completed: true },
+  { cycle_id: 's1', issue_id: 'b', committed: true, points_at_start: 3, points_at_end: 3, completed: false },
+  { cycle_id: 's1', issue_id: 'c', committed: false, points_at_start: null, points_at_end: 2, completed: true },
+  { cycle_id: 's1', issue_id: 'd', committed: true, points_at_start: 1, points_at_end: null, completed: null },
+  { cycle_id: 's0', issue_id: 'e', committed: true, points_at_start: 4, points_at_end: 4, completed: true },
 ]
-const v = velocity([closed('s1', '2026-10-20T00:00:00'), closed('s0', '2026-10-06T00:00:00'), sprint], rows)
-check('velocity is per completed sprint, oldest first', v.map((x) => x.sprint.id).join() === 's0,s1')
+const v = velocity([closed('s1', '2026-10-20T00:00:00'), closed('s0', '2026-10-06T00:00:00'), cycle0], rows)
+check('velocity is per finished cycle, oldest first', v.map((x) => x.cycle.id).join() === 's0,s1')
 check('…committed at the start against completed at the end', v[1].committed === 9 && v[1].completed === 7, JSON.stringify(v[1]))
-const rep = sprintReport('s1', rows)
-check('the sprint report sorts completed, not completed, added and removed',
+const rep = cycleReport('s1', rows)
+check('the cycle report sorts completed, not completed, added and removed',
   rep.completed.join() === 'a,c' && rep.notCompleted.join() === 'b' && rep.added.join() === 'c' && rep.removed.join() === 'd', JSON.stringify(rep))
 
 // ---------------- created vs resolved, flow ----------------
@@ -178,16 +180,16 @@ const fake = new Proxy({}, {
     return fake
   },
 }) as Parameters<typeof applyFilter>[0]
-applyFilter(fake, { ...f, categories: ['done'], sprints: ['open', 'backlog'] }, { me: 'p1', statuses, activeSprintIds: ['s9'], today: '2026-10-21' })
+applyFilter(fake, { ...f, categories: ['done'], places: ['current', 'worklog', 'c7'] }, { me: 'p1', statuses, currentCycleIds: ['s9'], today: '2026-10-21' })
 check('me and unassigned become one or()', calls.includes('or("assignee_id.is.null,assignee_id.in.(p1)")'), calls.join(' '))
 check('a category becomes its statuses', calls.includes('in("status_id",["done"])'), calls.join(' '))
-check('open sprints and the backlog become one or()', calls.includes('or("sprint_id.is.null,sprint_id.in.(s9)")'), calls.join(' '))
+check('places, the current cycles and a cycle become one or()', calls.includes('or("place.in.(worklog),cycle_id.in.(s9,c7)")'), calls.join(' '))
 check('labels overlap', calls.includes('overlaps("labels",["seo"])'))
 check('words are a web search', calls.includes('textSearch("search","hero",{"type":"websearch","config":"simple"})'))
 check('overdue is due before today and unresolved', calls.includes('lt("due_date","2026-10-21")') && calls.includes('is("resolved_at",null)'))
 check('sorted by recent change by default', calls.at(-1) === 'order("updated_at",{"ascending":false})')
 
-const ctx = { me: 'p1', statuses, activeSprintIds: [], today: '2026-10-21' }
+const ctx = { me: 'p1', statuses, currentCycleIds: [], today: '2026-10-21' }
 check('the board’s filter matches loaded issues the same way',
   matchesFilter(issue('q', { assignee_id: 'p1', title: 'Hero', labels: ['seo'] }), { ...EMPTY_FILTER, assignees: ['me'], text: 'her' }, ctx) &&
   !matchesFilter(issue('q', { assignee_id: 'p2' }), { ...EMPTY_FILTER, assignees: ['me'] }, ctx) &&
@@ -473,23 +475,23 @@ check('the last thing done to an issue, in words',
   check('…one with nothing open is ready', insights.releaseHealth(rel, [doneOne], statuses, [], '2026-11-02').verdict.label === 'Ready')
   check('…and one without a date says so', insights.releaseHealth(R('u', null), open4, statuses, [4, 4, 4], '2026-10-21', fixed).verdict.label === 'No date')
 
-  // Sprints
+  // Cycles
   const pts = (remaining: (number | null)[], start = 10) =>
     remaining.map((r, i) => ({ day: `d${i}`, ideal: start - (start * i) / (remaining.length - 1), remaining: r }))
-  const active = sprint
-  check('a sprint burning at pace is on track', insights.sprintHealth(active, pts([10, 8, 6, null, null, null]), 'points').verdict.label === 'On track')
-  check('…one that will leave a little is at risk', insights.sprintHealth(active, pts([10, 8, 6, 3, null]), 'points').verdict.label === 'At risk',
-    JSON.stringify(insights.sprintHealth(active, pts([10, 8, 6, 3, null]), 'points')))
-  const spilling = insights.sprintHealth(active, pts([10, 10, 9, null, null, null]), 'points')
+  const active = cycle0
+  check('a cycle burning at pace is on track', insights.cycleHealth(active, pts([10, 8, 6, null, null, null]), 'points').verdict.label === 'On track')
+  check('…one that will leave a little is at risk', insights.cycleHealth(active, pts([10, 8, 6, 3, null]), 'points').verdict.label === 'At risk',
+    JSON.stringify(insights.cycleHealth(active, pts([10, 8, 6, 3, null]), 'points')))
+  const spilling = insights.cycleHealth(active, pts([10, 10, 9, null, null, null]), 'points')
   check('…one that will leave more says how much will spill', spilling.verdict.label === 'Will spill ~8 points' && spilling.verdict.tone === 'bad',
     spilling.verdict.label)
-  check('…on day one it is too early', insights.sprintHealth(active, pts([10, null, null]), 'points').verdict.label === 'Too early')
-  check('…a closed sprint says what spilled',
-    insights.sprintHealth({ ...active, state: 'closed' }, pts([3, 2, 1], 3), 'issues').verdict.label === 'Spilled 1 issue')
+  check('…on day one it is too early', insights.cycleHealth(active, pts([10, null, null]), 'points').verdict.label === 'Too early')
+  check('…a past cycle says what spilled',
+    insights.cycleHealth({ ...active, state: 'past' }, pts([3, 2, 1], 3), 'issues').verdict.label === 'Spilled 1 issue')
   const scope = insights.scopeChange(active, insights.groupEvents([
-    ev('x', 'sprint', at('2026-10-06'), null, 's'), ev('y', 'sprint', at('2026-10-04'), null, 's'), ev('z', 'sprint', at('2026-10-07'), 's', null),
+    ev('x', 'cycle', at('2026-10-06'), null, 's'), ev('y', 'cycle', at('2026-10-04'), null, 's'), ev('z', 'cycle', at('2026-10-07'), 's', null),
   ]))
-  check('scope added and removed after a sprint started', scope.added.join() === 'x' && scope.removed.join() === 'z')
+  check('scope added and removed after a cycle started', scope.added.join() === 'x' && scope.removed.join() === 'z')
 
   // Time in status: clipped to the window at both ends.
   const t = issue('t', { status_id: 'done', created_at: at('2026-10-01') })
@@ -508,14 +510,14 @@ check('the last thing done to an issue, in words',
   check('the bottleneck is the slowest in-progress status', insights.bottleneck(whole)?.status.id === 'doing')
 
   // On time
-  const sprintsById = new Map([['s', { end_date: '2026-10-09' }]])
-  check('on time by the due date', insights.onTime({ resolved_at: at('2026-10-05'), due_date: '2026-10-05', sprint_id: null }, [], sprintsById) === true &&
-    insights.onTime({ resolved_at: at('2026-10-06'), due_date: '2026-10-05', sprint_id: null }, [], sprintsById) === false)
-  check('…else within its sprint', insights.onTime({ resolved_at: at('2026-10-09'), due_date: null, sprint_id: 's' }, [], sprintsById) === true &&
-    insights.onTime({ resolved_at: at('2026-10-10'), due_date: null, sprint_id: 's' }, [], sprintsById) === false)
-  check('…late if it ever spilled', insights.onTime({ resolved_at: at('2026-10-09'), due_date: null, sprint_id: 's' }, [{ completed: false }], sprintsById) === false)
-  check('…not judged without either, or while open', insights.onTime({ resolved_at: at('2026-10-09'), due_date: null, sprint_id: null }, [], sprintsById) === null &&
-    insights.onTime({ resolved_at: null, due_date: '2026-10-01', sprint_id: null }, [], sprintsById) === null)
+  const cyclesById = new Map([['s', { end_date: '2026-10-09' }]])
+  check('on time by the due date', insights.onTime({ resolved_at: at('2026-10-05'), due_date: '2026-10-05', cycle_id: null }, [], cyclesById) === true &&
+    insights.onTime({ resolved_at: at('2026-10-06'), due_date: '2026-10-05', cycle_id: null }, [], cyclesById) === false)
+  check('…else within its cycle', insights.onTime({ resolved_at: at('2026-10-09'), due_date: null, cycle_id: 's' }, [], cyclesById) === true &&
+    insights.onTime({ resolved_at: at('2026-10-10'), due_date: null, cycle_id: 's' }, [], cyclesById) === false)
+  check('…late if it ever spilled', insights.onTime({ resolved_at: at('2026-10-09'), due_date: null, cycle_id: 's' }, [{ completed: false }], cyclesById) === false)
+  check('…not judged without either, or while open', insights.onTime({ resolved_at: at('2026-10-09'), due_date: null, cycle_id: null }, [], cyclesById) === null &&
+    insights.onTime({ resolved_at: null, due_date: '2026-10-01', cycle_id: null }, [], cyclesById) === null)
 
   const finished = [
     issue('p1a', { assignee_id: 'p1', resolved_at: at('2026-10-05'), due_date: '2026-10-05', story_points: 3 }),
@@ -565,7 +567,7 @@ check('the last thing done to an issue, in words',
     today: '2026-10-21',
     now,
   })
-  check('needs attention: flagged, blocked and overdue first, then stuck, then unowned sprint work',
+  check('needs attention: flagged, blocked and overdue first, then stuck, then unowned cycle work',
     list.map((a) => a.issue.id).join() === 'blocked,late,flagged,stuck,focus', list.map((a) => a.issue.id).join())
   check('…each saying why', list[0].reasons[0].text === 'Blocked by X-9' && list[1].reasons[0].text === '2 days overdue' &&
     list[2].reasons[0].text === 'Flagged: Waiting on legal' &&
@@ -575,57 +577,103 @@ check('the last thing done to an issue, in words',
 // ---------------- widgets and project features ----------------
 {
   type P = Parameters<typeof widgetsLib.widgetsFor>[0]
-  const scrum: P = { kind: 'scrum', disabled_features: [], summary_widgets: null }
-  check('a project shows its kind\'s default widgets', widgetsLib.widgetsFor(scrum).join() === widgetsLib.defaultWidgets('scrum').join())
-  check('…Kanban has no sprint widgets', !widgetsLib.widgetsFor({ ...scrum, kind: 'kanban' }).includes('sprint'))
-  check('the admins\' choice, minus unknown and other-kind keys',
-    widgetsLib.widgetsFor({ ...scrum, kind: 'kanban', summary_widgets: ['velocity', 'gone', 'flow', 'flow', 'people'] }).join() === 'flow,people')
+  const all: P = { disabled_features: [], summary_widgets: null }
+  check('a project shows the default widgets', widgetsLib.widgetsFor(all).join() === widgetsLib.defaultWidgets().join())
+  check('…without the cycle ones when Cycles are off', !widgetsLib.widgetsFor({ ...all, disabled_features: ['cycles'] }).includes('cycle') &&
+    !widgetsLib.availableWidgets({ ...all, disabled_features: ['cycles'] }).some((w) => w.key === 'velocity' || w.key === 'cycle_report'))
+  check('the admins\' choice, minus unknown keys and those needing a feature that\'s off',
+    widgetsLib.widgetsFor({ disabled_features: ['cycles'], summary_widgets: ['velocity', 'gone', 'flow', 'flow', 'people'] }).join() === 'flow,people')
   check('…and minus widgets whose feature is off',
-    !widgetsLib.widgetsFor({ ...scrum, disabled_features: ['releases'] }).includes('release') &&
-    !widgetsLib.availableWidgets({ ...scrum, disabled_features: ['releases'] }).some((w) => w.key === 'release'))
+    !widgetsLib.widgetsFor({ ...all, disabled_features: ['releases'] }).includes('release') &&
+    !widgetsLib.availableWidgets({ ...all, disabled_features: ['releases'] }).some((w) => w.key === 'release'))
   check('toggling adds at the end or removes', widgetsLib.toggleWidget(['flow'], 'people', true).join() === 'flow,people' &&
     widgetsLib.toggleWidget(['flow', 'people'], 'flow', false).join() === 'people')
   check('moving swaps neighbours and stops at the ends', widgetsLib.moveWidget(['a', 'b', 'c'] as never[], 'c' as never, -1).join() === 'a,c,b' &&
     widgetsLib.moveWidget(['a', 'b'] as never[], 'a' as never, -1).join() === 'a,b')
-  check('the default saves as null, to follow later defaults', widgetsLib.layoutToSave(scrum, widgetsLib.defaultWidgets('scrum')) === null)
+  check('the default saves as null, to follow later defaults', widgetsLib.layoutToSave(all, widgetsLib.defaultWidgets()) === null)
   check('a widget hidden only by a feature being off is kept when saving',
-    JSON.stringify(widgetsLib.layoutToSave({ ...scrum, disabled_features: ['releases'], summary_widgets: ['release', 'flow'] }, ['people'])) ===
+    JSON.stringify(widgetsLib.layoutToSave({ ...all, disabled_features: ['releases'], summary_widgets: ['release', 'flow'] }, ['people'])) ===
     '["people","release"]')
 
   const proj = { disabled_features: [] as import('../src/lib/types').ProjectFeature[] }
-  check('every feature starts on', features.featureOn(proj, 'releases') && features.featureOn(proj, 'board'))
-  check('Board can go while Issues stays', features.canDisable(proj, 'board'))
-  check('…but not the last of the two', !features.canDisable({ disabled_features: ['issues'] }, 'board'))
+  check('every feature starts on', features.featureOn(proj, 'releases') && features.featureOn(proj, 'board') && features.featureOn(proj, 'tests'))
   check('turning off keeps a stable order', features.withFeature({ disabled_features: ['docs'] }, 'board', false).join() === 'board,docs' &&
     features.withFeature({ disabled_features: ['docs', 'board'] }, 'docs', true).join() === 'board')
+  check('Board, Cycles and Tests can all go together',
+    features.withFeature({ disabled_features: ['board', 'cycles'] }, 'tests', false).join() === 'board,cycles,tests')
   check('a tab\'s path names its feature', features.tabFeature('/releases/abc') === 'releases' && features.tabFeature('/settings') === null &&
+    features.tabFeature('/cycles') === 'cycles' && features.tabFeature('/tests') === 'tests' && features.tabFeature('/worklog') === null &&
     features.tabFeature('') === null)
   check('a link to a turned-off tab lands on the summary',
     features.projectTabHref({ key: 'WEB', disabled_features: ['calendar'] }, 'calendar') === '/projects/WEB' &&
     features.projectTabHref({ key: 'WEB', disabled_features: [] }, 'calendar') === '/projects/WEB/calendar')
 }
 
-
-// ---------------- the backlog's quick filters and epics ----------------
+// ---------------- places, cycles and the board's columns ----------------
 {
-  const { EMPTY_BACKLOG_FILTER: F, NO_EPIC, matchesBacklog, backlogFiltered, epicProgress } = backlogLib
+  const cy = (id: string, number: number, state: Cycle['state']): Cycle => ({ ...cycle0, id, number, name: `Cycle ${number}`, state })
+  const cycles = [cy('c1', 1, 'past'), cy('c3', 3, 'upcoming'), cy('c2', 2, 'current'), cy('c0', 0, 'past')]
+  check('the current, the upcoming and the past cycles (latest first)', cyclesLib.currentCycle(cycles)?.id === 'c2' &&
+    cyclesLib.upcomingCycle(cycles)?.id === 'c3' && cyclesLib.pastCycles(cycles).map((c) => c.id).join() === 'c1,c0' &&
+    cyclesLib.openCycles(cycles).map((c) => c.id).join() === 'c2,c3')
+  check('days left count today, and stop at nothing', cyclesLib.cycleDaysLeft({ end_date: '2026-10-09' }, '2026-10-07') === 3 &&
+    cyclesLib.cycleDaysLeft({ end_date: '2026-10-09' }, '2026-10-12') === 0)
+  const keys = (level: import('../src/lib/types').IssueLevel, off: import('../src/lib/types').ProjectFeature[] = []) =>
+    cyclesLib.placeTargets({ disabled_features: off }, cycles, level).map((t) => t.key).join()
+  check('a standard issue goes to Triage, the worklog, the board or an open cycle', keys('standard') === 'triage,worklog,board,cycle:c2,cycle:c3')
+  check('…not where the feature is off', keys('standard', ['board', 'cycles']) === 'triage,worklog')
+  check('an epic stays in Triage or the worklog; a sub-task goes nowhere alone', keys('epic') === 'triage,worklog' && keys('subtask') === '')
+  check('a cycle target writes the place and the cycle', JSON.stringify(cyclesLib.placePatch({ place: 'cycle', cycleId: 'c2' })) === '{"place":"cycle","cycle_id":"c2"}')
+  check('where an issue is, in words', cyclesLib.placeName({ place: 'cycle', cycle_id: 'c2' }, cycles) === 'Cycle 2' &&
+    cyclesLib.placeName({ place: 'triage', cycle_id: null }, cycles) === 'Triage' && cyclesLib.placeKey({ place: 'cycle', cycle_id: 'c2' }) === 'cycle:c2')
+
+  const col = (id: string, position: number) => ({ id, project_id: 'p', name: id, position, wip_limit: null })
+  const st = (id: string, position: number, column_id: string | null): ProjectStatus => ({ id, project_id: 'p', name: id, category: 'in_progress', position, column_id })
+  const board = cyclesLib.boardColumns([col('b', 1), col('a', 0)], [st('review', 2, 'b'), st('qa', 3, 'b'), st('todo', 0, 'a'), st('off', 1, null)])
+  check('columns left to right, each with its statuses in workflow order; a status in none is off the board',
+    board.map((c) => `${c.id}:${c.statuses.map((x) => x.id).join('+')}`).join() === 'a:todo,b:review+qa')
+  check('a card dropped in a column keeps its status if the column holds it, else takes the first',
+    cyclesLib.statusForColumn(board[1], 'qa') === 'qa' && cyclesLib.statusForColumn(board[1], 'todo') === 'review' &&
+    cyclesLib.statusForColumn({ ...board[1], statuses: [] }, 'todo') === null)
+  check('…the first the workflow allows, or none', cyclesLib.statusForColumn(board[1], 'todo', (to) => to === 'qa') === 'qa' &&
+    cyclesLib.statusForColumn(board[1], 'todo', () => false) === null)
+
+  // The workflow's moves
+  const t = (from: string, to: string) => ({ project_id: 'p', from_status_id: from, to_status_id: to })
+  const moves = [t('todo', 'doing'), t('doing', 'done')]
+  check('an open workflow allows any move', workflowLib.canMove({ restricted_workflow: false }, moves, 'todo', 'done'))
+  check('a restricted one only its own, and staying put', workflowLib.canMove({ restricted_workflow: true }, moves, 'todo', 'doing') &&
+    !workflowLib.canMove({ restricted_workflow: true }, moves, 'todo', 'done') && workflowLib.canMove({ restricted_workflow: true }, moves, 'done', 'done'))
+  check('…offering where it is and where it may go, in order',
+    workflowLib.allowedStatuses({ restricted_workflow: true }, moves, statuses, 'doing').map((x) => x.id).join() === 'doing,done')
+  check('restricting starts from every move', workflowLib.everyMove(statuses).length === 6)
+  const stuck = workflowLib.stuckStatuses(['todo>doing'], statuses)
+  check('…and the builder spots what nothing reaches or leaves', stuck.unreachable.map((x) => x.id).join() === 'done' &&
+    stuck.deadEnds.map((x) => x.id).join() === 'doing')
+  check('…saving only moves between statuses still there', JSON.stringify(workflowLib.movesToSave(['todo>doing', 'todo>gone', 'x>x'], statuses)) ===
+    '[{"from":"todo","to":"doing"}]')
+}
+
+// ---------------- the worklog's quick filters and epics ----------------
+{
+  const { EMPTY_WORKLOG_FILTER: F, NO_EPIC, matchesWorklog, worklogFiltered, epicProgress } = backlogLib
   const now = new Date('2026-10-02T12:00:00').getTime()
   const mine = issue('m', { assignee_id: 'me', parent_id: 'ep', updated_at: '2026-10-02T08:00:00', title: 'Hero banner' })
   const theirs = issue('t', { assignee_id: 'them', flag_reason: 'Waiting on copy' })
   const nobody = issue('n')
-  check('no quick filter keeps everything', [mine, theirs, nobody].every((i) => matchesBacklog(i, F, 'me', now)) && !backlogFiltered(F))
-  check('words match the key or the title', matchesBacklog(mine, { ...F, text: 'banner' }, 'me', now) &&
-    matchesBacklog(mine, { ...F, text: 'M' }, 'me', now) && !matchesBacklog(theirs, { ...F, text: 'banner' }, 'me', now))
-  check('people match any of them, "none" the unassigned', matchesBacklog(nobody, { ...F, people: ['none', 'them'] }, 'me', now) &&
-    matchesBacklog(theirs, { ...F, people: ['none', 'them'] }, 'me', now) && !matchesBacklog(mine, { ...F, people: ['none', 'them'] }, 'me', now))
-  check('“Only my issues” keeps yours', matchesBacklog(mine, { ...F, mine: true }, 'me', now) && !matchesBacklog(nobody, { ...F, mine: true }, 'me', now))
-  check('“Recently updated” is the last day', matchesBacklog(mine, { ...F, recent: true }, 'me', now) &&
-    !matchesBacklog(nobody, { ...F, recent: true }, 'me', now))
-  check('“Flagged” keeps flagged ones', matchesBacklog(theirs, { ...F, flagged: true }, 'me', now) && !matchesBacklog(mine, { ...F, flagged: true }, 'me', now))
-  check('an epic keeps its issues, NO_EPIC those under none', matchesBacklog(mine, { ...F, epic: 'ep' }, 'me', now) &&
-    !matchesBacklog(nobody, { ...F, epic: 'ep' }, 'me', now) && matchesBacklog(nobody, { ...F, epic: NO_EPIC }, 'me', now) &&
-    !matchesBacklog(mine, { ...F, epic: NO_EPIC }, 'me', now))
-  check('…and filters combine', !matchesBacklog(mine, { ...F, epic: 'ep', flagged: true }, 'me', now) && backlogFiltered({ ...F, epic: NO_EPIC }))
+  check('no quick filter keeps everything', [mine, theirs, nobody].every((i) => matchesWorklog(i, F, 'me', now)) && !worklogFiltered(F))
+  check('words match the key or the title', matchesWorklog(mine, { ...F, text: 'banner' }, 'me', now) &&
+    matchesWorklog(mine, { ...F, text: 'M' }, 'me', now) && !matchesWorklog(theirs, { ...F, text: 'banner' }, 'me', now))
+  check('people match any of them, "none" the unassigned', matchesWorklog(nobody, { ...F, people: ['none', 'them'] }, 'me', now) &&
+    matchesWorklog(theirs, { ...F, people: ['none', 'them'] }, 'me', now) && !matchesWorklog(mine, { ...F, people: ['none', 'them'] }, 'me', now))
+  check('“Only my issues” keeps yours', matchesWorklog(mine, { ...F, mine: true }, 'me', now) && !matchesWorklog(nobody, { ...F, mine: true }, 'me', now))
+  check('“Recently updated” is the last day', matchesWorklog(mine, { ...F, recent: true }, 'me', now) &&
+    !matchesWorklog(nobody, { ...F, recent: true }, 'me', now))
+  check('“Flagged” keeps flagged ones', matchesWorklog(theirs, { ...F, flagged: true }, 'me', now) && !matchesWorklog(mine, { ...F, flagged: true }, 'me', now))
+  check('an epic keeps its issues, NO_EPIC those under none', matchesWorklog(mine, { ...F, epic: 'ep' }, 'me', now) &&
+    !matchesWorklog(nobody, { ...F, epic: 'ep' }, 'me', now) && matchesWorklog(nobody, { ...F, epic: NO_EPIC }, 'me', now) &&
+    !matchesWorklog(mine, { ...F, epic: NO_EPIC }, 'me', now))
+  check('…and filters combine', !matchesWorklog(mine, { ...F, epic: 'ep', flagged: true }, 'me', now) && worklogFiltered({ ...F, epic: NO_EPIC }))
   const p = epicProgress([
     issue('a', { status_id: 'done', story_points: 3 }), issue('b', { status_id: 'doing', story_points: 2 }), issue('c'),
   ], statuses)
