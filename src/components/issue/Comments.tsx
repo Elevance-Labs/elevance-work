@@ -1,6 +1,6 @@
 // An issue's comments, newest first. A comment may carry files: they are
 // issue attachments that name the comment, uploaded once it is saved (the
-// drive function only takes files for your own comment). Anyone who may
+// database only takes files for your own comment). Anyone who may
 // comment gives a comment a thumbs up or down: one each, again to take it back.
 import { useState } from 'react'
 import { Alert, Box, Button, ButtonBase, LinearProgress, Stack, Tooltip, Typography } from '@mui/material'
@@ -10,7 +10,7 @@ import ThumbUpIcon from '@mui/icons-material/ThumbUp'
 import ThumbUpOutlinedIcon from '@mui/icons-material/ThumbUpOutlined'
 import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
-import { uploadFiles } from '../../lib/drive'
+import { uploadFiles } from '../../lib/attachments'
 import { can } from '../../lib/permissions'
 import { errorMessage, formatDayTime, timeAgo } from '../../lib/constants'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
@@ -85,7 +85,7 @@ function Composer({
           <RichTextEditor key={key} label="Comment" value={body} onChange={setBody} mentionables={mentionables} autoFocus
             minHeight={80} placeholder="Type @ to mention someone" onSubmit={send} />
           {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
-          {uploading && <LinearProgress aria-label="Uploading files to Drive" sx={{ mt: 1 }} />}
+          {uploading && <LinearProgress aria-label="Uploading files" sx={{ mt: 1 }} />}
           <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, alignItems: 'center', flexWrap: 'wrap' }}>
             <Button variant="contained" size="small" loading={busy} disabled={isBlankHtml(body)} onClick={send}>Save</Button>
             <Button size="small" disabled={busy} onClick={() => { setOpen(false); setFiles([]) }}>Cancel</Button>
@@ -261,7 +261,7 @@ function CommentItem({
         {editing ? (
           <Box sx={{ mt: 0.5 }}>
             <RichTextEditor label="Edit comment" value={body} onChange={setBody} mentionables={mentionables} autoFocus minHeight={60} onSubmit={save} />
-            {busy && files.length > 0 && <LinearProgress aria-label="Uploading files to Drive" sx={{ mt: 1 }} />}
+            {busy && files.length > 0 && <LinearProgress aria-label="Uploading files" sx={{ mt: 1 }} />}
             <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, alignItems: 'center', flexWrap: 'wrap' }}>
               <Button variant="contained" size="small" loading={busy} onClick={save}>Save</Button>
               <Button size="small" disabled={busy} onClick={() => { setEditing(false); setBody(comment.body); setFiles([]) }}>Cancel</Button>

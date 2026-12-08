@@ -390,6 +390,9 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     const { error: e } = await supabase.from('issues').delete().eq('id', issue!.id)
     setBusy(false)
     if (e) return setError(errorMessage(e))
+    // Its rows went with it; the stored files may now go too.
+    const stored = (data?.attachments ?? []).flatMap((a) => (a.storage_path ? [a.storage_path] : []))
+    if (stored.length) void supabase.storage.from('attachments').remove(stored)
     setDeleting(false)
     emitIssueChange(issue!.id)
     if (onClose) onClose()
@@ -635,7 +638,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       )}>
       {editingDescription ? (
         <Box>
-          <RichTextEditor value={description} onChange={editDescription} mentionables={mentionables} autoFocus
+          <RichTextEditor label="Description" value={description} onChange={editDescription} mentionables={mentionables} autoFocus
             minHeight={160} onSubmit={saveDescription} />
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
             <Button variant="contained" size="small" onClick={saveDescription}>Save</Button>
@@ -920,7 +923,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       message={
         <>
           It and its comments, history{level === 'standard' ? ' and sub-tasks' : ''} are deleted for good.
-          {level === 'epic' && ' Its issues stay, without an epic.'} Files stay in Google Drive.
+          {level === 'epic' && ' Its issues stay, without an epic.'} So are its files.
         </>
       }
       onConfirm={remove} onClose={() => setDeleting(false)} />

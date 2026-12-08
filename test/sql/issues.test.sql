@@ -193,9 +193,9 @@ select t.eq('a member links a Google Doc',
            values (t.project('WEB'), 'Spec', 'https://docs.google.com/document/d/abc/edit', 'document')$$), 1::bigint);
 select t.throws('…only Google addresses',
   $$insert into public.documents (project_id, title, url) values (t.project('WEB'), 'x', 'https://evil.example/doc')$$, '23514');
-select t.throws('attachments are written only by the drive function',
-  $$insert into public.attachments (issue_id, drive_file_id, file_name, mime_type, size_bytes, web_view_link)
-    values (t.issue('WEB-1'), 'f', 'a.png', 'image/png', 1, 'https://drive.google.com/x')$$, '42501');
+select t.throws('an attachment needs its file stored first',
+  $$insert into public.attachments (issue_id, file_name, mime_type, size_bytes, storage_path)
+    values (t.issue('WEB-1'), 'a.png', 'image/png', 1, t.issue('WEB-1') || '/x/a.png')$$, '23514');
 
 -- ---------------- deleting ----------------
 select t.login('amna');

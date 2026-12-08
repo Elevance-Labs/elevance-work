@@ -53,7 +53,6 @@ export interface Project {
   visibility: ProjectVisibility
   lead_id: string | null
   color: string
-  drive_folder_id: string | null
   archived_at: string | null
   created_at: string
   /** What its admins have turned off (lib/projectFeatures); off only hides. */
@@ -286,11 +285,13 @@ export interface DevLink {
 export interface Attachment {
   id: string
   issue_id: string
-  drive_file_id: string
   file_name: string
   mime_type: string
   size_bytes: number
-  web_view_link: string
+  // Where it is in the attachments bucket; null for a file from before, in Google Drive.
+  storage_path: string | null
+  // An old file's Google Drive link (null for a stored one).
+  web_view_link: string | null
   uploaded_by: string | null
   created_at: string
   // Added with this comment (null: added to the issue directly).
@@ -304,7 +305,6 @@ export interface Doc {
   title: string
   url: string
   doc_type: DocType
-  drive_file_id: string | null
   created_by: string | null
   created_at: string
 }

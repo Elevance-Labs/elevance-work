@@ -1,6 +1,6 @@
 // Creating issues and working on one: the create dialog, every field in the
-// issue view, comments, sub-tasks, links, watching, attachments and docs
-// (through the drive function), and deleting.
+// issue view, comments, sub-tasks, links, watching, attachments (stored in
+// the attachments bucket, then a row) and docs (links), and deleting.
 import {
   setupDom, reporter, text, button, click, dialog, type, typeInto, choose, labelled, submit, settleLazy, write, pickFile, menuItem,
   freezeToday, settle, waitFor, setScreen, field,
@@ -224,16 +224,19 @@ check('…and its menu adds rows', editor.editor.getHTML().match(/<tr>/g)?.lengt
 await write('Comment', '<p>Sizes</p><table><tbody><tr><th><p>Size</p></th><th><p>Px</p></th></tr><tr><td><p>Hero</p></td><td><p>1600</p></td></tr></tbody></table>', dialog()!)
 await pickFile(new File(['png'], 'hero-sizes.png', { type: 'image/png' }), 'Attach files to the comment', dialog()!)
 check('a picked file waits with the comment', dialog()?.textContent?.includes('hero-sizes.png') &&
-  !captured.functions.some((f) => f.body instanceof FormData))
+  !captured.storage.some((s) => s.op === 'upload'))
 await click(button('Save', dialog()!))
 await settle(100)
 const tableComment = lastInsert('comments')
 check('the comment is saved with its table', /<table>.*<th><p>Size<\/p><\/th>.*<td><p>1600<\/p><\/td>/.test(String(tableComment?.body)),
   String(tableComment?.body))
-const commentUpload = captured.functions.find((f) => f.name === 'drive' && f.body instanceof FormData)?.body as FormData | undefined
+const commentUpload = captured.storage.find((s) => s.op === 'upload')
+const commentFile = table('attachments').find((a) => a.file_name === 'hero-sizes.png')
 const savedComment = table('comments').find((c) => String(c.body).includes('Size'))
-check('…then its file goes to Drive with the comment', commentUpload?.get('issue_id') === 'i-web-2' &&
-  !!savedComment && commentUpload?.get('comment_id') === savedComment.id, JSON.stringify([...(commentUpload?.entries() ?? [])]))
+check('…then its file is stored under the issue', commentUpload?.bucket === 'attachments' &&
+  !!commentUpload?.path.startsWith('i-web-2/') && commentUpload.path.endsWith('/hero-sizes.png'), JSON.stringify(commentUpload))
+check('…and recorded with the comment', !!savedComment && commentFile?.comment_id === savedComment.id &&
+  commentFile?.storage_path === commentUpload?.path && commentFile?.size_bytes === 3, JSON.stringify(commentFile))
 const withComment = dialog()?.querySelector('[role="group"][aria-label="Files with this comment"]')
 check('…and shows under the comment', withComment?.textContent?.includes('hero-sizes.png') &&
   [...dialog()!.querySelectorAll('table th')].some((th) => th.textContent?.includes('Size')))
@@ -247,16 +250,36 @@ const sub = lastInsert('issues')
 check('a sub-task is created under the issue', sub?.parent_id === 'i-web-2' && sub.type_id === 't-sub' && sub.title === 'Alt text', JSON.stringify(sub))
 check('…and listed', dialog()?.textContent?.includes('Alt text'))
 
-// Attachments go to Drive through the function
-await pickFile(new File(['png'], 'mock.png', { type: 'image/png' }), 'Attach files to the issue')
-const upload = captured.functions.filter((f) => f.name === 'drive' && f.body instanceof FormData).at(-1)?.body as FormData | undefined
-check('a file is sent to the drive function with its issue', upload?.get('issue_id') === 'i-web-2' && !upload.get('comment_id'))
+// Attachments: stored in the bucket, then a row names them
+await pickFile(new File(['png'], 'mock (1).png', { type: 'image/png' }), 'Attach files to the issue')
 await settle(100)
-check('…and listed once Drive has it', dialog()?.textContent?.includes('mock.png'))
+const upload = captured.storage.filter((s) => s.op === 'upload').at(-1)
+const mockFile = table('attachments').find((a) => a.file_name === 'mock (1).png')
+check('a file is stored under its issue, with a safe name', !!upload?.path.startsWith('i-web-2/') && upload.path.endsWith('/mock_1_.png'),
+  JSON.stringify(upload))
+check('…recorded with its own name, on the issue, with no comment', mockFile?.issue_id === 'i-web-2' && mockFile.comment_id === null &&
+  mockFile.storage_path === upload?.path, JSON.stringify(mockFile))
+check('…and listed', dialog()?.textContent?.includes('mock (1).png'))
 
-failNext('functions.drive', { message: 'Files can be at most 25 MB.' })
+failNext('storage.upload', { message: 'The object exceeded the maximum allowed size' })
 await pickFile(new File(['x'], 'big.mov', { type: 'video/quicktime' }), 'Attach files to the issue')
-check('the function’s refusal is shown', dialog()?.textContent?.includes('Files can be at most 25 MB.'))
+check('storage’s refusal is shown', await waitFor(() => !!dialog()?.textContent?.includes('big.mov: The object exceeded the maximum allowed size')))
+check('…and nothing is recorded', !table('attachments').some((a) => a.file_name === 'big.mov'))
+
+failNext('attachments.insert', { code: '42501', message: 'denied' })
+await pickFile(new File(['x'], 'denied.txt', { type: 'text/plain' }), 'Attach files to the issue')
+await settle(100)
+const deniedPath = captured.storage.filter((s) => s.op === 'upload').at(-1)?.path
+check('a file the database refuses is removed from storage again',
+  captured.storage.some((s) => s.op === 'remove' && s.path === deniedPath) && !table('attachments').some((a) => a.file_name === 'denied.txt'))
+
+// Removing one: the row, then its stored file
+await click(button('Remove mock (1).png', dialog()!))
+await click(button('Remove', [...document.querySelectorAll('[role="dialog"]')].at(-1) as HTMLElement))
+await settle(100)
+check('removing a file deletes its row', !table('attachments').some((a) => a.file_name === 'mock (1).png'))
+check('…then its stored file', captured.storage.some((s) => s.op === 'remove' && s.path === upload?.path))
+await waitFor(() => document.querySelectorAll('[role="dialog"]').length === 1)
 
 // Docs: link an existing one
 await click(button('Add doc', dialog()!))

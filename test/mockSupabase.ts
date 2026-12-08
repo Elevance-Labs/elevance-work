@@ -73,11 +73,11 @@ const TEST_LISTS = {
 const PROJECTS: Row[] = [
   // Every feature on: a Board and Cycles.
   { id: 'pr-web', key: 'WEB', name: 'Website', description: 'The marketing site', visibility: 'private',
-    lead_id: 'p-sara', color: '#3f51b5', issue_counter: 6, drive_folder_id: null, archived_at: null, created_at: at('2026-09-01'),
+    lead_id: 'p-sara', color: '#3f51b5', issue_counter: 6, archived_at: null, created_at: at('2026-09-01'),
     disabled_features: [], summary_widgets: null, test_counter: 3, test_run_counter: 2, cycle_weeks: 2, restricted_workflow: false, ...TEST_LISTS },
   // A board, no cycles.
   { id: 'pr-ops', key: 'OPS', name: 'Operations', description: '', visibility: 'open',
-    lead_id: 'p-amna', color: '#00897b', issue_counter: 2, drive_folder_id: null, archived_at: null, created_at: at('2026-09-02'),
+    lead_id: 'p-amna', color: '#00897b', issue_counter: 2, archived_at: null, created_at: at('2026-09-02'),
     disabled_features: ['cycles'], summary_widgets: null, test_counter: 0, test_run_counter: 0, cycle_weeks: 2, restricted_workflow: false, ...TEST_LISTS },
 ]
 
@@ -433,7 +433,13 @@ function insertDefaults(table: string, row: Row): Row {
     case 'release_approvers':
       return { ...row, decision: null, comment: '', decided_at: null, added_by: me()?.id, created_at: now }
     case 'documents':
-      return { issue_id: null, drive_file_id: null, ...row, created_by: me()?.id }
+      return { issue_id: null, ...row, created_by: me()?.id }
+    case 'attachments': {
+      // attachments_guard: the uploader, and size and type from the stored file.
+      const stored = storedObjects.get(`attachments/${row.storage_path}`)
+      return { comment_id: null, web_view_link: null, created_at: now, ...row, size_bytes: stored?.size ?? row.size_bytes,
+        mime_type: stored?.type ?? row.mime_type, uploaded_by: me()?.id }
+    }
     case 'project_statuses': {
       // project_statuses_guard: a new status gets a column of its own unless it's put in one.
       let columnId = row.column_id
@@ -544,6 +550,7 @@ export const captured = {
   deletes: [] as { table: string; filters: Filter[] }[],
   rpcs: [] as { name: string; args: Row | undefined }[],
   functions: [] as { name: string; body: unknown }[],
+  storage: [] as { op: 'upload' | 'remove'; bucket: string; path: string }[],
   channels: [] as string[],
   auth: [] as { call: string; options?: unknown }[],
   // Every database call, in order — for asserting sequence.
@@ -552,9 +559,12 @@ export const captured = {
 
 const failures = new Map<string, PgError>()
 
+/** Stored objects by bucket and path; what attachments_guard reads. */
+export const storedObjects = new Map<string, { bucket: string; type: string; size: number }>()
+
 /**
  * Make the next call matching `key` fail with `error`. Keys look like
- * `issues.insert`, `cycles.update`, `rpc.cycles_sync`, `functions.drive`.
+ * `issues.insert`, `cycles.update`, `rpc.cycles_sync`, `storage.upload`.
  */
 export function failNext(key: string, error: PgError) {
   failures.set(key, error)
@@ -649,6 +659,7 @@ export function reset() {
   }
   for (const c of db.test_cases) latestResult(c.id)
   for (const list of Object.values(captured)) list.length = 0
+  storedObjects.clear()
   realtime.length = 0
   failures.clear()
   Object.assign(googleCalendar, { connected: false, lapsed: false, events: [] })
@@ -921,7 +932,7 @@ const RPCS: Record<string, (args: Row) => unknown> = {
   project_create: ({ p_key, p_name, p_visibility, p_description, p_disabled_features }) => {
     const id = `new-${nextId++}`
     const p = { id, key: p_key, name: p_name, visibility: p_visibility ?? 'private', description: p_description ?? '',
-      lead_id: me()?.id, color: '#3f51b5', issue_counter: 0, drive_folder_id: null, archived_at: null, created_at: new Date().toISOString(),
+      lead_id: me()?.id, color: '#3f51b5', issue_counter: 0, archived_at: null, created_at: new Date().toISOString(),
       // Every feature off unless it says.
       disabled_features: p_disabled_features ?? ['board', 'cycles', 'timeline', 'calendar', 'tests', 'releases', 'docs'], summary_widgets: null, test_counter: 0, test_run_counter: 0, cycle_weeks: 2, restricted_workflow: false,
       ...structuredClone(TEST_LISTS) }
@@ -1055,35 +1066,41 @@ function rpc(name: string, args?: Row) {
 }
 
 // ---------------------------------------------------------------------------
-// Edge Functions (the browser calls `drive` and `google-calendar`)
+// Storage (the attachments bucket) and Edge Functions (`google-calendar`)
 // ---------------------------------------------------------------------------
 
-function drive(body: unknown): unknown {
-  if (body instanceof FormData) {
-    const file = body.get('file') as File
-    const row = { id: `new-${nextId++}`, issue_id: body.get('issue_id'), drive_file_id: `f-${nextId}`, file_name: file.name,
-      mime_type: file.type || 'application/octet-stream', size_bytes: file.size, web_view_link: `https://drive.google.com/file/d/f-${nextId}/view`,
-      uploaded_by: me()?.id, created_at: new Date().toISOString(), comment_id: body.get('comment_id') ?? null }
-    rowsIn('attachments').push(row)
-    return row
+function storageBucket(bucket: string) {
+  const fail = (op: string) => {
+    captured.calls.push(`storage.${op}`)
+    const error = takeFailure(`storage.${op}`)
+    return error ? { data: null, error: { message: error.message } } : null
   }
-  const b = body as Row
-  switch (b.action) {
-    case 'create_doc': {
-      const row = { id: `new-${nextId++}`, project_id: b.project_id, issue_id: b.issue_id ?? null, title: b.title, doc_type: b.doc_type,
-        url: `https://docs.google.com/document/d/d-${nextId}/edit`, drive_file_id: `d-${nextId}`, created_by: me()?.id, created_at: new Date().toISOString() }
-      rowsIn('documents').push(row)
-      return row
-    }
-    case 'delete_attachment':
-      db.attachments = rowsIn('attachments').filter((a) => a.id !== b.attachment_id)
-      return { ok: true }
-    case 'project_folder':
-      return { url: 'https://drive.google.com/drive/folders/folder-1' }
-    case 'download':
-      return new Blob(['x'], { type: 'image/png' })
-    default:
-      return null
+  return {
+    async upload(path: string, file: File, opts?: { contentType?: string }) {
+      captured.storage.push({ op: 'upload', bucket, path })
+      const failed = fail('upload')
+      if (failed) return failed
+      storedObjects.set(`${bucket}/${path}`, { bucket, type: opts?.contentType ?? file.type, size: file.size })
+      return { data: { path }, error: null }
+    },
+    async download(path: string) {
+      const failed = fail('download')
+      if (failed) return failed
+      const o = storedObjects.get(`${bucket}/${path}`)
+      return o ? { data: new Blob(['x'], { type: o.type }), error: null } : { data: null, error: { message: 'Object not found' } }
+    },
+    async createSignedUrl(path: string) {
+      const failed = fail('createSignedUrl')
+      if (failed) return failed
+      return { data: { signedUrl: `https://example.supabase.co/storage/v1/object/sign/${bucket}/${path}?token=t` }, error: null }
+    },
+    async remove(paths: string[]) {
+      captured.storage.push({ op: 'remove', bucket, path: paths.join(',') })
+      const failed = fail('remove')
+      if (failed) return failed
+      for (const path of paths) storedObjects.delete(`${bucket}/${path}`)
+      return { data: paths.map((name) => ({ name })), error: null }
+    },
   }
 }
 
@@ -1120,13 +1137,14 @@ export const supabase = {
     delete: () => new Query(name, 'delete'),
   }),
   rpc,
+  storage: { from: storageBucket },
   functions: {
     async invoke(name: string, { body }: { body: unknown }) {
       captured.functions.push({ name, body })
       captured.calls.push(`functions.${name}`)
       const error = takeFailure(`functions.${name}`)
       if (error) return { data: null, error: { message: error.message, context: { json: async () => ({ error: error.message }) } } }
-      return { data: name === 'drive' ? drive(body) : name === 'google-calendar' ? googleCalendarFn(body) : null, error: null }
+      return { data: name === 'google-calendar' ? googleCalendarFn(body) : null, error: null }
     },
   },
   channel(name: string): Channel {

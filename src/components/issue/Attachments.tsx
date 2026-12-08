@@ -1,6 +1,6 @@
-// An issue's files, kept in its project's Google Drive folder. Uploads and
-// removals go through the drive function; images preview through it too, so
-// they show without Drive cookies. Files added with a comment are listed
+// An issue's files, in the attachments storage bucket (lib/attachments).
+// Images show a thumbnail; a file opens through a short-lived link (an old
+// one in Google Drive opens there). Files added with a comment are listed
 // here as well as under their comment (AttachmentList is shared).
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -25,7 +25,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { useMe } from '../../auth/AuthProvider'
 import { can } from '../../lib/permissions'
 import { formatBytes, timeAgo } from '../../lib/constants'
-import { ATTACHMENT_MAX_BYTES, attachmentBlobUrl, deleteAttachment, isImage, tooBig, uploadFiles } from '../../lib/drive'
+import { ATTACHMENT_MAX_BYTES, attachmentBlobUrl, deleteAttachment, isImage, openAttachment, tooBig, uploadFiles } from '../../lib/attachments'
 import type { Attachment, ProjectRole } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { ConfirmDialog, Section } from '../common'
@@ -36,7 +36,7 @@ function Thumbnail({ attachment, size, onOpen }: { attachment: Attachment; size:
     let revoked = false
     let made: string | null = null
     if (isImage(attachment.mime_type)) {
-      attachmentBlobUrl(attachment.id).then((u) => {
+      attachmentBlobUrl(attachment).then((u) => {
         made = u
         if (!revoked) setUrl(u)
         else if (u) URL.revokeObjectURL(u)
@@ -46,7 +46,7 @@ function Thumbnail({ attachment, size, onOpen }: { attachment: Attachment; size:
       revoked = true
       if (made) URL.revokeObjectURL(made)
     }
-  }, [attachment.id, attachment.mime_type])
+  }, [attachment])
 
   const box = { width: size, height: size, borderRadius: 1, flexShrink: 0, bgcolor: 'action.hover', display: 'grid', placeItems: 'center' }
   return url ? (
@@ -57,7 +57,7 @@ function Thumbnail({ attachment, size, onOpen }: { attachment: Attachment; size:
   )
 }
 
-/** Files with a thumbnail, a Drive link and (for the uploader or a project admin) a remove button. */
+/** Files with a thumbnail, an open link and (for the uploader or a project manager) a remove button. */
 export function AttachmentList({
   attachments,
   role,
@@ -77,10 +77,14 @@ export function AttachmentList({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  async function open(a: Attachment) {
+    setError(await openAttachment(a))
+  }
+
   async function remove() {
     if (!removing) return
     setBusy(true)
-    const { error: e } = await deleteAttachment(removing.id)
+    const { error: e } = await deleteAttachment(removing)
     setBusy(false)
     if (e) return setError(e)
     onRemoved(removing.id)
@@ -95,7 +99,8 @@ export function AttachmentList({
           <Stack key={a.id} direction="row" spacing={dense ? 1 : 1.5} sx={{ alignItems: 'center' }}>
             <Thumbnail attachment={a} size={dense ? 32 : 48} onOpen={setPreview} />
             <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-              <MuiLink href={a.web_view_link} target="_blank" rel="noopener noreferrer" variant="body2" noWrap sx={{ display: 'block' }}>
+              <MuiLink component="button" type="button" variant="body2" noWrap onClick={() => open(a)}
+                sx={{ display: 'block', maxWidth: '100%', textAlign: 'left' }}>
                 {a.file_name}
               </MuiLink>
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
@@ -104,13 +109,13 @@ export function AttachmentList({
                 {!dense && a.comment_id && ' · in a comment'}
               </Typography>
             </Box>
-            <Tooltip title="Open in Google Drive">
-              <IconButton size="small" component="a" href={a.web_view_link} target="_blank" rel="noopener noreferrer" aria-label={`Open ${a.file_name} in Drive`}>
+            <Tooltip title={a.storage_path ? 'Open' : 'Open in Google Drive'}>
+              <IconButton size="small" aria-label={`Open ${a.file_name}`} onClick={() => open(a)}>
                 <OpenInNewIcon fontSize="small" />
               </IconButton>
             </Tooltip>
             {can.deleteAttachment(a.uploaded_by, me, role) && (
-              <Tooltip title="Remove (moves it to the Drive trash)">
+              <Tooltip title="Remove">
                 <IconButton size="small" aria-label={`Remove ${a.file_name}`} onClick={() => setRemoving(a)}>
                   <DeleteOutlineIcon fontSize="small" />
                 </IconButton>
@@ -129,7 +134,7 @@ export function AttachmentList({
         </DialogContent>
       </Dialog>
       <ConfirmDialog open={!!removing} title="Remove this file?" destructive confirmLabel="Remove" busy={busy}
-        message={`${removing?.file_name} goes to the Google Drive trash, where an admin can still restore it.`}
+        message={`${removing?.file_name} is deleted for good.`}
         onConfirm={remove} onClose={() => setRemoving(null)} />
     </>
   )
@@ -147,7 +152,7 @@ export function PendingFiles({ files, onChange, label = 'Attach files to the com
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
-      <Tooltip title="Attach files (kept in the project's Google Drive folder)">
+      <Tooltip title="Attach files">
         <IconButton size="small" aria-label="Attach files" onClick={() => input.current?.click()}>
           <AttachFileIcon fontSize="small" />
         </IconButton>
@@ -210,7 +215,7 @@ export default function Attachments({
     <Section
       title={`Attachments${attachments.length ? ` (${attachments.length})` : ''}`}
       action={editable && (
-        <Tooltip title="Add files (kept in the project's Google Drive folder)">
+        <Tooltip title="Add files (up to 25 MB each)">
           <Button size="small" startIcon={<AttachFileIcon />} onClick={() => input.current?.click()} disabled={!!uploading}>
             Attach
           </Button>
@@ -220,7 +225,7 @@ export default function Attachments({
       {fileInput}
       {uploading && (
         <Box sx={{ mb: 1 }}>
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>Uploading {uploading} to Drive…</Typography>
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>Uploading {uploading}…</Typography>
           <LinearProgress />
         </Box>
       )}

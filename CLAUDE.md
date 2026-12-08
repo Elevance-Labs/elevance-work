@@ -23,7 +23,7 @@ behaviour).
   rolled over by the database; past, current, one upcoming),
   **timeline** (epics), **releases** (rich-text notes on top, approvers
   who approve or reject, locked once approved; the Summary's outlook beside), **summary** (project intelligence: widgets a
-  project's admins choose, incl. the classic reports; no Reports tab), **docs** (Google Drive),
+  project's admins choose, incl. the classic reports; no Reports tab), **docs** (links to Google files; New opens Google's create page, then asks for the link),
   **project features** (Board, Cycles, Tests, Timeline, Calendar, Releases, Docs; all off for a new project; no project Issues tab: the workspace list filters by project),
   **workflow** (any status to any other, unless an admin restricts the moves: `status_transitions`, enforced by `issues_guard`),
   **tests** (each project's end-to-end test cases, `WEB-T12`, edited as a
@@ -113,8 +113,7 @@ behaviour).
   (its recorder's) deleted.
 - **Some rows are written only by Edge Functions (service role).**
   `calendar_connections` (no client grants at all: encrypted Google refresh
-  tokens, used only for their owner's own calendar), `attachments`,
-  `projects.drive_folder_id`, `releases.google_event_id`, documents with a `drive_file_id`, and
+  tokens, used only for their owner's own calendar), `releases.google_event_id`, and
   `issue_dev_links` (the `github` function; no client write grants),
   `test_runs` and the results in them, a case's script link, and cases or
   results named for a token's person (the `qa-api` function: the triggers
@@ -211,8 +210,8 @@ behaviour).
 | `src/lib/` | Pure rules and the Supabase client (see §6). |
 | `supabase/migrations/` | Ordered, timestamped changes, applied by `supabase db push`. |
 | `supabase/schema.sql` | The **whole current database** in one file. Kept in step with the migrations. |
-| `supabase/functions/` | Edge Functions: `drive`, `google-calendar`, `notify-chat`, `calendar-sync`, `github` (GitHub's webhook; its `parse.ts` is pure and read by the browser tests), `push-send` (Web Push; `webpush.ts` and `message.ts` are pure and read by the browser tests), `qa-api` (AI tools, the Playwright reporter and CI, by API token, no JWT: `mcp.ts` the MCP server and tool list, `ops.ts` the tools over a minimal `Db`, `markdown.ts` an issue as Markdown; all read by the browser tests, `ops` on the mock); `_shared/google.ts`. |
-| `scripts/` | `check-schema.sh`, `test-sql.sh`, `pg-sandbox.sh` (throwaway Postgres), `vapid-keys.mjs`. |
+| `supabase/functions/` | Edge Functions: `google-calendar`, `notify-chat`, `calendar-sync`, `github` (GitHub's webhook; its `parse.ts` is pure and read by the browser tests), `push-send` (Web Push; `webpush.ts` and `message.ts` are pure and read by the browser tests), `qa-api` (AI tools, the Playwright reporter and CI, by API token, no JWT: `mcp.ts` the MCP server and tool list, `ops.ts` the tools over a minimal `Db`, `markdown.ts` an issue as Markdown; all read by the browser tests, `ops` on the mock); `_shared/google.ts`. |
+| `scripts/` | `check-schema.sh`, `test-sql.sh` (both stub Supabase's auth and storage), `pg-sandbox.sh` (throwaway Postgres), `vapid-keys.mjs`. |
 | `test/` | Browser tests (jsdom + in-memory Supabase mock) and `test/sql/` (database tests). |
 | `.github/workflows/deploy.yml` | Lint, typecheck, tests, SQL tests, schema check, build, deploy. |
 
@@ -318,7 +317,8 @@ behaviour).
 - `calendar.ts` — month grid, week days, the day timeline's blocks (`timedBlocks`), issues dated in a range
   (`datedWithin`), merging meetings / epics / issues / releases / todos (`calendarItems`), the meeting now
   (`currentMeeting`), a meeting's day and when.
-- `drive.ts` — calls to the `drive` function (uploads, optionally for a comment); Google link kinds and preview URLs.
+- `attachments.ts` — issue files in Storage: upload then record (optionally for a comment), remove, thumbnail blobs, open by signed URL, safe storage names.
+- `googleDocs.ts` — Google link kinds, preview URLs, Google's "new file" pages (`NEW_DOC_URL`).
 - `googleCalendar.ts` — connecting your Google Calendar (extra OAuth consent),
   handing the grant over after the redirect, calls to `google-calendar`.
 - `richText.ts` — DOMPurify allow-list (mention spans, tables), mention ids, styles.
@@ -350,7 +350,7 @@ Full detail in `supabase/schema.sql`.
   email. Everyone signed in reads all; admins write; you may rename yourself;
   `issue_view` (dialog or side panel) only its owner sets (`profiles_guard`).
 - `projects` (+ `project_members` with `project_role`) — key immutable,
-  `issue_counter`, visibility, lead, colour, Drive folder, archived;
+  `issue_counter`, visibility, lead, colour, archived;
   `disabled_features` (checked: known names; `project_create` starts with all) and
   `summary_widgets` (keys' shape only; null = the default), both
   project admins'; `cycle_weeks` (1–8; a change re-dates the upcoming cycle);
@@ -384,9 +384,14 @@ Full detail in `supabase/schema.sql`.
   `issue_links`, `issue_watchers`, `comments`, `comment_reactions` (thumbs
   up / down, one per person per comment; anyone who reads the issue; only
   yours changed or removed; `comment_reactions_guard` stamps who and the
-  issue; notifies nobody; goes with the comment), `attachments` (a file added
-  with a comment names it, on the same issue; kept if the comment goes),
-  `documents`;
+  issue; notifies nobody; goes with the comment), `attachments` (an object
+  in the private `attachments` storage bucket at `<issue id>/…`, then a row
+  naming it; `attachments_guard` stamps the uploader, takes size and type
+  from the object, keeps a comment's files to your own comment; removed by
+  its uploader or a manager, row first, then the object, which storage
+  lets go only once no row names it; old rows keep a Google Drive link
+  instead; a file added with a comment names it, on the same issue; kept
+  if the comment goes), `documents` (links to Google files only);
   `issue_dev_links` — GitHub branches, commits and pull requests naming the
   issue's key; read through `can_view_issue`, written only by `github`.
 - `test_cases` — a project's end-to-end cases (`KEY-T<n>`), optionally an
@@ -463,11 +468,12 @@ Full detail in `supabase/schema.sql`.
 - GitHub: organisation webhook → `github` function (HMAC signature, no JWT)
   → keys found in branch names, commit messages, PR titles → upserts
   `issue_dev_links` for keys that are issues → issue view's Development.
-- Attachment / new doc / project folder: browser → `drive` function (user JWT)
-  → checks via user-scoped RPCs (`can_edit_issue`…; a comment's file also
-  needs the comment to be yours) → Drive (service account, shared drive) →
-  row written with service role. A comment's files upload after the
-  comment is inserted.
+- Attachment: browser → Supabase Storage (`attachments` bucket; storage
+  policies through `can_view_issue` / `can_edit_issue` on the path's issue)
+  → `attachments` row (`attachments_guard`) → images previewed by download,
+  files opened by a short-lived signed URL (`lib/attachments`). A comment's
+  files upload after the comment is inserted. No Google Drive anywhere:
+  docs are pasted links, New opens Google's own create page.
 - Pages talk to Supabase directly and turn Postgres errors into words via
   `errorMessage`.
 
@@ -480,7 +486,7 @@ Full detail in `supabase/schema.sql`.
   west of UTC; `test/mockSupabase.ts` replaces the client (fixtures, real
   filtering incl. `or` / `range` / `textSearch`, writes that stick, a few
   trigger mirrors, project visibility on select, recorded calls, `failNext`,
-  `functions.invoke`, channels). It does **not** enforce RLS — `test/sql/` does.
+  `functions.invoke`, `storage` (the attachments bucket, `storedObjects`), channels). It does **not** enforce RLS — `test/sql/` does.
   Router navigations are transitions: wait for the effect (`waitFor`), not a
   fixed delay. `mountApp` (`test/app.tsx`) loads every lazy page first; a
   new lazy page goes in `preloadAllPages`.

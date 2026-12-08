@@ -15,7 +15,8 @@ const { monthGrid, calendarItems, datedWithin, currentMeeting, itemsOn, weekStar
 const { EMPTY_FILTER, applyFilter, filterFromSearch, filterToSearch, filterToQuery, filterFromQuery, matchesFilter, issuesToCsv } =
   await import('../src/lib/filters')
 const { rankBetween, rankForIndex, parseIssueKey, normaliseLabels, activityLine } = await import('../src/lib/issues')
-const { docTypeFromUrl, embedUrl } = await import('../src/lib/drive')
+const { docTypeFromUrl, embedUrl } = await import('../src/lib/googleDocs')
+const { storageName } = await import('../src/lib/attachments')
 const { sanitizeHtml, mentionedIds, isBlankHtml } = await import('../src/lib/richText')
 const { releaseNotes, notesText, releaseCountdown, draftNotesHtml, htmlToPlainText, releaseApproval, approvalLabel } = await import('../src/lib/releases')
 const { roleIn, can, assignable, canApprove } = await import('../src/lib/permissions')
@@ -239,6 +240,10 @@ check('Google links are recognised by kind', docTypeFromUrl('https://docs.google
   docTypeFromUrl('http://docs.google.com/document/d/a') === null)
 check('…and previewed through /preview', embedUrl('https://docs.google.com/document/d/abc_123/edit#heading=h') === 'https://docs.google.com/document/d/abc_123/preview' &&
   embedUrl('https://drive.google.com/drive/folders/xyz') === null)
+
+check('a file name becomes a safe storage key', storageName('Screen Shot (2).png') === 'Screen_Shot_2_.png' &&
+  storageName('../../etc/passwd') === 'etc_passwd' && storageName('صورة.jpg') === 'jpg' && storageName('') === 'file',
+  [storageName('Screen Shot (2).png'), storageName('../../etc/passwd'), storageName('صورة.jpg')].join())
 
 // ---------------- rich text ----------------
 const dirty = '<p onclick="x()">Hi <span data-type="mention" data-id="11111111-1111-1111-1111-111111111111" data-label="Sara" class="mention">@Sara</span>' +

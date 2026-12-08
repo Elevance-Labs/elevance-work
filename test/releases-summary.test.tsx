@@ -1,4 +1,4 @@
-// Releases (planning, releasing, notes as a Google Doc), the project summary
+// Releases (planning, releasing, notes copied into a new Google Doc), the project summary
 // and its widgets (the old reports among them), and the project's docs.
 import { setupDom, reporter, text, button, click, dialog, type, choose, freezeToday, waitFor, menuItem, settleLazy, write, field } from './setup'
 setupDom()
@@ -59,12 +59,14 @@ await click(button('Save notes'))
 const savedNotes = captured.updates.find((u) => u.table === 'releases' && 'notes' in u.values)
 check('…and saved on the release', String(savedNotes?.values.notes).includes('A faster site.') && JSON.stringify(savedNotes?.filters) === '[["id","eq","rl-1"]]')
 check('…then shown on top', await waitFor(() => notesCard()?.textContent?.includes('A faster site.') && !!button('Edit notes')))
-await click(button('Save as Google Doc'))
-const docCall = captured.functions.find((f) => (f.body as { action?: string }).action === 'create_doc')
-const body = docCall?.body as { project_id: string; doc_type: string; html: string; title: string } | undefined
-check('…and can be saved as a Google Doc in the project folder', body?.project_id === 'pr-web' && body.doc_type === 'document' &&
-  body.html.includes('A faster site.') && body.html.includes('<h2>Bug fixes</h2>') && !body.html.includes('First public site') && body.title.includes('v1.0'),
-  JSON.stringify(body))
+const clipped: string[] = []
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { clipped.push(t) } } })
+opened.length = 0
+await click(button('Open in Google Docs'))
+check('…and are copied, then a new Google Doc opens to paste them into',
+  await waitFor(() => opened.at(-1) === 'https://docs.google.com/document/create') && clipped.length === 1 &&
+  clipped[0].includes('A faster site.') && clipped[0].includes('WEB-3 Fix the footer links') && !captured.functions.length,
+  JSON.stringify([opened, clipped]))
 check('with no approvers it needs no sign-off', approvalCard()?.dataset.approval === 'none')
 
 // Approvers: Sara (a member) and Omar (a viewer).
@@ -264,17 +266,17 @@ check('a project with no docs says so', text().includes('No documents yet.'))
 opened.length = 0
 await click(button('New'))
 await click(menuItem('Google Sheet'))
+check('New opens Google’s own page for a new Sheet in a tab', opened.length === 1 && opened[0] === 'https://docs.google.com/spreadsheets/create',
+  opened.join())
+check('…with nothing sent anywhere', !captured.functions.length && !table('documents').length)
+check('…and asks for the new file’s link', dialog()?.textContent?.includes('Link your new Google Sheet'))
+await type('Link', 'https://docs.google.com/spreadsheets/d/sheet_1/edit')
 await type('Title', 'Content plan')
-await click(button('Create in Drive', dialog()!))
-const sheet = captured.functions.find((f) => (f.body as { action?: string }).action === 'create_doc')?.body as Record<string, unknown> | undefined
-check('a new Google Sheet is made through the drive function', sheet?.doc_type === 'spreadsheet' && sheet.title === 'Content plan' &&
-  sheet.project_id === 'pr-web' && sheet.issue_id === null, JSON.stringify(sheet))
-check('…opened in a new tab', opened.length === 1 && opened[0].startsWith('https://docs.google.com/'), opened.join())
-check('…and listed', await waitFor(() => text().includes('Content plan')))
-
-await click(button('Drive folder'))
-check('the project’s Drive folder opens through the function', captured.functions.some((f) => (f.body as { action?: string }).action === 'project_folder'))
-check('…in a new tab', await waitFor(() => tab.location.href === 'https://drive.google.com/drive/folders/folder-1'), tab.location.href)
-check('…staying on the page', location.pathname === '/projects/WEB/docs')
+await click(button('Link', dialog()!))
+const sheet = table('documents').find((d) => d.title === 'Content plan')
+check('…then links it to the project', sheet?.doc_type === 'spreadsheet' && sheet.project_id === 'pr-web' && sheet.issue_id === null,
+  JSON.stringify(sheet))
+check('…and lists it', await waitFor(() => text().includes('Content plan')))
+check('there is no Drive folder button', !text().includes('Drive folder') && location.pathname === '/projects/WEB/docs')
 
 done()

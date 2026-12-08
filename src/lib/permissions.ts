@@ -42,7 +42,7 @@ export const can = {
   deleteComment: (authorId: string | null, me: Profile, role: ProjectRole | null) => authorId === me.id || manages(role),
   deleteAttachment: (uploadedBy: string | null, me: Profile, role: ProjectRole | null) =>
     uploadedBy === me.id || manages(role),
-  /** Files go with your own comments, if you may add files to the issue (the drive function checks both). */
+  /** Files go with your own comments, if you may add files to the issue (attachments_guard and the policies check both). */
   attachToComment: (authorId: string | null, me: Profile, role: ProjectRole | null) =>
     authorId === me.id && edits(role),
   deleteDoc: (createdBy: string | null, me: Profile, role: ProjectRole | null) => createdBy === me.id || manages(role),

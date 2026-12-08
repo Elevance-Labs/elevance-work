@@ -7,7 +7,7 @@ import DocsList from '../../components/DocsList'
 import { useProject } from './projectContext'
 
 // Every Google Doc, Sheet, Slides deck and Drive link of the project, its
-// issues' included. New ones are made in the project's shared Drive folder.
+// issues' included. Only the links are kept; the files stay in Google.
 export default function ProjectDocs() {
   const { project, role } = useProject()
   const [docs, setDocs] = useState<Doc[] | null>(null)
@@ -32,7 +32,7 @@ export default function ProjectDocs() {
   return (
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-        Specs, notes, sheets and decks for {project.name}. Anything made here lives in the project's folder in the shared Google Drive.
+        Links to the specs, notes, sheets and decks for {project.name}. The files stay in Google Drive; share them with the team there.
       </Typography>
       <DocsList projectId={project.id} docs={docs} role={role} onChange={setDocs} issueKeyOf={(id) => keys.get(id)} />
     </Paper>

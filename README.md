@@ -2,7 +2,7 @@
 
 The in-house work tracker for Elevance Labs: projects, issues (triage, a
 worklog, a board and cycles), releases, reports, a calendar, and personal todos and notes, connected
-to our Google Workspace (Drive for files and docs, Calendar for your meetings
+to our Google Workspace (links to Google Docs, Calendar for your meetings
 and the company's release dates, Chat for notifications). It replaces our Jira Software (free
 tier) and sits beside **Elevance Support** (`el-support`) and **Elevance
 People** (`el-people`), on the same stack.
@@ -27,10 +27,10 @@ People** (`el-people`), on the same stack.
 | **Worklog** | Two lists in rank order. **Triage**: what's been proposed; what a member adds lands here (sub-tasks go with their parent), for an admin or manager to **accept** (move it to the worklog, the board or a cycle) or **decline** (it's deleted). **Worklog**: accepted work waiting to be planned (also anything left on a Board or in Cycles that were turned off). Admins and managers drag between and within them, create inline, and push issues on to the **Board** or the **current or upcoming cycle**; members propose issues to Triage and set epics and flags. **Quick filters** narrow both lists: words, assignees' avatars, *Only my issues*, *Recently updated* (the last day), *Flagged*. The **Epics** panel (the Epics button, or press **E**; remembered per browser) lists the open epics with their progress (done epics on request), *Issues without epic* and *Create epic*: click one to filter the lists to it, or drop a row on it to move the row there. Each row shows its epic as a chip: click it (or use the row's menu) to change the epic, open it or remove it; each epic in the panel has an icon that opens it. Admins and managers **select** rows to move them together: click a row (Cmd/Ctrl-click to add or drop one, Shift-click for a range; on a touch screen tap, or use the checkboxes), then use the selection's bar (*Move to*, *Epic*, *Decline* for triage), a selected row's menu, or drag one of them: the rest follow. Esc clears the selection. |
 | **Tests** | Each project's **end-to-end test cases** as a sheet that works like Google Sheets: a key each (`WEB-T12`), a summary, description (the steps), expected result, **type** and **level** (from the project's lists), impacted areas, and the issue it was written for. Type into any cell (Enter saves and goes down, Tab goes right), type a summary in the last row to add a case, drag a row's number (or Alt+Shift+↑↓) to reorder, Cmd/Ctrl+Z to undo. **Copy and paste with Google Sheets** both ways: a block pasted over cells changes them, rows past the end become new cases, and a pasted **header row** (Summary, Steps, Expected result, Type, Level, Impacted areas, Status, Reason…) matches the columns by name, so a QA sheet comes in with one paste. **Results:** in the Status column press **P**, **F**, **B** or **S** (or the Mark buttons) to record pass, fail, blocked or skipped for every selected case, on the **environment** you pick (Local, Dev, Staging, Prod…); a fail or block asks why. Each case shows its latest result, who recorded it and when; its full history is a click away. Filter by type, level, status (or *not run*), area, issue and text, and **group by** type, level, impacted area or issue: each group has a header with its counts that folds it away, or selects its cases to mark them at once (a case with several areas is under each; a case moves only within its group). The filter and grouping are in the URL. Live as others edit. **On an issue**, its own cases, as the same sheet. **From AI tools, test reporters and CI**: QA working in a development repo with Claude Code (or any MCP or HTTP tool) read a ticket, save reviewed cases, link the Playwright tests that automate them and publish real runs, through the `qa-api` function and their own **API token** (see *QA automation* below). A **Runs** view lists each run (environment; a person's local run or the cloud's; repo, branch, commit; counts); a case shows the script that automates it (flagged once the case changes after it), and its history lists every result with its run and every change, marked *API* with the reason given. |
 | **Issues list** | Every issue you can see, filtered by project (a project has no Issues tab of its own; old `/projects/KEY/issues` links land here, filtered to it), type, status, assignee, priority, reporter, place (Triage, Worklog, Board, the current cycle, any or one cycle), release, labels, text, resolution, created / updated / due, flagged. The filter lives in the URL; **save** it by name, for yourself or shared, and **pin** any saved filter (yours or a shared one) to the navigation, under *Issues*: one click from anywhere. Pins are your own. CSV download. |
-| **Releases** | Plan versions (a release date is required, a start date optional), track progress, release (moving unfinished work on), **archive** any release (unarchiving puts it back as released or unreleased, as it was; archiving never skips its approval) or delete it. A release's page leads with its internal **description**, then its **release notes**, rich text written for people outside the team (public one day), started from a **draft of what is done** grouped by type; copy them as text or save them as a **Google Doc**. Its issues follow. Down the right: its status and dates, its **approval**, and its **outlook**: the Summary's release judgement (progress, time gone against work done, the forecast, what is unassigned, unestimated or blocked). On a phone the status and approval come first. **Approvals**: a project's managers name approvers (anyone who can see the project). Each approves or rejects once, a rejection saying why; the decision stands until approval is asked for again. Approved by everyone, the release is **locked**: its details, notes and approvers don't change until a manager asks for approval again. A release with approvers goes out only once all of them approved. **Adding an issue to the release or taking one out asks them all again.** The releases list shows where each one's approval stands. |
+| **Releases** | Plan versions (a release date is required, a start date optional), track progress, release (moving unfinished work on), **archive** any release (unarchiving puts it back as released or unreleased, as it was; archiving never skips its approval) or delete it. A release's page leads with its internal **description**, then its **release notes**, rich text written for people outside the team (public one day), started from a **draft of what is done** grouped by type; copy them as text, or **Open in Google Docs** (copies them with their formatting and opens a new Google Doc to paste into). Its issues follow. Down the right: its status and dates, its **approval**, and its **outlook**: the Summary's release judgement (progress, time gone against work done, the forecast, what is unassigned, unestimated or blocked). On a phone the status and approval come first. **Approvals**: a project's managers name approvers (anyone who can see the project). Each approves or rejects once, a rejection saying why; the decision stands until approval is asked for again. Approved by everyone, the release is **locked**: its details, notes and approvers don't change until a manager asks for approval again. A release with approvers goes out only once all of them approved. **Adding an issue to the release or taking one out asks them all again.** The releases list shows where each one's approval stands. |
 | **Summary** | Per project, what to act on rather than counts. Each widget loads by itself (only once it scrolls into view) and says so if it can't, without holding up the rest. **Next release** (most prominent): how much is done by issues and points, days left, the time gone against the work done, and a **forecast**: the team's weekly finished counts over the last eight weeks replayed 2,000 times against what is left, giving the date it is 50% and 85% likely to be done and the chance of making the release date. *On track* at 80% or more, *At risk* from 50%, *Off track* below, *Overdue* past the date; with less than three weeks of finished work it is *At risk* when more than 20 points more of its time than of its work has gone. Also what is unassigned, unestimated or blocked. **Cycle health** (with Cycles): the burndown, and the pace so far carried to the end date: *On track* if nothing would be left, *At risk* if up to 15% of the starting scope would, else *Will spill ~N*; a finished cycle says what *spilled* (rolled over); plus work added since it started and what the last cycle spilled. **Cycle time & throughput**: issues finished each week and the median time from first in progress to done, over 12 weeks. **Needs attention**: open work that is flagged (with its reason), blocked by an open issue, overdue, in progress longer than 85% of recent work took (two weeks until five things have finished), or in the current cycle or next release with nobody on it or no estimate. **Time in status**: per status, how many sit there now, how many passed through and how long they stayed (median and total), for the current cycle or a period; the slowest in-progress status is flagged as the bottleneck. **People**: per person, what they finished (issues, points), their **on-time** rate and cycle time, all time or a period. On time means done by the due date; with no due date, done within its cycle without ever rolling over; issues with neither aren't judged. **Leaderboard**: this cycle (without Cycles: the last 30 days), by points, then on-time rate. **Epics in progress**: progress against their dates (*Overdue*, *At risk* when time runs more than 20 points ahead of work, *On track*). **Recent activity**. Only *standard* issues count as work (epics and sub-tasks don't). Project admins **Customize** the summary for everyone: which widgets, in what order, or back to the default; the classic reports are widgets to add: **velocity** and the **cycle report** (with Cycles), **created vs resolved** and **cumulative flow**. |
 | **Project features** | A project's admins can turn off what it doesn't use (*Settings → Features*): **Board**, **Cycles**, **Tests**, **Timeline**, **Calendar**, **Releases**, **Docs**; Triage and the Worklog are always there. All start off for a new project. Off hides the tab for everyone (its address opens the summary) and changes no data; nothing new can be pushed onto a Board or into Cycles that are off (what's already there is listed in the worklog), and cycles don't move on while off (they catch up when turned back on). With **Tests** off, issues don't show their test cases either (tools can still record through `qa-api`). With **Releases** off the release field is hidden on issues (each keeps its value, back when it is turned on), and the release widget and release dates on the calendars go too. |
-| **Docs** | A project's Google Docs, Sheets and Slides: make new ones in the project's shared-drive folder, link existing ones, preview them in the app. Also per issue. |
+| **Docs** | Links to a project's Google Docs, Sheets, Slides and Drive files: **New** opens Google's own page for a new Doc, Sheet or Slides in a tab (made in your own Drive), then asks for its link; **Link existing** takes a pasted link. Preview them in the app, open them in Google. Only the link is kept; share the file with the team in Google. Also per issue. |
 | **Calendar** | Your **meetings**, from your own **Google Calendar** (read-only, visible only to you, connected by signing in), with what the app itself dates alongside: **epics** across their start to due dates, the **issues assigned to you** with a start or due date, **releases** and **your todos**. No cycles. Each is a layer you can turn off (remembered on this device), and the view can be narrowed to one project. A **week** by default (a day on phones) as a timeline of one-hour slots, like Google Calendar; or a **day** or **month**. **Clicking anything opens it in a dialog**: a meeting shows its details, guests and a Join button, with **your notes on it**; a release its dates and progress; a todo lets you tick it off or move it; an issue opens over the page. Nothing is created on the calendar: meetings are made in Google Calendar. |
 | **Project calendar** | Each project's **Calendar** tab: its releases and epics and your todos on it; its other dated issues and your meetings on request. |
 | **Todos** | Your **Inbox** and your own **lists** (make, rename, recolour, delete; a deleted list's todos go back to the Inbox), with **Today**, **Tomorrow** and **This week** beside them across every list (show the ones you want, remembered on this device). One line to add a todo, with icons for its **due day**, **issue**, **project**, **people** and **list** that turn into chips once set; it shows a spinner while saving and adds once however often Enter is pressed. A todo has a due day and an optional issue or project (an issue's todo is in its project). **Add people** to a todo: everyone on it sees it, edits it and ticks it off, and can add others, just like whoever made it; each of them files it in their own list (it starts in their Inbox). Only whoever made it can delete it; anyone else on it can **leave** it. |
@@ -177,17 +177,17 @@ yarn dev                  # http://localhost:5173
 
 ### 3. Google Workspace
 
-The three Edge Functions act as one **service account**. It needs no
-Workspace admin rights and no domain-wide delegation.
+`calendar-sync` acts as a **service account**. It needs no Workspace admin
+rights and no domain-wide delegation. (Issue files are kept in Supabase
+Storage, in the private `attachments` bucket the migrations make; nothing
+to set up.)
 
-1. In Google Cloud, enable the **Google Drive API** and **Google Calendar
-   API**, create a service account, and download a JSON key.
-2. **Drive**: make a shared drive (e.g. *Elevance Work*), add the service
-   account's email as **Content manager**, and make a folder in it for the
-   app. Its ID (the last part of its URL) is `DRIVE_ROOT_FOLDER_ID`. Each
-   project gets a subfolder on first use; each issue's files go in a
-   folder named by its key. Add the team to the shared drive (or set
-   `DRIVE_SHARE_DOMAIN`, below) so they can open what's there.
+1. In Google Cloud, enable the **Google Calendar API**, create a service
+   account, and download a JSON key.
+2. **Upgrading from the Drive version?** Remove the retired function and its
+   secrets: `supabase functions delete drive` and
+   `supabase secrets unset DRIVE_ROOT_FOLDER_ID DRIVE_SHARE_DOMAIN`. The
+   service account can leave the shared drive.
 3. **Calendar**: make a calendar for release dates (e.g. *Elevance Work*),
    share it with everyone in the organisation (*See all event details*) so
    they can add it, and with the service account (*Make changes to events*).
@@ -197,8 +197,6 @@ Workspace admin rights and no domain-wide delegation.
    ```bash
    supabase secrets set \
      GOOGLE_SERVICE_ACCOUNT="$(cat service-account.json)" \
-     DRIVE_ROOT_FOLDER_ID=<folder id> \
-     DRIVE_SHARE_DOMAIN=elevancelabs.com \
      GOOGLE_CALENDAR_ID=<calendar id> \
      FUNCTIONS_SHARED_SECRET=<a long random string> \
      GOOGLE_OAUTH_CLIENT_ID=<the Supabase Google provider's client id> \
@@ -208,21 +206,17 @@ Workspace admin rights and no domain-wide delegation.
      APP_ORIGIN=https://<its origin, for CORS>
    ```
 
-   `DRIVE_SHARE_DOMAIN` is optional: when set, new attachments are shared
-   with the domain as readers and new docs as writers, for people who
-   aren't members of the shared drive.
    `GOOGLE_TOKEN_KEY` encrypts the Google Calendar grants people give;
    changing it disconnects everyone (they connect again).
 5. Deploy the functions:
 
    ```bash
-   supabase functions deploy drive
    supabase functions deploy google-calendar
    supabase functions deploy notify-chat --no-verify-jwt
    supabase functions deploy calendar-sync --no-verify-jwt
    ```
 
-   `drive` and `google-calendar` are called by signed-in people. The other two are called only by
+   `google-calendar` is called by signed-in people. The other two are called only by
    the database, which authenticates with the shared secret instead of a
    user's token.
 6. Tell the database where the functions are (SQL editor). Until both
@@ -405,9 +399,7 @@ A database change is a new migration **and** the same end state in
   save makes one call to send them, however many people it reaches.
 - **Google is never in the way.** Chat and Calendar calls are queued by
   the database (pg_net) after the write succeeds; if Google is down, the
-  issue is still saved. Files and docs live in the shared drive: removing
-  an attachment moves it to the Drive trash, and unlinking a doc leaves the
-  file in place.
+  issue is still saved. Unlinking a doc leaves the file in Google Drive.
 - **Meetings live in Google Calendar.** The app keeps no calendar events of
   its own (it used to; a migration removed them, and their copies in the
   company calendar). It reads each person's own calendar, and pushes one
@@ -440,9 +432,12 @@ A database change is a new migration **and** the same end state in
   deleted (the database refuses otherwise); archiving unpins it, and an
   archived note is left out of search, Home and project tabs.
   Writing in a meeting's archived note brings it back.
-- **Attachments** are up to 25 MB each; bigger files belong in the
-  project's Drive folder, linked as a doc. Files added with a comment are
-  ordinary attachments: they go to the same Drive folder, show under the
+- **Attachments** are up to 25 MB each, kept in Supabase Storage (a
+  private bucket: only people who can see the issue can open them, through
+  a link that lasts five minutes). Removing one deletes it for good, as
+  does deleting its issue. Files attached before the move to Storage stay
+  in Google Drive and open there. Files added with a comment are
+  ordinary attachments: they show under the
   comment and in the issue's Attachments, and need the same rights (a
   project admin, manager or member; viewers can comment but not attach). You can add files
   only to your own comments; they upload once the comment is saved.

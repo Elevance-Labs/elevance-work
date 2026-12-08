@@ -3,9 +3,8 @@
 //
 // GOOGLE_SERVICE_ACCOUNT is the service account's JSON key, pasted whole into
 // the function secrets (`supabase secrets set GOOGLE_SERVICE_ACCOUNT="$(cat key.json)"`).
-// The account needs no Workspace admin rights: it is a member (Content
-// manager) of the shared drive that holds DRIVE_ROOT_FOLDER_ID, and has
-// "Make changes to events" on the shared calendar.
+// The account needs no Workspace admin rights: it has "Make changes to
+// events" on the shared calendar.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 
 interface ServiceAccount {
@@ -83,7 +82,7 @@ export const userClient = (authorization: string) =>
     global: { headers: { Authorization: authorization } },
   });
 
-// The browser calls `drive` from the app's origin.
+// The browser calls `google-calendar` from the app's origin.
 export const corsHeaders = {
   "Access-Control-Allow-Origin": Deno.env.get("APP_ORIGIN") ?? "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",

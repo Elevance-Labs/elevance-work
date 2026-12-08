@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/pg-sandbox.sh
 
-# Supabase's auth, Vault and pg_net, as far as the schema uses them. auth.uid()
+# Supabase's auth, Storage, Vault and pg_net, as far as the schema uses them. auth.uid()
 # and auth.jwt() read what t.login() set; net.http_post() only records the call.
 stubs=$(cat <<'SQL'
 create schema auth;
@@ -27,6 +27,13 @@ create function auth.jwt() returns jsonb language sql stable as
   $$ select coalesce(nullif(current_setting('test.jwt', true), '')::jsonb, '{}'::jsonb) $$;
 create function auth.role() returns text language sql stable as $$ select current_user::text $$;
 grant usage on schema auth to authenticated, anon;
+create schema storage;
+create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets (id),
+  name text, owner uuid, metadata jsonb, created_at timestamptz default now(), unique (bucket_id, name));
+alter table storage.objects enable row level security;
+grant usage on schema storage to authenticated;
+grant select, insert, delete on storage.objects to authenticated;
 create publication supabase_realtime;
 create schema vault;
 create table vault.decrypted_secrets (name text primary key, decrypted_secret text);

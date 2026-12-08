@@ -798,7 +798,7 @@ function Danger() {
         <Paper variant="outlined" sx={{ p: 2.5, borderColor: 'error.light' }}>
           <Typography variant="subtitle1" color="error">Delete this project</Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-            Deletes every issue, comment, cycle and release in it, for good. Its Drive folder and files stay in Google Drive.
+            Deletes every issue, comment, cycle and release in it, for good. Linked Google files stay in Google Drive.
           </Typography>
           <Button color="error" variant="outlined" onClick={() => setConfirming(true)}>Delete project</Button>
         </Paper>

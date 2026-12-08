@@ -1,6 +1,7 @@
-// Google Docs, Sheets, Slides and Drive links for a project or one issue:
-// make a new one in the project's Drive folder, link an existing one, preview
-// it here, open it in Google.
+// Google Docs, Sheets, Slides and Drive links for a project or one issue.
+// New opens Google's own page for a new file in a tab (it's made in the
+// person's own Drive), then asks for its link; Link existing takes a pasted
+// link. Only the link is kept; preview it here, open it in Google.
 import { useState } from 'react'
 import {
   Alert,
@@ -33,7 +34,7 @@ import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { can } from '../lib/permissions'
 import { DOC_TYPE_LABELS, errorMessage, timeAgo } from '../lib/constants'
-import { createDoc, docTypeFromUrl, embedUrl, type CreatableDocType } from '../lib/drive'
+import { NEW_DOC_URL, docTypeFromUrl, embedUrl, type CreatableDocType } from '../lib/googleDocs'
 import type { Doc, DocType, ProjectRole } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ConfirmDialog, FormDialog } from './common'
@@ -90,8 +91,8 @@ export default function DocsList({
   const me = useMe()
   const { profileById } = useWorkspace()
   const [menu, setMenu] = useState<HTMLElement | null>(null)
-  const [making, setMaking] = useState<CreatableDocType | null>(null)
-  const [linking, setLinking] = useState(false)
+  // Linking: true for a pasted link, or the kind just opened in Google with New.
+  const [linking, setLinking] = useState<boolean | CreatableDocType>(false)
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
@@ -99,17 +100,13 @@ export default function DocsList({
   const [preview, setPreview] = useState<Doc | null>(null)
   const [unlinking, setUnlinking] = useState<Doc | null>(null)
 
-  async function make() {
-    if (!making || !title.trim()) return setError('Give it a title.')
-    setBusy(true)
-    setError(null)
-    const { data, error: e } = await createDoc(projectId, title.trim(), making, issueId)
-    setBusy(false)
-    if (e || !data) return setError(e ?? 'Google Drive is not reachable right now.')
-    onChange([data, ...docs])
-    setMaking(null)
+  function openNew(type: CreatableDocType) {
+    setMenu(null)
+    window.open(NEW_DOC_URL[type], '_blank', 'noopener')
     setTitle('')
-    window.open(data.url, '_blank', 'noopener')
+    setUrl('')
+    setError(null)
+    setLinking(type)
   }
 
   async function link() {
@@ -139,6 +136,7 @@ export default function DocsList({
   }
 
   const embed = preview ? embedUrl(preview.url) : null
+  const made = typeof linking === 'string' ? linking : null
 
   return (
     <Box>
@@ -147,12 +145,12 @@ export default function DocsList({
           <Button size="small" variant={dense ? 'text' : 'outlined'} startIcon={<AddIcon />} onClick={(e) => setMenu(e.currentTarget)}>
             New
           </Button>
-          <Button size="small" startIcon={<LinkIcon />} onClick={() => { setLinking(true); setError(null) }}>
+          <Button size="small" startIcon={<LinkIcon />} onClick={() => { setLinking(true); setTitle(''); setUrl(''); setError(null) }}>
             Link existing
           </Button>
           <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
             {NEW.map((n) => (
-              <MenuItem key={n.type} onClick={() => { setMenu(null); setMaking(n.type); setError(null) }}>
+              <MenuItem key={n.type} onClick={() => openNew(n.type)}>
                 <ListItemIcon><DocIcon type={n.type} /></ListItemIcon>
                 {n.label}
               </MenuItem>
@@ -160,7 +158,7 @@ export default function DocsList({
           </Menu>
         </Stack>
       )}
-      {error && !making && !linking && <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 1 }}>{error}</Alert>}
+      {error && !linking && <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 1 }}>{error}</Alert>}
       {!docs.length && <Typography variant="body2" sx={{ color: 'text.secondary' }}>No documents yet.</Typography>}
       <Stack spacing={1}>
         {docs.map((d) => (
@@ -199,15 +197,13 @@ export default function DocsList({
         ))}
       </Stack>
 
-      <FormDialog open={!!making} title={`New ${making ? DOC_TYPE_LABELS[making] : ''}`} submitLabel="Create in Drive" busy={busy}
-        error={error} maxWidth="xs" onSubmit={make} onClose={() => setMaking(null)}>
-        <TextField label="Title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          It's made in the project's folder in the shared Google Drive and opens in a new tab.
-        </Typography>
-      </FormDialog>
-      <FormDialog open={linking} title="Link a Google file" submitLabel="Link" busy={busy} error={error} maxWidth="xs"
-        onSubmit={link} onClose={() => setLinking(false)}>
+      <FormDialog open={!!linking} title={made ? `Link your new ${DOC_TYPE_LABELS[made]}` : 'Link a Google file'} submitLabel="Link"
+        busy={busy} error={error} maxWidth="xs" onSubmit={link} onClose={() => setLinking(false)}>
+        {made && (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            It opened in a new tab, in your Google Drive. Name it there, then paste its link here to add it.
+          </Typography>
+        )}
         <TextField label="Link" autoFocus placeholder="https://docs.google.com/…" value={url} onChange={(e) => {
           setUrl(e.target.value)
           if (!title) {

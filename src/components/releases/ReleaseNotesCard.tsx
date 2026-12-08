@@ -1,7 +1,8 @@
 // A release's notes, at the top of its page: what shipped, written for people
 // outside the team (public one day; the description stays internal).
 // Managers write them, starting from a draft of what is done; once every
-// approver approved they are locked. Copy as text, or save as a Google Doc.
+// approver approved they are locked. Copy as text, or copy and open a new
+// Google Doc to paste them into.
 import { lazy, Suspense, useState } from 'react'
 import { Box, Button, Paper, Stack, Tooltip, Typography } from '@mui/material'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
@@ -9,7 +10,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined'
 import { supabase } from '../../lib/supabase'
 import { errorMessage } from '../../lib/constants'
-import { createDoc } from '../../lib/drive'
+import { NEW_DOC_URL } from '../../lib/googleDocs'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
 import { LOCKED_HINT, draftNotesHtml, notesHtml, notesText, type NotesSection } from '../../lib/releases'
 import type { Project, Release } from '../../lib/types'
@@ -34,7 +35,7 @@ export default function ReleaseNotesCard({ project, release, sections, canEdit, 
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [editorKey, setEditorKey] = useState(0)
-  const [busy, setBusy] = useState<'save' | 'doc' | null>(null)
+  const [busy, setBusy] = useState<'save' | null>(null)
   const written = !isBlankHtml(release.notes)
   const editable = canEdit && release.status !== 'archived'
 
@@ -70,15 +71,24 @@ export default function ReleaseNotesCard({ project, release, sections, canEdit, 
     }
   }
 
-  async function saveAsDoc() {
-    setBusy('doc')
+  // Copied with their formatting first (the new tab takes the focus a copy
+  // needs), then a new Google Doc opens to paste them into.
+  async function toGoogleDoc() {
     onError(null)
-    const { data, error } = await createDoc(project.id, `${project.name} ${release.name} release notes`, 'document', null,
-      notesHtml(project.name, release))
-    setBusy(null)
-    if (error || !data) return onError(error ?? 'Google Drive is not reachable right now.')
-    onNotice('Saved as a Google Doc in the project folder (see Docs).')
-    window.open(data.url, '_blank', 'noopener')
+    const html = notesHtml(project.name, release)
+    const text = notesText(project.name, release)
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        })])
+      } else await navigator.clipboard.writeText(text)
+    } catch {
+      return onError("Your browser didn't allow copying. Select the notes and copy them instead.")
+    }
+    window.open(NEW_DOC_URL.document, '_blank', 'noopener')
+    onNotice('Notes copied: paste them into the new Google Doc.')
   }
 
   const draftButton = sections.length > 0 && (
@@ -99,7 +109,11 @@ export default function ReleaseNotesCard({ project, release, sections, canEdit, 
             <Tooltip title="Copy as text">
               <Button size="small" startIcon={<ContentCopyIcon />} onClick={copy}>Copy</Button>
             </Tooltip>
-            {canSaveDoc && <Button size="small" onClick={saveAsDoc} loading={busy === 'doc'}>Save as Google Doc</Button>}
+            {canSaveDoc && (
+              <Tooltip title="Copies the notes and opens a new Google Doc to paste them into">
+                <Button size="small" onClick={toGoogleDoc}>Open in Google Docs</Button>
+              </Tooltip>
+            )}
           </>
         )}
         {!editing && editable && written && (

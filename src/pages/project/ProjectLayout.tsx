@@ -1,12 +1,10 @@
 // The frame around every project page: its header, its tabs, and the
 // project in context for the page below. A project you can't see doesn't
 // exist here, as it doesn't in the database.
-import { Suspense, useState } from 'react'
+import { Suspense } from 'react'
 import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router-dom'
-import { Alert, Button, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material'
-import AddToDriveIcon from '@mui/icons-material/AddToDrive'
+import { Alert, Stack, Tab, Tabs, Typography } from '@mui/material'
 import { can } from '../../lib/permissions'
-import { projectFolderUrl } from '../../lib/drive'
 import { featureOn, tabFeature } from '../../lib/projectFeatures'
 import type { ProjectFeature } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -19,8 +17,6 @@ export default function ProjectLayout() {
   const { pathname } = useLocation()
   const { projectByKey, roleOf } = useWorkspace()
   const project = projectByKey(key)
-  const [folderError, setFolderError] = useState<string | null>(null)
-  const [opening, setOpening] = useState(false)
 
   if (!project) {
     return (
@@ -51,34 +47,13 @@ export default function ProjectLayout() {
   if (off && !on(off)) return <Navigate to={base} replace />
   if (pathname === `${base}/settings` && !can.manageProject(role)) return <Navigate to={base} replace />
 
-  async function openFolder() {
-    setOpening(true)
-    setFolderError(null)
-    // Opened before the await so the browser doesn't treat it as a pop-up.
-    const tab = window.open('', '_blank')
-    const { data, error } = await projectFolderUrl(project!.id)
-    setOpening(false)
-    if (error || !data) {
-      tab?.close()
-      return setFolderError(error ?? 'Google Drive is not reachable right now.')
-    }
-    if (tab) tab.location.href = data.url
-    else window.location.href = data.url
-  }
-
   return (
     <ProjectContext.Provider value={{ project, role }}>
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap', rowGap: 1 }}>
         <ProjectAvatar project={project} size={36} />
         <Typography variant="h5" component="h1" noWrap sx={{ minWidth: 0, flexGrow: 1 }}>{project.name}</Typography>
-        <Tooltip title="Open the project's folder in the shared Google Drive">
-          <Button variant="outlined" startIcon={<AddToDriveIcon />} onClick={openFolder} loading={opening}>
-            Drive folder
-          </Button>
-        </Tooltip>
       </Stack>
       {project.archived_at && <Alert severity="info" sx={{ mb: 1 }}>This project is archived: it can be read, not changed.</Alert>}
-      {folderError && <Alert severity="error" onClose={() => setFolderError(null)} sx={{ mb: 1 }}>{folderError}</Alert>}
       <Tabs value={current?.to ?? false} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}>
         {tabs.map((t) => <Tab key={t.to} value={t.to} label={t.label} component={Link} to={t.to} />)}
       </Tabs>

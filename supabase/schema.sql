@@ -1,6 +1,6 @@
 -- Elevance Work: people, projects, issues (triage, worklog, board, cycles),
 -- releases, comments,
--- attachments and docs (Google Drive), notifications, the shared calendar,
+-- attachments (Supabase Storage) and linked Google docs, notifications, the shared calendar,
 -- todos and their lists, notes, saved filters, test cases and their results,
 -- and the hooks that reach Google Chat and Calendar.
 
@@ -178,8 +178,6 @@ create table public.projects (
   lead_id         uuid references public.profiles (id) on delete set null,
   color           text not null default '#3f51b5' check (color ~ '^#[0-9a-fA-F]{6}$'),
   issue_counter   integer not null default 0,
-  -- The project's folder in the shared drive, made by the drive function.
-  drive_folder_id text,
   archived_at     timestamptz,
   created_by      uuid references public.profiles (id) on delete set null,
   created_at      timestamptz not null default now(),
@@ -1346,28 +1344,32 @@ create table public.comment_reactions (
 );
 create index comment_reactions_issue_idx on public.comment_reactions (issue_id);
 
--- Files in the project's Drive folder. Written only by the drive function.
--- A file added with a comment names it; deleting the comment leaves the file
--- on the issue (and in Drive), just no longer with the comment.
+-- An issue's files: objects in the private `attachments` storage bucket at
+-- `<issue id>/<random>/<name>` (storage_path), written by the app after the
+-- upload; attachments_guard stamps the uploader and takes size and type from
+-- the object. Files from before (Google Drive) keep only their link
+-- (web_view_link). A file added with a comment names it; deleting the comment
+-- leaves the file on the issue, just no longer with the comment.
 create table public.attachments (
   id             uuid primary key default gen_random_uuid(),
   issue_id       uuid not null references public.issues (id) on delete cascade,
-  drive_file_id  text not null unique,
   file_name      text not null,
   mime_type      text not null,
   size_bytes     bigint not null,
-  web_view_link  text not null,
+  web_view_link  text,
   uploaded_by    uuid references public.profiles (id) on delete set null,
   created_at     timestamptz not null default now(),
   comment_id     uuid,
+  storage_path   text unique,
   constraint attachments_comment_fkey foreign key (comment_id, issue_id)
-    references public.comments (id, issue_id) on delete set null (comment_id)
+    references public.comments (id, issue_id) on delete set null (comment_id),
+  constraint attachments_where_check check (storage_path is not null or web_view_link is not null)
 );
 create index attachments_issue_idx on public.attachments (issue_id);
 create index attachments_comment_idx on public.attachments (comment_id) where comment_id is not null;
 
--- Google Docs, Sheets, Slides… made in the project's folder by the drive
--- function, or linked by anyone who can edit the project.
+-- Links to Google Docs, Sheets, Slides and Drive files, added by anyone who
+-- can edit the project (the files stay Google's).
 create table public.documents (
   id            uuid primary key default gen_random_uuid(),
   project_id    uuid not null references public.projects (id) on delete cascade,
@@ -1375,7 +1377,6 @@ create table public.documents (
   title         text not null check (length(trim(title)) between 1 and 200),
   url           text not null check (url ~ '^https://(docs|drive|sheets|slides|forms)\.google\.com/'),
   doc_type      public.doc_type not null default 'file',
-  drive_file_id text,
   created_by    uuid references public.profiles (id) on delete set null,
   created_at    timestamptz not null default now()
 );
@@ -2470,8 +2471,6 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is not null then
     new.created_by := public.current_profile_id();
-    -- Only the drive function records a file it made.
-    new.drive_file_id := null;
   end if;
   if new.issue_id is not null
      and not exists (select 1 from public.issues where id = new.issue_id and project_id = new.project_id) then
@@ -2485,6 +2484,61 @@ $$;
 create trigger documents_stamp
   before insert on public.documents
   for each row execute function public.documents_stamp();
+
+-- The issue a stored attachment belongs to: its path's first folder (null if
+-- that isn't an id).
+create function public.attachment_object_issue(p_name text)
+returns uuid language plpgsql immutable set search_path = '' as $$
+begin
+  return split_part(p_name, '/', 1)::uuid;
+exception when invalid_text_representation then
+  return null;
+end;
+$$;
+
+-- An object may be removed once no attachment names it (its row was deleted
+-- first, by its uploader or a manager), by whoever edits its issue, or by
+-- anyone once the issue itself is gone.
+create function public.attachment_object_removable(p_name text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select not exists (select 1 from public.attachments where storage_path = p_name)
+     and (public.can_edit_issue(public.attachment_object_issue(p_name))
+          or not exists (select 1 from public.issues where id = public.attachment_object_issue(p_name)));
+$$;
+
+create function public.attachments_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_meta jsonb;
+begin
+  if auth.uid() is not null then
+    new.uploaded_by := public.current_profile_id();
+    new.web_view_link := null;
+    if new.storage_path is null or public.attachment_object_issue(new.storage_path) is distinct from new.issue_id then
+      raise exception 'A file must be stored under its issue.' using errcode = '23514';
+    end if;
+    if new.comment_id is not null and not exists (
+      select 1 from public.comments where id = new.comment_id and author_id = new.uploaded_by
+    ) then
+      raise exception 'You can only add files to your own comments.' using errcode = '42501';
+    end if;
+  end if;
+  if new.storage_path is not null then
+    select metadata into v_meta from storage.objects where bucket_id = 'attachments' and name = new.storage_path;
+    if not found then
+      raise exception 'That file was not uploaded.' using errcode = '23514';
+    end if;
+    new.size_bytes := coalesce((v_meta ->> 'size')::bigint, new.size_bytes);
+    new.mime_type := coalesce(nullif(v_meta ->> 'mimetype', ''), new.mime_type);
+  end if;
+  new.file_name := left(trim(new.file_name), 255);
+  return new;
+end;
+$$;
+
+create trigger attachments_guard
+  before insert on public.attachments
+  for each row execute function public.attachments_guard();
 
 create function public.saved_filters_stamp()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -2951,8 +3005,9 @@ grant select, delete on public.comment_reactions to authenticated;
 grant insert (comment_id, kind) on public.comment_reactions to authenticated;
 grant update (kind) on public.comment_reactions to authenticated;
 
--- Written and removed only by the drive function (service role).
-grant select on public.attachments to authenticated;
+-- The app adds a row after uploading the file; attachments_guard fills the rest.
+grant select, delete on public.attachments to authenticated;
+grant insert (issue_id, file_name, mime_type, size_bytes, storage_path, comment_id) on public.attachments to authenticated;
 
 grant select, delete on public.documents to authenticated;
 grant insert (project_id, issue_id, title, url, doc_type) on public.documents to authenticated;
@@ -3011,6 +3066,7 @@ grant execute on function
   public.current_profile_id(), public.is_admin(), public.project_role_of(uuid),
   public.can_view_project(uuid), public.can_edit_project(uuid), public.can_admin_project(uuid),
   public.can_manage_project(uuid), public.can_view_issue(uuid), public.can_edit_issue(uuid),
+  public.attachment_object_issue(text), public.attachment_object_removable(text),
   public.bind_profile(), public.project_create(text, text, public.project_visibility, text, text[]),
   public.project_statuses_reorder(uuid, uuid[]), public.board_columns_reorder(uuid, uuid[]),
   public.project_workflow_save(uuid, boolean, jsonb),
@@ -3222,6 +3278,23 @@ create policy comment_reactions_delete on public.comment_reactions for delete to
 
 create policy attachments_select on public.attachments for select to authenticated
   using (public.can_view_issue(issue_id));
+create policy attachments_insert on public.attachments for insert to authenticated
+  with check (public.can_edit_issue(issue_id));
+create policy attachments_delete on public.attachments for delete to authenticated
+  using (uploaded_by = (select public.current_profile_id())
+         or public.can_manage_project((select i.project_id from public.issues i where i.id = issue_id)));
+
+-- The attachments bucket: whoever reads the issue reads its files, whoever
+-- edits it adds them; an object goes only once no attachment names it.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('attachments', 'attachments', false, 26214400)
+on conflict (id) do nothing;
+create policy attachments_objects_select on storage.objects for select to authenticated
+  using (bucket_id = 'attachments' and public.can_view_issue(public.attachment_object_issue(name)));
+create policy attachments_objects_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'attachments' and public.can_edit_issue(public.attachment_object_issue(name)));
+create policy attachments_objects_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'attachments' and public.attachment_object_removable(name));
 
 create policy documents_select on public.documents for select to authenticated
   using (public.can_view_project(project_id));
