@@ -141,6 +141,9 @@ select t.eq('a comment mentioning one watcher: still one call',
 select t.eq('…a mention for them, a comment for the other',
   (select string_agg(kind::text, ',' order by kind::text) from public.notifications), 'commented,mentioned');
 
+select t.login('amna');
+update public.issues set place = 'board' where title = 'Pushed';  -- where it can have a status
+select t.superuser();
 delete from net.calls;
 delete from public.notifications;
 select t.login('amna');

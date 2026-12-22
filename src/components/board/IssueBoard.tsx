@@ -43,6 +43,7 @@ import { BoardCard, WorklogRow, type MoveGroup } from '../IssueCard'
 import { StatusLozenge } from '../IssueBits'
 import AssigneeFilter from '../AssigneeFilter'
 import { useFlagMenu } from '../issue/flagging'
+import { useUnplanning } from '../issue/unplanning'
 import { useProject } from '../../pages/project/projectContext'
 
 // 'none': one set of columns on the board; groups by status in a list.
@@ -270,6 +271,7 @@ export default function IssueBoard({
   }
 
   const flags = useFlagMenu(setError)
+  const unplanning = useUnplanning()
   const movesFor = (i: Issue): MoveGroup[] => {
     if (!editable) return []
     const columnId = columnOf.get(i.status_id)
@@ -300,7 +302,7 @@ export default function IssueBoard({
         title: 'Send to',
         options: placeTargets(project, meta.cycles, level)
           .filter((t) => t.key !== placeKey(i))
-          .map((t) => ({ label: t.label, onSelect: () => send(i, placePatch(t)) })),
+          .map((t) => ({ label: t.label, onSelect: () => unplanning.ask([i], t.place, () => send(i, placePatch(t))) })),
       })
     }
     return groups
@@ -473,6 +475,7 @@ export default function IssueBoard({
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2 }}>{emptyText}</Typography>
       )}
       {flags.dialog}
+      {unplanning.dialog}
     </Box>
   )
 }

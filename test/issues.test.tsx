@@ -273,6 +273,34 @@ const deniedPath = captured.storage.filter((s) => s.op === 'upload').at(-1)?.pat
 check('a file the database refuses is removed from storage again',
   captured.storage.some((s) => s.op === 'remove' && s.path === deniedPath) && !table('attachments').some((a) => a.file_name === 'denied.txt'))
 
+// The viewer: images, text, CSV and PDF are shown; anything can be downloaded
+await pickFile(new File(['a,b\n"1,5",2'], 'rows.csv', { type: 'text/plain' }), 'Attach files to the issue')
+await pickFile(new File(['# Notes'], 'notes.md', { type: 'application/octet-stream' }), 'Attach files to the issue')
+await pickFile(new File(['%PDF'], 'spec.pdf', { type: 'application/pdf' }), 'Attach files to the issue')
+await pickFile(new File(['zip'], 'all.zip', { type: 'application/zip' }), 'Attach files to the issue')
+await waitFor(() => !!dialog()?.textContent?.includes('all.zip'))
+const preview = (kind: string) => document.querySelector<HTMLElement>(`[data-preview="${kind}"]`)
+await click(button('mock (1).png', dialog()!))
+check('an image opens in the viewer', await waitFor(() => preview('image')?.getAttribute('src') === 'blob:mock') && dialog()?.getAttribute('aria-label') === 'mock (1).png')
+check('…with a download', !!button('Download', dialog()!))
+await click(button('Next file', dialog()!))
+check('the arrows go to the next file: a CSV as a table', await waitFor(() => preview('csv')?.querySelectorAll('td').length === 2) && preview('csv')?.querySelector('td')?.textContent === '1,5',
+  preview('csv')?.innerHTML)
+await click(button('Next file', dialog()!))
+check('…Markdown as text', await waitFor(() => preview('text')?.textContent === '# Notes'))
+await click(button('Next file', dialog()!))
+check('…a PDF in the browser’s viewer', await waitFor(() => preview('pdf')?.tagName === 'IFRAME'))
+await click(button('Next file', dialog()!))
+check('…anything else has no preview, only a download', await waitFor(() => !!preview('none')?.textContent?.includes('No preview')) && !!button('Download', preview('none')!))
+let downloaded = ''
+const anchorClick = window.HTMLAnchorElement.prototype.click
+window.HTMLAnchorElement.prototype.click = function () { downloaded = this.download }
+await click(button('Download', preview('none')!))
+check('…which saves it under its own name', await waitFor(() => downloaded === 'all.zip'), downloaded)
+window.HTMLAnchorElement.prototype.click = anchorClick
+dialog()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+check('Esc closes the viewer, not the issue', await waitFor(() => !preview('none')) && !!dialog()?.textContent?.includes('all.zip'))
+
 // Removing one: the row, then its stored file
 await click(button('Remove mock (1).png', dialog()!))
 await click(button('Remove', [...document.querySelectorAll('[role="dialog"]')].at(-1) as HTMLElement))
@@ -393,8 +421,15 @@ const openDescription = () => click([...dialog()!.querySelectorAll('p')].find((p
 await openDescription()
 await write('Description', '<p>Half a thought</p>', dialog()!)
 check('a description being typed is kept in the browser', draftStored() === '<p>Half a thought</p>', String(draftStored()))
-await click(button('Close', dialog()!))
+// With its key code, as a browser sends it: the editor itself acts on that.
+const pressEsc = (el: Element) => el.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }))
+pressEsc(dialog()!.querySelector('.ProseMirror[aria-label="Description"]')!)
+check('Esc leaves the description, not the issue', await waitFor(() => !dialog()?.querySelector('.ProseMirror[aria-label="Description"]')) &&
+  !!dialog()?.querySelector('[data-draft]') && draftStored() === '<p>Half a thought</p>')
+await settle(100)
+pressEsc(document.activeElement!)
 await waitFor(() => !dialog())
+check('…the next Esc closes the issue', !dialog())
 check('…closing without saving sends nothing', !captured.updates.some((u) => u.table === 'issues'))
 await mountApp('/projects/WEB/issues?issue=WEB-2')
 await settleLazy()

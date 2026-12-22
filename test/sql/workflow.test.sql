@@ -1,7 +1,10 @@
 -- The workflow builder: which moves between statuses a project allows, who
 -- sets them, and issues held to them once the workflow is restricted.
 select t.login('sara');
-select t.new_issue('WEB', 'Moving through', 'Task');                    -- WEB-1 (in Triage, To Do)
+select t.new_issue('WEB', 'Moving through', 'Task');                    -- WEB-1
+select t.login('amna');
+update public.issues set place = 'board' where key = 'WEB-1';           -- on the Board, To Do
+select t.login('sara');
 select t.eq('a workflow starts open: any status to any other',
   t.rows($$update public.issues set status_id = t.status('WEB', 'Done') where key = 'WEB-1'$$), 1::bigint);
 update public.issues set status_id = t.status('WEB', 'To Do') where key = 'WEB-1';

@@ -9,12 +9,13 @@ import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
 import { LINK_LABELS, errorMessage } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, isDone } from '../../lib/issues'
+import { escapeTo } from '../../lib/search'
 import type { Issue, IssueLink, LinkKind, ProjectRole } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { emitIssueChange } from '../../workspace/issueEvents'
 import { useLayout } from '../layoutContext'
 import { PersonAvatar, Section } from '../common'
-import { FlagMark, IssueKey, StatusLozenge, TypeIcon } from '../IssueBits'
+import { FlagMark, IssueKey, IssueStatus, TypeIcon } from '../IssueBits'
 import { flaggedSx } from './flagging'
 import { useIssueHref } from '../useIssueHref'
 import { IssuePicker } from '../pickers'
@@ -33,7 +34,7 @@ function IssueRow({ issue, trailing }: { issue: Issue; trailing?: ReactNode }) {
         {issue.title}
       </Typography>
       <FlagMark issue={issue} />
-      <StatusLozenge status={status} />
+      <IssueStatus issue={issue} />
       <PersonAvatar person={profileById(issue.assignee_id)} size={22} tooltip />
       {trailing}
     </Stack>
@@ -102,7 +103,7 @@ export function Children({
         <Box component="form" sx={{ mt: 1 }} onSubmit={(e) => { e.preventDefault(); addSubtask() }}>
           <Stack direction="row" spacing={1}>
             <TextField autoFocus fullWidth placeholder="What needs to be done?" value={title} onChange={(e) => setTitle(e.target.value)}
-              slotProps={{ htmlInput: { 'aria-label': 'New sub-task', maxLength: 255 } }} onKeyDown={(e) => e.key === 'Escape' && setAdding(false)} />
+              slotProps={{ htmlInput: { 'aria-label': 'New sub-task', maxLength: 255 } }} onKeyDown={escapeTo(() => setAdding(false))} />
             <Button type="submit" variant="contained" loading={busy}>Create</Button>
             <Button onClick={() => setAdding(false)}>Done</Button>
           </Stack>

@@ -66,6 +66,13 @@ check('it reads only the cycle\'s issues',
 check('it listens for other people\'s changes', captured.channels.includes('board:pr-web:cy-1'))
 check('a column shows its count against its WIP limit', text().includes('1 / 2'))
 
+// A click anywhere on a card opens it, not only on its title.
+await click(column('In Progress')?.querySelector('[data-issue="WEB-2"]'))
+check('a click on a card opens the issue', await waitFor(() => location.search.includes('issue=WEB-2') && !!dialog()), location.search)
+await settleLazy()
+await click(button('Close', dialog()!))
+await waitFor(() => !dialog())
+
 await click(button('Move WEB-2'))
 check('a member\'s card menu moves it across the board, not elsewhere', menuItems().includes('In Review') && !menuItems().includes('Worklog'),
   menuItems())
@@ -134,6 +141,8 @@ await click(button('Move WEB-2'))
 check('…and a card\'s menu sends it elsewhere', menuItems().includes('Worklog') && menuItems().includes('Board') &&
   menuItems().includes('Cycle 2 (upcoming)') && !menuItems().includes('Cycle 1 (current)'), menuItems())
 await click(menuItem('Worklog'))
+// It had been started, so it asks (waiting.test.tsx).
+await click(button('Move to Worklog', dialog()!))
 check('…back to the worklog, leaving the cycle', JSON.stringify(lastUpdate('issues')?.values) === '{"place":"worklog","cycle_id":null}' &&
   await waitFor(() => !text().includes('Hero banner')), JSON.stringify(lastUpdate('issues')))
 
@@ -200,7 +209,7 @@ check('the worklog lists Triage, then the Worklog', await waitFor(() => !!list('
 check('…accepted work in the Worklog', !!list('Worklog')?.textContent?.includes('Pricing page') &&
   !!list('Worklog')?.textContent?.includes('Contact form'))
 check('…but not epics, sub-tasks, or what\'s planned', !list('Worklog')?.textContent?.includes('Launch the new site') &&
-  !text().includes('Headline copy') && !text().includes('Hero banner'))
+  !text().includes('Headline copy') && !list('Worklog')?.textContent?.includes('Hero banner'))
 check('…and Triage says what it is for', !!list('Triage')?.textContent?.includes('What members add lands here'))
 await click(button('Move WEB-5'))
 check('a member\'s row menu doesn\'t move it', !menuItems().includes('Board') && !menuItems().includes('Triage') && menuItems().includes('Add to epic…'),
@@ -343,6 +352,16 @@ reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/worklog')
 await waitFor(() => !!list('Worklog'))
+const listNames = () => [...document.querySelectorAll('[data-list]')].map((l) => l.getAttribute('data-list')).join()
+check('with Cycles on, the current and upcoming cycles sit between Triage and the Worklog', listNames() === 'Triage,Cycle 1,Cycle 2,Worklog', listNames())
+check('…each with its open issues; what\'s done is only counted', !!list('Cycle 1')?.textContent?.includes('Hero banner') &&
+  !list('Cycle 1')?.textContent?.includes('Fix the footer links') && !!list('Cycle 1')?.textContent?.includes('1 open issue, 1 done'), list('Cycle 1')?.textContent ?? '')
+check('…a cycle that\'s on isn\'t marked off', !text().includes('(off)'))
+check('…and a member plans nothing there', !button('Create issue', list('Cycle 1')!) && !labelled('Select WEB-2'))
+await click(button('Move WEB-2', list('Cycle 1')!))
+check('a member can\'t send an issue back to the worklog', !menuItem('Worklog') && !menuItem('Triage'), menuItems())
+document.querySelector('[role="menu"]')?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+await waitFor(() => !document.querySelector('[role="menu"]'))
 check('a member selects nothing (only admins and managers move issues)', !document.querySelector('[aria-label^="Select WEB-"]'))
 
 reset()
@@ -359,14 +378,18 @@ const updatesSince = (n: number) => captured.updates.filter((u) => u.table === '
 
 check('nothing is selected at first', !bar())
 await clickRow('WEB-5')
-check('a click on a row selects it', row('WEB-5')?.getAttribute('aria-selected') === 'true' && !!bar()?.textContent?.includes('1 issue selected'))
+check('a click on a row opens it, selecting nothing', await waitFor(() => location.search.includes('issue=WEB-5') && !!dialog()) && !bar(), location.search)
+await settleLazy()
+await click(button('Close', dialog()!))
+await waitFor(() => !dialog())
+await clickRow('WEB-5', { ctrlKey: true })
+check('Cmd/Ctrl-click selects a row', row('WEB-5')?.getAttribute('aria-selected') === 'true' && !!bar()?.textContent?.includes('1 issue selected'))
 await clickRow('WEB-6', { ctrlKey: true })
 check('Cmd/Ctrl-click adds another', !!bar()?.textContent?.includes('2 issues selected') && !!bar()?.textContent?.includes('4 points'),
   bar()?.textContent ?? '')
-await clickRow('WEB-5')
-check('a plain click selects only that one', !!bar()?.textContent?.includes('1 issue selected') && row('WEB-6')?.getAttribute('aria-selected') === 'false')
-await clickRow('WEB-5')
-check('…and clicking it again lets it go', !bar())
+await clickRow('WEB-6', { ctrlKey: true })
+await clickRow('WEB-5', { ctrlKey: true })
+check('…and again lets it go', !bar())
 
 await click(labelled('Select WEB-5'))
 await click(labelled('Select WEB-6'))
@@ -398,6 +421,18 @@ check('the bar puts them all under an epic', updatesSince(n0).length === 2 && up
 
 n0 = captured.updates.filter((u) => u.table === 'issues').length
 await click(button('Move to', bar()!))
+await click(menuItem('Cycle 2 (upcoming)'))
+check('…or plans them into a cycle, where they show, still selected', updatesSince(n0).length === 2 &&
+  updatesSince(n0).every((u) => u.values.place === 'cycle' && u.values.cycle_id === 'cy-2') && !!list('Cycle 2')?.textContent?.includes('Pricing page') &&
+  !list('Worklog')?.textContent?.includes('Pricing page') && !!bar()?.textContent?.includes('2 issues selected'), JSON.stringify(updatesSince(n0)))
+await click(button('Create issue', list('Cycle 2')!))
+await typeInto('New issue summary', 'Straight into the cycle', list('Cycle 2')!)
+await submit(labelled('New issue summary', list('Cycle 2')!))
+const inCycle = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.rows[0]
+check('an admin creates right in a cycle', inCycle?.place === 'cycle' && inCycle.cycle_id === 'cy-2' && !!list('Cycle 2')?.textContent?.includes('Straight into the cycle'), JSON.stringify(inCycle))
+
+n0 = captured.updates.filter((u) => u.table === 'issues').length
+await click(button('Move to', bar()!))
 await click(menuItem('Board'))
 check('…and pushes them on to the board', updatesSince(n0).length === 2 &&
   updatesSince(n0).every((u) => JSON.stringify(u.values) === '{"place":"board","cycle_id":null}') &&
@@ -407,7 +442,7 @@ reset()
 signInAs(PEOPLE.admin)
 await mountApp('/projects/WEB/worklog')
 await waitFor(() => !!row('WEB-5'))
-await clickRow('WEB-5')
+await clickRow('WEB-5', { ctrlKey: true })
 await clickRow('WEB-6', { shiftKey: true })
 check('Shift-click selects the range', !!bar()?.textContent?.includes('2 issues selected'))
 document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

@@ -396,7 +396,8 @@ function Workflow() {
     <Box sx={{ maxWidth: 720 }}>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
         The statuses issues move through, in order. Issues can move from any status to any other; the category decides what counts as done.
-        Each sits in one of the board's columns (several can share one).
+        Each sits in one of the board's columns (several can share one). Issues in Triage and the Worklog have no status: they take
+        the first {CATEGORY_LABELS.todo} one when they go to the board or a cycle.
       </Typography>
       {s.error && !editing && <Alert severity="error" sx={{ mb: 2 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
       <Paper variant="outlined">
@@ -436,7 +437,7 @@ function Workflow() {
         </TextField>
       </FormDialog>
       <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.name}?`} destructive confirmLabel="Delete" busy={s.busy} error={s.error}
-        message="Only a status no issue is in can be deleted: move its issues first."
+        message="Only a status no issue on the board or in a cycle is in can be deleted: move its issues first."
         onConfirm={async () => {
           if (deleting && await s.run(() => supabase.from('project_statuses').delete().eq('id', deleting.id))) {
             setDeleting(null)

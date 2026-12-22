@@ -8,7 +8,7 @@ import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined'
 import { formatDate, formatTime } from '../../lib/constants'
 import type { CalendarItem } from '../../lib/calendar'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
-import { FlagMark, PriorityIcon, StatusLozenge, TypeIcon } from '../IssueBits'
+import { FlagMark, IssueStatus, PriorityIcon, TypeIcon } from '../IssueBits'
 import { flaggedSx } from '../issue/flagging'
 import { useIssueHref } from '../useIssueHref'
 import type { Entry, TodoRow } from './useAgenda'
@@ -20,7 +20,7 @@ export default function AgendaRow({ entry, today, noted, onTick, onOpen }: {
   onTick: (t: TodoRow) => void
   onOpen: (item: CalendarItem) => void
 }) {
-  const { typeById, statusById } = useWorkspace()
+  const { typeById } = useWorkspace()
   const href = useIssueHref()
   const row = { alignItems: 'center', minHeight: 40, py: 0.5, px: 1, borderRadius: 1 } as const
 
@@ -67,7 +67,7 @@ export default function AgendaRow({ entry, today, noted, onTick, onOpen }: {
             {overdue ? `Issue overdue · due ${formatDate(i.due_date, false)}` : 'Issue due'}
           </Typography>
         </Box>
-        <Box sx={{ display: { xs: 'none', sm: 'block' } }}><StatusLozenge status={statusById(i.status_id)} /></Box>
+        <Box sx={{ display: { xs: 'none', sm: 'block' } }}><IssueStatus issue={i} /></Box>
         <PriorityIcon priority={i.priority} />
       </Stack>
     )

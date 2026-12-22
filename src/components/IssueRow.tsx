@@ -7,12 +7,12 @@ import { Box, Stack, Typography } from '@mui/material'
 import { formatDate, todayIso } from '../lib/constants'
 import type { Issue } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
-import { FlagMark, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
+import { FlagMark, IssueStatus, PriorityIcon, TypeIcon } from './IssueBits'
 import { flaggedSx } from './issue/flagging'
 import { useIssueHref } from './useIssueHref'
 
 export default function IssueRow({ issue: i, below }: { issue: Issue; below?: ReactNode }) {
-  const { typeById, statusById } = useWorkspace()
+  const { typeById } = useWorkspace()
   const href = useIssueHref()
   const late = !!i.due_date && i.due_date < todayIso()
   return (
@@ -33,7 +33,7 @@ export default function IssueRow({ issue: i, below }: { issue: Issue; below?: Re
           {late ? 'Overdue · ' : ''}{formatDate(i.due_date, false)}
         </Typography>
       )}
-      <Box sx={{ display: { xs: 'none', sm: 'block' } }}><StatusLozenge status={statusById(i.status_id)} /></Box>
+      <Box sx={{ display: { xs: 'none', sm: 'block' } }}><IssueStatus issue={i} /></Box>
       <PriorityIcon priority={i.priority} />
     </Stack>
   )

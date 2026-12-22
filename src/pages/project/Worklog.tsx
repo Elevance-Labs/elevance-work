@@ -1,12 +1,13 @@
 // The worklog: Triage (what's been proposed) above the Worklog (accepted,
-// waiting to be planned), each in rank order. Admins and managers accept or
+// waiting to be planned), with the current and upcoming cycles between them
+// when Cycles are on (their open issues), each in rank order. Admins and managers accept or
 // decline what's in Triage, order the worklog, and push issues on to the
 // Board or a cycle, by dragging, each row's menu, or a selection's bar;
 // everyone who edits proposes issues to Triage (issues_guard puts them
-// there). Quick filters narrow both lists; the Epics panel (as Jira's)
+// there). Quick filters narrow every list; the Epics panel (as Jira's)
 // filters by epic, and a row joins an epic by its chip, its menu, or being
-// dropped on the epic in the panel. Rows can be selected (click, Cmd/Ctrl,
-// Shift) and moved together.
+// dropped on the epic in the panel. A click opens a row; rows can be
+// selected (checkbox, Cmd/Ctrl or Shift-click) and moved together.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -52,11 +53,11 @@ import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined
 import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
-import { PLACE_LABELS, errorMessage, formatPoints } from '../../lib/constants'
-import { ISSUE_COLUMNS, byRank, categoryOf, isDone, sumPoints } from '../../lib/issues'
+import { PLACE_LABELS, errorMessage, formatDate, formatPoints } from '../../lib/constants'
+import { ISSUE_COLUMNS, byRank, categoryOf, isDone, sumPoints, waitsIn } from '../../lib/issues'
 import { isPlainKey } from '../../lib/search'
 import { featureOn } from '../../lib/projectFeatures'
-import { placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
+import { openCycles, placeKey, placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
 import {
   EMPTY_WORKLOG_FILTER,
   NO_EPIC,
@@ -76,14 +77,20 @@ import { emitIssueChange, useIssueChanges } from '../../workspace/issueEvents'
 import { ConfirmDialog, Loading } from '../../components/common'
 import { WorklogRow, type MoveGroup } from '../../components/IssueCard'
 import { useFlagMenu } from '../../components/issue/flagging'
+import { useUnplanning } from '../../components/issue/unplanning'
 import AssigneeFilter from '../../components/AssigneeFilter'
 import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/worklog/Epics'
 import { TypeIcon } from '../../components/IssueBits'
 import { useProject } from './projectContext'
 
-/** The page's two lists. */
-type ListId = 'triage' | 'worklog'
-const LISTS: ListId[] = ['triage', 'worklog']
+/** A list on the page, named as placeKey names where its issues are. */
+type ListId = 'triage' | 'worklog' | `cycle:${string}`
+const cycleOf = (list: ListId) => (list.startsWith('cycle:') ? list.slice(6) : null)
+/** The issue write that puts it in a list. */
+const listPatch = (list: ListId): Pick<Issue, 'place' | 'cycle_id'> => {
+  const cycle = cycleOf(list)
+  return cycle ? { place: 'cycle', cycle_id: cycle } : { place: list as 'triage' | 'worklog', cycle_id: null }
+}
 const listDropId = (list: ListId) => `list:${list}`
 const EPIC_DROP = epicDropId('')
 
@@ -116,7 +123,8 @@ function QuickChip({ label, on, onClick }: { label: string; on: boolean; onClick
   return <Chip label={label} clickable aria-pressed={on} color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} onClick={onClick} />
 }
 
-function CategoryCounts({ issues, categoryFor }: { issues: Issue[]; categoryFor: (i: Issue) => StatusCategory }) {
+// Points by status category; one count where nothing has a status (Triage, the Worklog).
+function CategoryCounts({ issues, categoryFor, waiting }: { issues: Issue[]; categoryFor: (i: Issue) => StatusCategory; waiting: boolean }) {
   const n = (c: StatusCategory) => sumPoints(issues.filter((i) => categoryFor(i) === c))
   // Light tint, dark tint.
   const chips: [StatusCategory, string, string, string][] = [
@@ -125,8 +133,8 @@ function CategoryCounts({ issues, categoryFor }: { issues: Issue[]; categoryFor:
   ]
   return (
     <Stack direction="row" spacing={0.5}>
-      {chips.map(([c, bg, darkBg, label]) => (
-        <Tooltip key={c} title={`${label}: ${formatPoints(n(c))} points`}>
+      {chips.slice(0, waiting ? 1 : 2).map(([c, bg, darkBg, label]) => (
+        <Tooltip key={c} title={`${waiting ? '' : `${label}: `}${formatPoints(n(c))} points`}>
           <Box sx={{ bgcolor: (t) => (t.palette.mode === 'dark' ? darkBg : bg), borderRadius: 5, px: 0.875, fontSize: 12, fontWeight: 600, minWidth: 22, textAlign: 'center', lineHeight: '20px' }}>
             {formatPoints(n(c))}
           </Box>
@@ -220,6 +228,7 @@ export default function Worklog() {
   const [dragging, setDragging] = useState<Issue | null>(null)
   const [declining, setDeclining] = useState<Issue[] | null>(null)
   const [busy, setBusy] = useState(false)
+  const unplanning = useUnplanning()
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).order('rank')
@@ -250,8 +259,11 @@ export default function Worklog() {
   const epicType = issueTypes.find((x) => x.level === 'epic' && !x.archived)
   const boardOn = featureOn(project, 'board')
   const cyclesOn = featureOn(project, 'cycles')
+  const cycles = cyclesOn && meta ? openCycles(meta.cycles) : []
+  const lists: ListId[] = ['triage', ...cycles.map((c): ListId => `cycle:${c.id}`), 'worklog']
 
-  // Which list a row is in: Triage holds whatever's proposed (epics too); the
+  // Which list a row is in: Triage holds whatever's proposed (epics too); a
+  // cycle its issues that aren't done (the Cycles tab has them all); the
   // Worklog the accepted issues, and those left on a Board or in cycles that
   // were turned off (nowhere else to see them). Sub-tasks go with their parent.
   const listOf = (i: Issue): ListId | null => {
@@ -259,6 +271,7 @@ export default function Worklog() {
     if (level === 'subtask' || categoryFor(i) === 'done') return null
     if (i.place === 'triage') return 'triage'
     if (level !== 'standard') return null
+    if (cycles.some((c) => c.id === i.cycle_id)) return `cycle:${i.cycle_id}`
     if (i.place === 'worklog' || (i.place === 'board' && !boardOn) || (i.place === 'cycle' && !cyclesOn)) return 'worklog'
     return null
   }
@@ -279,36 +292,42 @@ export default function Worklog() {
     } else if (changed) emitIssueChange(patches.size === 1 ? [...patches.keys()][0] : undefined)
   }
 
-  // Move issues (in this order) together into Triage or the Worklog, at
-  // `index` among what is there already.
-  async function move(group: Issue[], list: ListId, index: number | 'end') {
+  // Move issues (in this order) together into one of the lists, at
+  // `index` among what is there already (asking first if started work would
+  // lose its status).
+  function move(group: Issue[], list: ListId, index: number | 'end') {
+    unplanning.ask(group, listPatch(list).place, () => place(group, list, index))
+  }
+
+  async function place(group: Issue[], list: ListId, index: number | 'end') {
     if (!group.length) return
     const ids = group.map((i) => i.id)
-    const place = (rows: Issue[]) => {
+    const ranksIn = (rows: Issue[]) => {
       const rowsIn = listIn(rows, list)
       const others = rowsIn.length - rowsIn.filter((i) => ids.includes(i.id)).length
       return blockRanks(rowsIn, index === 'end' ? others : Math.min(index, others), ids)
     }
     let rows = all
-    let ranks = place(rows)
+    let ranks = ranksIn(rows)
     if (!ranks) {
       // Too close to split: renumber the project, then place them.
       await supabase.rpc('project_rerank', { p_project: project.id })
       const { data } = await supabase.from('issues').select('id, rank').eq('project_id', project.id)
       const fresh = new Map(((data ?? []) as { id: string; rank: number }[]).map((r) => [r.id, r.rank]))
       rows = all.map((i) => ({ ...i, rank: fresh.get(i.id) ?? i.rank }))
-      ranks = place(rows)
+      ranks = ranksIn(rows)
       if (!ranks) return load()
     }
-    const patches = new Map(group.map((i, k) => [i.id, { place: list, cycle_id: null, rank: ranks[k] } as Partial<Issue>]))
-    await saveEach(patches, rows, group.some((i) => i.place !== list))
+    const patches = new Map(group.map((i, k) => [i.id, { ...listPatch(list), rank: ranks[k] } as Partial<Issue>]))
+    await saveEach(patches, rows, group.some((i) => placeKey(i) !== list))
   }
 
   // On to the Board or a cycle (or back to Triage / the Worklog, at the top).
   async function send(group: Issue[], target: PlaceTarget) {
     if (target.place === 'triage' || target.place === 'worklog') return move(group, target.place, target.place === 'triage' ? 'end' : 0)
     await saveEach(new Map(group.map((i) => [i.id, placePatch(target)])), all, true)
-    setSelected((s) => s.filter((id) => !group.some((g) => g.id === id)))
+    // On the Board they're off this page; in a cycle they're still here.
+    if (target.place === 'board') setSelected((s) => s.filter((id) => !group.some((g) => g.id === id)))
   }
 
   // Put issues under an epic, or out of theirs (null).
@@ -350,7 +369,7 @@ export default function Worklog() {
   }
 
   // The selection: the selected rows the filters show, in list order.
-  const listed = LISTS.flatMap(inList)
+  const listed = lists.flatMap(inList)
   const picked = listed.filter((i) => selected.includes(i.id) && shown(i))
   // A selected row acts for the whole selection; any other row for itself.
   const groupOf = (i: Issue) => (picked.length > 1 && picked.some((p) => p.id === i.id) ? picked : [i])
@@ -384,6 +403,7 @@ export default function Worklog() {
   }
 
   const flags = useFlagMenu(setError)
+  const doneStatuses = statuses.filter((s) => s.category === 'done')
   const movesFor = (i: Issue): MoveGroup[] => {
     const group = groupOf(i)
     const many = group.length > 1
@@ -415,6 +435,16 @@ export default function Worklog() {
       })
     }
     if (canEdit) groups.push(flags.group(i))
+    // Not to be done after all, or done without being planned.
+    if (plans && group.every((g) => g.place === 'worklog')) {
+      groups.push({
+        title: many ? `Close ${group.length} issues as` : 'Close as',
+        options: doneStatuses.map((s) => ({
+          label: s.name,
+          onSelect: () => saveEach(new Map(group.map((g) => [g.id, { status_id: s.id }])), all, true),
+        })),
+      })
+    }
     if (plans && group.every((g) => g.place === 'triage')) {
       groups.push({ title: 'Triage', options: [{ label: many ? `Decline ${group.length} issues…` : 'Decline…', onSelect: () => setDeclining(group) }] })
     }
@@ -451,7 +481,7 @@ export default function Worklog() {
   async function quickCreate(list: ListId, title: string, typeId: string) {
     const last = inList(list).at(-1)
     const { data, error: e } = await supabase.from('issues')
-      .insert({ project_id: project.id, type_id: typeId, title, place: list, ...(last ? { rank: last.rank + 1 } : {}) })
+      .insert({ project_id: project.id, type_id: typeId, title, ...listPatch(list), ...(last ? { rank: last.rank + 1 } : {}) })
       .select(ISSUE_COLUMNS).single()
     if (e || !data) {
       setError(errorMessage(e))
@@ -470,7 +500,7 @@ export default function Worklog() {
   // A row's extra: its epic, and where it is when that's not this list (a
   // Board or cycles turned off).
   const extraOf = (i: Issue) => {
-    const away = i.place === 'board' || i.place === 'cycle'
+    const away = listOf(i) === 'worklog' && i.place !== 'worklog'
     return (
       <>
         {away && <Chip size="small" variant="outlined" label={`${placeName(i, meta.cycles)} (off)`} sx={{ height: 20 }} />}
@@ -484,20 +514,37 @@ export default function Worklog() {
     const visible = rows.filter(shown)
     const open = !collapsed.includes(list)
     const triage = list === 'triage'
+    const cycle = cycles.find((c) => c.id === cycleOf(list))
+    const name = cycle?.name ?? PLACE_LABELS[triage ? 'triage' : 'worklog']
+    const done = cycle ? all.filter((i) => i.cycle_id === cycle.id && levelOf(i) === 'standard' && categoryFor(i) === 'done').length : 0
     const empty = rows.length
       ? visible.length ? '' : 'No issues here match the filters.'
       : triage
         ? 'Nothing waiting. What members add lands here for an admin or manager to accept.'
-        : 'The worklog is empty.'
+        : cycle
+          ? done ? 'Everything in this cycle is done.' : `Nothing planned yet.${plans ? ' Drag issues here.' : ''}`
+          : 'The worklog is empty.'
     return (
-      <Paper key={list} variant="outlined" sx={{ mb: 2, overflow: 'hidden' }} data-list={PLACE_LABELS[list]}>
+      <Paper key={list} variant="outlined" sx={{ mb: 2, overflow: 'hidden' }} data-list={name}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 1, bgcolor: 'background.subtle', flexWrap: 'wrap', rowGap: 0.5 }}>
           <IconButton size="small" aria-label={open ? 'Collapse' : 'Expand'} onClick={() => setCollapsed((c) => (open ? [...c, list] : c.filter((x) => x !== list)))}>
             {open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
           </IconButton>
-          <Typography variant="subtitle2">{PLACE_LABELS[list]}</Typography>
+          {cycle ? (
+            <>
+              <Typography variant="subtitle2" component={Link} to={`/projects/${project.key}/cycles?cycle=${cycle.number}`}
+                sx={{ color: 'inherit', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
+                {name}
+              </Typography>
+              <Chip size="small" label={cycle.state === 'current' ? 'Current' : 'Upcoming'} color={cycle.state === 'current' ? 'primary' : 'default'}
+                variant="outlined" sx={{ height: 20 }} />
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                {formatDate(cycle.start_date, false)} – {formatDate(cycle.end_date, false)}
+              </Typography>
+            </>
+          ) : <Typography variant="subtitle2">{name}</Typography>}
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            ({rows.length} issue{rows.length === 1 ? '' : 's'})
+            ({rows.length} {cycle ? 'open ' : ''}issue{rows.length === 1 ? '' : 's'}{done > 0 && `, ${done} done`})
           </Typography>
           {triage && rows.length > 0 && plans && (
             <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
@@ -505,7 +552,7 @@ export default function Worklog() {
             </Typography>
           )}
           <Box sx={{ flexGrow: 1 }} />
-          <CategoryCounts issues={rows} categoryFor={categoryFor} />
+          <CategoryCounts issues={rows} categoryFor={categoryFor} waiting={!cycle && rows.every((i) => waitsIn(i.place))} />
         </Stack>
         {open && (
           <>
@@ -537,8 +584,6 @@ export default function Worklog() {
       onOpenEpic={() => narrow && togglePanel(false)} />
   )
   const bulkTargets = targetsFor(picked)
-  const onward = [boardOn && { to: 'board', label: 'Board' }, cyclesOn && { to: 'cycles', label: 'Cycles' }]
-    .filter((x): x is { to: string; label: string } => !!x)
 
   return (
     <Box>
@@ -557,12 +602,9 @@ export default function Worklog() {
         )}
         {filtered && <Button size="small" onClick={() => setFilter(EMPTY_WORKLOG_FILTER)}>Clear filters</Button>}
         <Box sx={{ flexGrow: 1 }} />
-        {onward.length > 0 && (
+        {boardOn && (
           <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
-            Planned work is on the{' '}
-            {onward.map((o, k) => (
-              <span key={o.to}>{k > 0 && ' and '}<Link to={`/projects/${project.key}/${o.to}`}>{o.label.toLowerCase()}</Link></span>
-            ))}
+            {cyclesOn ? 'Other planned' : 'Planned'} work is on the <Link to={`/projects/${project.key}/board`}>board</Link>
           </Typography>
         )}
         <Tooltip title={`${panelOpen ? 'Hide' : 'Show'} the epics panel (E)`}>
@@ -605,7 +647,7 @@ export default function Worklog() {
                 </Tooltip>
               </Paper>
             )}
-            {LISTS.map(section)}
+            {lists.map(section)}
           </Box>
         </Box>
         <DragOverlay>
@@ -639,6 +681,7 @@ export default function Worklog() {
         message="Declined issues are deleted, with their sub-tasks, comments and history. This can't be undone."
         onConfirm={decline} onClose={() => setDeclining(null)} />
       {flags.dialog}
+      {unplanning.dialog}
     </Box>
   )
 }

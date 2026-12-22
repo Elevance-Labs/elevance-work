@@ -695,8 +695,6 @@ check('the last thing done to an issue, in words',
     JSON.stringify(blockRanks([], 0, ['x'])) === '[1024]')
   check('…and asks for a rerank when there is no room', blockRanks([issue('a', { rank: 1 }), issue('b', { rank: 1 + 1e-7 })], 1, ['x', 'y']) === null)
   const order = ['a', 'b', 'c', 'd']
-  check('a click picks one, or lets the only one go', JSON.stringify(nextSelection(['a', 'b'], 'c', 'only', order, 'a')) === '["c"]' &&
-    JSON.stringify(nextSelection(['c'], 'c', 'only', order, 'c')) === '[]')
   check('Cmd/Ctrl adds or drops one', JSON.stringify(nextSelection(['a'], 'c', 'toggle', order, 'a')) === '["a","c"]' &&
     JSON.stringify(nextSelection(['a', 'c'], 'a', 'toggle', order, 'c')) === '["c"]')
   check('Shift adds the range from the last one picked', JSON.stringify(nextSelection(['d', 'b'], 'd', 'range', order, 'b')) === '["d","b","c"]' &&

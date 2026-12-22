@@ -51,6 +51,19 @@ export const isShortcut = (e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' 
   (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === key
 
 /**
+ * Esc in a field inside a dialog or the side panel: leaves the field and goes
+ * no further, so the next Esc is the dialog's. (The rich text editor acts on
+ * Esc itself: its `onEscape`.)
+ */
+export const escapeTo = (leave: () => void) =>
+  (e: Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'preventDefault' | 'stopPropagation'>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return
+    e.preventDefault()
+    e.stopPropagation()
+    leave()
+  }
+
+/**
  * Is this keydown the bare key (a page's one-letter shortcut, as Jira's E for
  * the epics panel)? Not with a modifier, not held down, and not while typing
  * or inside a dialog or menu, where the letter belongs to what has focus.

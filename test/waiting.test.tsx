@@ -1,0 +1,134 @@
+// Triage and the Worklog give work no status: what the lists, the issue and
+// its status field show instead, closing it there, and what happens on the
+// way to the Board and back.
+import { setupDom, reporter, text, button, click, choose, menuItem, freezeToday, waitFor, field, options, labelled } from './setup'
+setupDom()
+
+const { mountApp } = await import('./app')
+const { reset, signInAs, captured, table, PEOPLE, TODAY } = await import('./mockSupabase')
+const { EMPTY_FILTER, matchesFilter } = await import('../src/lib/filters')
+const { isWaiting, statusLabel } = await import('../src/lib/issues')
+type Issue = import('../src/lib/types').Issue
+type ProjectStatus = import('../src/lib/types').ProjectStatus
+
+const { check, done } = reporter()
+freezeToday(TODAY)
+
+const list = (name: string) => document.querySelector(`[data-list="${name}"]`)
+const row = (key: string) => document.querySelector(`[data-issue="${key}"]`)
+const lastUpdate = () => captured.updates.filter((u) => u.table === 'issues').at(-1)
+const updates = () => captured.updates.filter((u) => u.table === 'issues').length
+const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent).join()
+const stored = (id: string) => table('issues').find((i) => i.id === id)!
+const view = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => field('Status', d))
+const status = () => (view() ? field('Status', view()!) : null)
+const combo = () => status()?.querySelector('[role="combobox"]')
+const openStatus = async () => {
+  combo()?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  await waitFor(() => options().length > 0)
+}
+const confirming = () => [...document.querySelectorAll('[role="dialog"]')].find((d) => /to Worklog\?|to Triage\?/.test(d.textContent ?? '')) as HTMLElement | undefined
+
+// ---------------- the rule ----------------
+const todo = { id: 't', name: 'To Do', category: 'todo' } as ProjectStatus
+const finished = { id: 'd', name: 'Done', category: 'done' } as ProjectStatus
+check('open work in Triage or the Worklog waits: its place is its status',
+  isWaiting({ place: 'worklog' }, todo) && statusLabel({ place: 'triage' }, todo) === 'Triage' && statusLabel({ place: 'worklog' }, todo) === 'Worklog')
+check('…on the Board or in a cycle it has its own, and so does closed work anywhere',
+  statusLabel({ place: 'board' }, todo) === 'To Do' && statusLabel({ place: 'worklog' }, finished) === 'Done')
+const ctx = { me: 'p', statuses: [todo, finished], currentCycleIds: [] }
+const like = (extra: Partial<Issue>) => ({ status_id: 't', resolved_at: null, place: 'board', labels: [], ...extra }) as Issue
+check('a status filter leaves waiting work out, but “not started” doesn\'t',
+  matchesFilter(like({}), { ...EMPTY_FILTER, statuses: ['t'] }, ctx) && !matchesFilter(like({ place: 'worklog' }), { ...EMPTY_FILTER, statuses: ['t'] }, ctx) &&
+  matchesFilter(like({ place: 'worklog', status_id: 'd', resolved_at: 'x' }), { ...EMPTY_FILTER, statuses: ['d'] }, ctx) &&
+  matchesFilter(like({ place: 'worklog' }), { ...EMPTY_FILTER, categories: ['todo'] }, ctx))
+
+// ---------------- lists ----------------
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/worklog')
+await waitFor(() => !!list('Worklog')?.textContent?.includes('Pricing page'))
+check('the Worklog\'s rows show no status; a cycle\'s do', !row('WEB-5')?.textContent?.includes('To Do') && !!row('WEB-2')?.textContent?.includes('In Progress'))
+await click(button('Move WEB-5'))
+check('a manager closes work there from its menu', menuItems().includes('Done') && !menuItems().includes('In Progress'), menuItems())
+await click(menuItem('Done'))
+check('…and it leaves the Worklog', stored('i-web-5').status_id === 'st-web-done' && stored('i-web-5').place === 'worklog' &&
+  await waitFor(() => !list('Worklog')?.textContent?.includes('Pricing page')), JSON.stringify(lastUpdate()))
+await click(button('Move WEB-2'))
+check('work in a cycle isn\'t closed from here', !menuItems().includes('Done'), menuItems())
+let n = updates()
+await click(menuItem('Worklog'))
+check('sending started work back asks first, saying what it loses', await waitFor(() => !!confirming()) && !!confirming()?.textContent?.includes('Move WEB-2 to Worklog?') &&
+  !!confirming()?.textContent?.includes('In Progress') && updates() === n, confirming()?.textContent ?? '')
+await click(button('Cancel', confirming()!))
+check('…and leaves it alone if not', await waitFor(() => !confirming()) && updates() === n && stored('i-web-2').place === 'cycle')
+await click(button('Move WEB-2'))
+await click(menuItem('Worklog'))
+await waitFor(() => !!confirming())
+await click(button('Move to Worklog', confirming()!))
+check('…or moves it, without its status', await waitFor(() => !!list('Worklog')?.textContent?.includes('Hero banner')) &&
+  stored('i-web-2').status_id === 'st-web-todo' && !row('WEB-2')?.textContent?.includes('In Progress'))
+await click(button('Move WEB-6'))
+n = updates()
+await click(menuItem('Triage'))
+check('what has no status to lose just moves', await waitFor(() => updates() > n) && !confirming())
+
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/issues')
+await waitFor(() => text().includes('Pricing page'))
+const rowOf = (title: string) => [...document.querySelectorAll('tr')].find((r) => r.textContent?.includes(title))
+check('the issues list says where waiting work is, in place of a status', !!rowOf('Pricing page')?.textContent?.includes('Worklog') &&
+  !rowOf('Pricing page')?.textContent?.includes('To Do') && !!rowOf('Hero banner')?.textContent?.includes('In Progress'), rowOf('Pricing page')?.textContent ?? '')
+
+// ---------------- the issue ----------------
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB?issue=WEB-5')
+await waitFor(() => !!status())
+check('the issue\'s status field says where it waits', combo()?.textContent === 'Worklog' && !!status()?.textContent?.includes('No status until it’s planned'), status()?.textContent ?? '')
+await openStatus()
+check('…and offers only closing it', options().map((o) => o.textContent).join() === 'Worklog,Close asDone', options().map((o) => o.textContent).join())
+await click(options().find((o) => o.textContent === 'Close asDone')!)
+check('closing it gives it the done status', await waitFor(() => combo()?.textContent === 'Done') && lastUpdate()?.values.status_id === 'st-web-done')
+await openStatus()
+check('…and offers reopening', options().some((o) => o.textContent === 'Reopen inWorklog'), options().map((o) => o.textContent).join())
+await click(options().find((o) => o.textContent === 'Reopen inWorklog')!)
+check('…which leaves it waiting again', await waitFor(() => combo()?.textContent === 'Worklog') && stored('i-web-5').resolved_at === null)
+await choose('Place', 'Cycle 1 (current)', view()!)
+check('planned, it starts at the first To Do status, with the whole workflow', await waitFor(() => combo()?.textContent === 'To Do'))
+await openStatus()
+check('…each of the project\'s statuses offered', options().length === 4, options().map((o) => o.textContent).join())
+await click(options().find((o) => o.textContent === 'In Progress')!)
+await waitFor(() => combo()?.textContent === 'In Progress')
+await choose('Place', 'Worklog', view()!)
+check('moved back from the issue, it asks too', await waitFor(() => !!confirming()))
+await click(button('Move to Worklog', confirming()!))
+check('…and its status goes', await waitFor(() => combo()?.textContent === 'Worklog'))
+
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB?issue=WEB-1')
+await waitFor(() => !!status())
+check('an epic says how far its issues are', !!status()?.textContent?.includes('0 of 1 issues done'), status()?.textContent ?? '')
+
+reset()
+table('issues').find((i) => i.id === 'i-web-5')!.place = 'triage'
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB?issue=WEB-5')
+await waitFor(() => !!status())
+check('in Triage nothing is closed: it\'s accepted or declined', combo()?.textContent === 'Triage' && combo()?.getAttribute('aria-disabled') === 'true' &&
+  !!status()?.textContent?.includes('No status until it’s accepted'), status()?.textContent ?? '')
+
+reset()
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB?issue=WEB-5')
+await waitFor(() => !!status())
+check('a member doesn\'t close work in the Worklog', combo()?.textContent === 'Worklog' && combo()?.getAttribute('aria-disabled') === 'true')
+check('…but edits the rest', !!labelled('Story points', view()!) || !!field('Priority', view()!))
+await mountApp('/projects/WEB/worklog')
+await waitFor(() => !!button('Move WEB-5'))
+await click(button('Move WEB-5'))
+check('…nor from its menu', !menuItems().includes('Done'), menuItems())
+
+done()

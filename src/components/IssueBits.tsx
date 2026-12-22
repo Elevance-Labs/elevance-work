@@ -1,5 +1,5 @@
 // The small pieces every issue list draws: type and priority icons, the
-// status lozenge, the key, labels and points; a flagged issue's mark (its
+// status lozenge (or where work waits without one), the key, labels and points; a flagged issue's mark (its
 // tint is flaggedSx, in ./issue/flagging).
 import { Link } from 'react-router-dom'
 import { Box, Chip, Stack, Tooltip, Typography, type SxProps, type Theme } from '@mui/material'
@@ -17,8 +17,10 @@ import ScienceIcon from '@mui/icons-material/Science'
 import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import StarIcon from '@mui/icons-material/Star'
-import { CATEGORY_LABELS, PRIORITY_HEX, PRIORITY_LABELS, formatPoints } from '../lib/constants'
-import type { Issue, IssueIcon, IssuePriority, IssueType, ProjectStatus } from '../lib/types'
+import { CATEGORY_LABELS, PLACE_LABELS, PRIORITY_HEX, PRIORITY_LABELS, formatPoints } from '../lib/constants'
+import { isWaiting } from '../lib/issues'
+import type { Issue, IssueIcon, IssuePlace, IssuePriority, IssueType, ProjectStatus } from '../lib/types'
+import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { useIssueHref } from './useIssueHref'
 
 const ICONS: Record<IssueIcon, typeof BoltIcon> = {
@@ -79,36 +81,48 @@ const LOZENGE = {
   done: (t: Theme) => ({ bgcolor: '#dcfff1', color: '#216e4e', ...t.applyStyles('dark', { bgcolor: '#164b35', color: '#baf3db' }) }),
 }
 
+const lozenge = {
+  display: 'inline-block',
+  px: 0.75,
+  py: 0.125,
+  borderRadius: 0.75,
+  fontSize: 12,
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  letterSpacing: 0.2,
+  whiteSpace: 'nowrap',
+  maxWidth: '100%',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  verticalAlign: 'middle',
+} as const
+
 export function StatusLozenge({ status, sx }: { status: ProjectStatus | undefined; sx?: SxProps<Theme> }) {
   const category = status?.category ?? 'todo'
   return (
     <Tooltip title={CATEGORY_LABELS[category]}>
-      <Box
-        component="span"
-        sx={[
-          LOZENGE[category],
-          {
-            display: 'inline-block',
-            px: 0.75,
-            py: 0.125,
-            borderRadius: 0.75,
-            fontSize: 12,
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: 0.2,
-            whiteSpace: 'nowrap',
-            maxWidth: '100%',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            verticalAlign: 'middle',
-          },
-          ...(Array.isArray(sx) ? sx : [sx]),
-        ]}
-      >
+      <Box component="span" sx={[LOZENGE[category], lozenge, ...(Array.isArray(sx) ? sx : [sx])]}>
         {status?.name ?? '—'}
       </Box>
     </Tooltip>
   )
+}
+
+/** Where open work waits, in a status's place: outlined, as it isn't one. */
+export function WaitingLozenge({ place }: { place: IssuePlace }) {
+  return (
+    <Tooltip title="Not planned yet, so it has no status">
+      <Box component="span" sx={[lozenge, { color: 'text.secondary', boxShadow: (t) => `inset 0 0 0 1px ${t.palette.divider}` }]}>
+        {PLACE_LABELS[place]}
+      </Box>
+    </Tooltip>
+  )
+}
+
+/** An issue's status, or where it waits (Triage, the Worklog) until it has one. */
+export function IssueStatus({ issue }: { issue: Pick<Issue, 'place' | 'status_id'> }) {
+  const status = useWorkspace().statusById(issue.status_id)
+  return isWaiting(issue, status) ? <WaitingLozenge place={issue.place} /> : <StatusLozenge status={status} />
 }
 
 export function IssueKey({ issueKey, done, sx }: { issueKey: string; done?: boolean; sx?: SxProps<Theme> }) {

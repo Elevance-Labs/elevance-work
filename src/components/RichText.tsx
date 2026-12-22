@@ -197,6 +197,7 @@ export function RichTextEditor({
   minHeight = 140,
   autoFocus,
   onSubmit,
+  onEscape,
 }: {
   label: string
   value: string
@@ -208,16 +209,21 @@ export function RichTextEditor({
   autoFocus?: boolean
   // Ctrl/⌘+Enter.
   onSubmit?: () => void
+  // Esc, unless it only closed the @ list. It goes no further, so a dialog
+  // around the editor stays open.
+  onEscape?: () => void
 }) {
   const [suggest, setSuggest] = useState<SuggestState>(CLOSED)
   // The editor is built once; these refs keep its callbacks current.
   const suggestRef = useRef(suggest)
   const peopleRef = useRef(mentionables)
   const submitRef = useRef(onSubmit)
+  const escapeRef = useRef(onEscape)
   useEffect(() => {
     suggestRef.current = suggest
     peopleRef.current = mentionables
     submitRef.current = onSubmit
+    escapeRef.current = onEscape
   })
 
   const pick = (p: Profile) => suggestRef.current.command?.({ id: p.id, label: p.full_name })
@@ -282,6 +288,15 @@ export function RichTextEditor({
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && submitRef.current) {
           submitRef.current()
           return true
+        }
+        if (event.key === 'Escape') {
+          // The @ list's own Esc: left to it, but not to a dialog as well.
+          if (suggestRef.current.items.length) event.stopPropagation()
+          else if (escapeRef.current) {
+            event.stopPropagation()
+            escapeRef.current()
+            return true
+          }
         }
         return false
       },

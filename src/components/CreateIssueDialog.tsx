@@ -3,7 +3,7 @@ import { Alert, Checkbox, FormControlLabel, Grid, MenuItem, TextField, Typograph
 import { supabase } from '../lib/supabase'
 import { can, assignable } from '../lib/permissions'
 import { errorMessage } from '../lib/constants'
-import { ISSUE_COLUMNS, parentLevelFor } from '../lib/issues'
+import { ISSUE_COLUMNS, parentLevelFor, waitsIn } from '../lib/issues'
 import { sanitizeHtml, isBlankHtml } from '../lib/richText'
 import type { CustomValues, Issue, IssuePlace, IssuePriority } from '../lib/types'
 import { featureOn } from '../lib/projectFeatures'
@@ -115,7 +115,8 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
         release_id: (releasesOn && releaseId) || null,
         parent_id: parent?.id ?? null,
         custom,
-        ...(defaults.statusId ? { status_id: defaults.statusId } : {}),
+        // In Triage or the Worklog it has no status.
+        ...(defaults.statusId && (target ? !waitsIn(target.place) : level === 'subtask') ? { status_id: defaults.statusId } : {}),
       })
       .select(ISSUE_COLUMNS)
       .single()

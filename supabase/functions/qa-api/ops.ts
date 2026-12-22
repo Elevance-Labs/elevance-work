@@ -204,7 +204,8 @@ export class Ops {
       project: { key: p.key, name: p.name },
       title: issue.title,
       type: type?.name ?? null,
-      status: status?.name ?? null,
+      // In Triage or the Worklog, open work has no status: where it waits stands for it.
+      status: !issue.resolved_at && issue.place === "triage" ? "Triage" : !issue.resolved_at && issue.place === "worklog" ? "Worklog" : status?.name ?? null,
       priority: issue.priority,
       assignee: assignee?.full_name ?? null,
       epic: parent ? { key: parent.key, title: parent.title } : null,

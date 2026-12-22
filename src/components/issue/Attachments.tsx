@@ -1,6 +1,6 @@
 // An issue's files, in the attachments storage bucket (lib/attachments).
-// Images show a thumbnail; a file opens through a short-lived link (an old
-// one in Google Drive opens there). Files added with a comment are listed
+// Images show a thumbnail; a file opens in the viewer (AttachmentViewer) and
+// can be downloaded (an old one in Google Drive opens there). Files added with a comment are listed
 // here as well as under their comment (AttachmentList is shared).
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -8,8 +8,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
-  DialogContent,
   IconButton,
   LinearProgress,
   Link as MuiLink,
@@ -18,19 +16,20 @@ import {
   Typography,
 } from '@mui/material'
 import AttachFileIcon from '@mui/icons-material/AttachFile'
-import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
+import DownloadIcon from '@mui/icons-material/FileDownloadOutlined'
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { useMe } from '../../auth/AuthProvider'
 import { can } from '../../lib/permissions'
 import { formatBytes, timeAgo } from '../../lib/constants'
-import { ATTACHMENT_MAX_BYTES, attachmentBlobUrl, deleteAttachment, isImage, openAttachment, tooBig, uploadFiles } from '../../lib/attachments'
+import { ATTACHMENT_MAX_BYTES, attachmentBlobUrl, deleteAttachment, downloadAttachment, isImage, openAttachment, tooBig, uploadFiles } from '../../lib/attachments'
 import type { Attachment, ProjectRole } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { ConfirmDialog, Section } from '../common'
+import AttachmentViewer from './AttachmentViewer'
 
-function Thumbnail({ attachment, size, onOpen }: { attachment: Attachment; size: number; onOpen: (url: string) => void }) {
+function Thumbnail({ attachment, size, onOpen }: { attachment: Attachment; size: number; onOpen: () => void }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let revoked = false
@@ -50,7 +49,7 @@ function Thumbnail({ attachment, size, onOpen }: { attachment: Attachment; size:
 
   const box = { width: size, height: size, borderRadius: 1, flexShrink: 0, bgcolor: 'action.hover', display: 'grid', placeItems: 'center' }
   return url ? (
-    <Box component="button" type="button" aria-label={`Preview ${attachment.file_name}`} onClick={() => onOpen(url)}
+    <Box component="button" type="button" aria-label={`Preview ${attachment.file_name}`} onClick={onOpen}
       sx={{ ...box, p: 0, border: 0, cursor: 'zoom-in', background: `center / cover no-repeat url(${url})` }} />
   ) : (
     <Box sx={box}><InsertDriveFileOutlinedIcon fontSize={size < 40 ? 'small' : 'medium'} sx={{ color: 'text.secondary' }} /></Box>
@@ -72,13 +71,14 @@ export function AttachmentList({
 }) {
   const me = useMe()
   const { profileById } = useWorkspace()
-  const [preview, setPreview] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<string | null>(null)
   const [removing, setRemoving] = useState<Attachment | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function open(a: Attachment) {
-    setError(await openAttachment(a))
+    if (a.storage_path) setViewing(a.id)
+    else setError(await openAttachment(a))
   }
 
   async function remove() {
@@ -97,7 +97,7 @@ export function AttachmentList({
       <Stack spacing={dense ? 0.75 : 1}>
         {attachments.map((a) => (
           <Stack key={a.id} direction="row" spacing={dense ? 1 : 1.5} sx={{ alignItems: 'center' }}>
-            <Thumbnail attachment={a} size={dense ? 32 : 48} onOpen={setPreview} />
+            <Thumbnail attachment={a} size={dense ? 32 : 48} onOpen={() => open(a)} />
             <Box sx={{ minWidth: 0, flexGrow: 1 }}>
               <MuiLink component="button" type="button" variant="body2" noWrap onClick={() => open(a)}
                 sx={{ display: 'block', maxWidth: '100%', textAlign: 'left' }}>
@@ -109,11 +109,19 @@ export function AttachmentList({
                 {!dense && a.comment_id && ' · in a comment'}
               </Typography>
             </Box>
-            <Tooltip title={a.storage_path ? 'Open' : 'Open in Google Drive'}>
-              <IconButton size="small" aria-label={`Open ${a.file_name}`} onClick={() => open(a)}>
-                <OpenInNewIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            {a.storage_path ? (
+              <Tooltip title="Download">
+                <IconButton size="small" aria-label={`Download ${a.file_name}`} onClick={async () => setError(await downloadAttachment(a))}>
+                  <DownloadIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : (
+              <Tooltip title="Open in Google Drive">
+                <IconButton size="small" aria-label={`Open ${a.file_name}`} onClick={() => open(a)}>
+                  <OpenInNewIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
             {can.deleteAttachment(a.uploaded_by, me, role) && (
               <Tooltip title="Remove">
                 <IconButton size="small" aria-label={`Remove ${a.file_name}`} onClick={() => setRemoving(a)}>
@@ -125,14 +133,7 @@ export function AttachmentList({
         ))}
       </Stack>
       {error && <Alert severity="error" onClose={() => setError(null)} sx={{ mt: 1 }}>{error}</Alert>}
-      <Dialog open={!!preview} onClose={() => setPreview(null)} maxWidth="lg">
-        <IconButton aria-label="Close" onClick={() => setPreview(null)} sx={{ position: 'absolute', top: 8, right: 8, bgcolor: 'background.paper' }}>
-          <CloseIcon />
-        </IconButton>
-        <DialogContent sx={{ p: 1 }}>
-          {preview && <Box component="img" src={preview} alt="" sx={{ maxWidth: '100%', maxHeight: '85vh', display: 'block' }} />}
-        </DialogContent>
-      </Dialog>
+      <AttachmentViewer files={attachments.filter((a) => a.storage_path)} openId={viewing} onOpen={setViewing} onClose={() => setViewing(null)} />
       <ConfirmDialog open={!!removing} title="Remove this file?" destructive confirmLabel="Remove" busy={busy}
         message={`${removing?.file_name} is deleted for good.`}
         onConfirm={remove} onClose={() => setRemoving(null)} />

@@ -201,7 +201,10 @@ export function parseCell(col: SheetColumn, text: string, ctx: ParseContext): Pa
  * break or a quote comes quoted ("…", quotes doubled), as Google Sheets and
  * Excel write it.
  */
-export function parseTsv(text: string): string[][] {
+export const parseTsv = (text: string) => parseDelimited(text, '\t')
+
+/** The same with any separator: a comma for a CSV file. */
+export function parseDelimited(text: string, separator: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
@@ -228,7 +231,7 @@ export function parseTsv(text: string): string[][] {
         quoted += s[j++]
       }
       // Only a real quoted cell if the quote closes at the cell's end.
-      if (closed && (j + 1 >= s.length || s[j + 1] === '\t' || s[j + 1] === '\n')) {
+      if (closed && (j + 1 >= s.length || s[j + 1] === separator || s[j + 1] === '\n')) {
         cell = quoted
         i = j + 1
         atCellStart = false
@@ -236,7 +239,7 @@ export function parseTsv(text: string): string[][] {
       }
     }
     atCellStart = false
-    if (ch === '\t') {
+    if (ch === separator) {
       row.push(cell)
       cell = ''
       atCellStart = true

@@ -1,7 +1,7 @@
 // One issue, everything about it: the issue dialog (?issue=KEY) and the
 // /browse/KEY page both render this. Each field saves as it changes; the
 // database checks every write (issues_guard) and the view shows its answer.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Alert,
@@ -49,10 +49,11 @@ import { useNotifications } from '../../workspace/notifications'
 import { supabase } from '../../lib/supabase'
 import { assignable, can, roleIn } from '../../lib/permissions'
 import { errorMessage, formatDayTime, timeAgo } from '../../lib/constants'
-import { ISSUE_COLUMNS, ISSUE_DETAIL_COLUMNS, issuePath, parentLevelFor, type IssueWrite } from '../../lib/issues'
+import { ISSUE_COLUMNS, ISSUE_DETAIL_COLUMNS, issuePath, parentLevelFor, waitsIn, type IssueWrite } from '../../lib/issues'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
 import { featureOn } from '../../lib/projectFeatures'
 import { releaseCountdown } from '../../lib/releases'
+import { escapeTo } from '../../lib/search'
 import { clearDraft, draftKey, readDraft, writeDraft } from '../../lib/drafts'
 import type {
   Attachment, Comment, CommentReaction, CustomValues, DevLink, Doc, Issue, IssueDetail, IssueEvent, IssueLink, IssueViewMode, Profile,
@@ -78,6 +79,8 @@ import IssueTestCases from './TestCases'
 import Comments from './Comments'
 import { FlagButton, FlagDialog } from './Flag'
 import History from './History'
+import WaitingStatus from './WaitingStatus'
+import { useUnplanning } from './unplanning'
 import { Children, Links, type LinkedIssue } from './Relations'
 
 /** The sections that fold away while empty, each with its quick-add button. */
@@ -186,6 +189,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [flagging, setFlagging] = useState(false)
+  const unplanning = useUnplanning()
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [typeAnchor, setTypeAnchor] = useState<HTMLElement | null>(null)
@@ -234,6 +238,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   // cancelled; editing again picks it up.
   const descriptionDraftKey = issue ? draftKey(me.id, 'issue-description', issue.id) : null
   const [draft, setDraft] = useState<string | null>(null)
+  const leftDescription = useRef(false)
   useEffect(() => {
     if (!descriptionDraftKey) return
     const kept = readDraft(descriptionDraftKey)
@@ -321,6 +326,11 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     if (e || !row) return errorMessage(e, "That change wasn't saved.")
     setData((d) => (d ? { ...d, issue: row as unknown as IssueDetail } : d))
     emitIssueChange(issue.id)
+    // Its sub-tasks went with it, and may have lost their status.
+    if ('place' in patch) {
+      await reload()
+      return null
+    }
     // The history and watchers come from triggers; so does a flag's comment.
     const flag = 'flag_reason' in patch
     const [events, watchers, comments] = await Promise.all([
@@ -600,7 +610,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       onBlur={saveTitle}
       onKeyDown={(e) => {
         if (e.key === 'Enter') saveTitle()
-        if (e.key === 'Escape') setEditingTitle(false)
+        escapeTo(() => setEditingTitle(false))(e)
       }}
       slotProps={{ htmlInput: { 'aria-label': 'Summary', maxLength: 255 } }}
       sx={{ '& input': { typography: 'h5' } }}
@@ -629,6 +639,10 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Stack>
   )
 
+  const leaveDescription = () => {
+    leftDescription.current = true
+    setEditingDescription(false)
+  }
   const descriptionBlock = (
     <Section title="Description"
       action={draft !== null && editable && (
@@ -637,9 +651,10 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         </Typography>
       )}>
       {editingDescription ? (
-        <Box>
+        // Esc leaves the editor, keeping what's typed as the draft; the next closes the issue.
+        <Box onKeyDown={escapeTo(leaveDescription)}>
           <RichTextEditor label="Description" value={description} onChange={editDescription} mentionables={mentionables} autoFocus
-            minHeight={160} onSubmit={saveDescription} />
+            minHeight={160} onSubmit={saveDescription} onEscape={leaveDescription} />
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
             <Button variant="contained" size="small" onClick={saveDescription}>Save</Button>
             <Button size="small" onClick={cancelDescription}>Cancel</Button>
@@ -647,12 +662,19 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         </Box>
       ) : (
         <Box
+          // Left with Esc: the focus stays here, so the next Esc reaches the dialog.
+          ref={(el: HTMLElement | null) => {
+            if (!el || !leftDescription.current) return
+            leftDescription.current = false
+            el.focus({ preventScroll: true })
+          }}
+          tabIndex={-1}
           onClick={() => {
             if (!editable) return
             setDescription(draft ?? issue.description)
             setEditingDescription(true)
           }}
-          sx={{ cursor: editable ? 'text' : 'default', borderRadius: 1, p: 1, mx: -1, '&:hover': editable ? { bgcolor: 'action.hover' } : undefined }}
+          sx={{ cursor: editable ? 'text' : 'default', borderRadius: 1, p: 1, mx: -1, outline: 'none', '&:hover': editable ? { bgcolor: 'action.hover' } : undefined }}
         >
           {isBlankHtml(issue.description) ? (
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>{editable ? 'Add a description…' : 'No description.'}</Typography>
@@ -672,7 +694,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     <TextField select label="Place" value={here} fullWidth
       onChange={(e) => {
         const t = targets.find((x) => x.key === e.target.value)
-        if (t) save(placePatch(t))
+        if (t) unplanning.ask([issue], t.place, () => save(placePatch(t)))
       }}>
       {targets.map((t) => <MenuItem key={t.key} value={t.key}>{t.label}</MenuItem>)}
       {/* Somewhere it can't be moved to (a finished cycle, a board that's off). */}
@@ -684,7 +706,10 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Detail>
   )
 
-  const statusField = (
+  const statusField = waitsIn(issue.place) ? (
+    <WaitingStatus issue={issue} level={level} statuses={statuses} plans={can.planIssues(role)} childIssues={data.children}
+      plannable={featureOn(project, 'board') || featureOn(project, 'cycles')} onChange={(id) => save({ status_id: id })} />
+  ) : (
     // Only the moves the workflow allows from where it is.
     <StatusSelect value={issue.status_id} statuses={allowedStatuses(project, meta?.transitions ?? [], statuses, issue.status_id)}
       disabled={!editable} onChange={(id) => save({ status_id: id })} />
@@ -945,6 +970,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         </Box>
         {confirmDelete}
         {flagDialog}
+        {unplanning.dialog}
       </Box>
     )
   }
@@ -981,6 +1007,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       )}
       {confirmDelete}
       {flagDialog}
+      {unplanning.dialog}
     </Box>
   )
 }

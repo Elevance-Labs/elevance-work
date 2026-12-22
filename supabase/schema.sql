@@ -61,6 +61,15 @@ returns uuid language sql stable security definer set search_path = '' as $$
   select id from public.profiles where user_id = (select auth.uid()) and active;
 $$;
 
+-- A Jira import (scripts/jira-import) is writing: on only for a session with
+-- nobody signed in (the service role or a direct connection) that set
+-- app.importing. The triggers then keep the rows' own numbers, dates and
+-- people, write no history or watchers of their own, and tell nobody.
+create function public.importing()
+returns boolean language sql stable set search_path = '' as $$
+  select auth.uid() is null and coalesce(current_setting('app.importing', true), '') = 'on';
+$$;
+
 create function public.is_admin()
 returns boolean language sql stable security definer set search_path = '' as $$
   select coalesce(
@@ -459,6 +468,14 @@ begin
       case old.category when 'todo' then 'To Do' else 'Done' end using errcode = '23514';
   end if;
   if tg_op = 'DELETE' then
+    -- Work waiting in Triage or the Worklog only holds a To Do status behind
+    -- the scenes: it takes another, and doesn't stop this one going.
+    if old.category = 'todo' and exists (select 1 from public.projects where id = v_project) then
+      update public.issues
+         set status_id = (select id from public.project_statuses
+                           where project_id = v_project and category = 'todo' and id <> old.id order by position limit 1)
+       where status_id = old.id and place in ('triage', 'worklog');
+    end if;
     return old;
   end if;
   new.name := trim(new.name);
@@ -807,7 +824,10 @@ create trigger cycles_guard
 create function public.releases_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if tg_op = 'INSERT' then
+  if tg_op = 'INSERT' and public.importing() then
+    -- An import keeps who made it and when it was released.
+    new.released_at := case when new.status = 'released' then coalesce(new.released_at, now()) end;
+  elsif tg_op = 'INSERT' then
     new.created_by := public.current_profile_id();
     new.released_at := case when new.status = 'released' then now() end;
   else
@@ -978,23 +998,32 @@ declare
   -- (The setting is unset, so null, in a session that never synced.)
   v_system       boolean := auth.uid() is null or coalesce(current_setting('app.cycle_sync', true), '') = 'on';
   v_reopened     boolean := false;
+  -- An import keeps the issue's own number, dates and people.
+  v_import       boolean := public.importing();
+  -- The project's first To Do status: where work starts once it's planned.
+  v_first        uuid;
+  -- Was it, and is it now, in Triage or the Worklog (no status of its own)?
+  v_waited       boolean := false;
+  v_waits        boolean;
 begin
   if tg_op = 'INSERT' then
     select * into v_project from public.projects where id = new.project_id for update;
     if not found then
       raise exception 'That project does not exist.' using errcode = '23503';
     end if;
-    update public.projects set issue_counter = issue_counter + 1
-     where id = new.project_id returning issue_counter into new.number;
-    new.key := v_project.key || '-' || new.number;
-    new.created_by := public.current_profile_id();
-    new.reporter_id := coalesce(new.reporter_id, new.created_by);
-    new.created_at := now();
-    new.updated_at := now();
-    if new.status_id is null then
-      select id into new.status_id from public.project_statuses
-       where project_id = new.project_id and category = 'todo' order by position limit 1;
+    if v_import and new.number is not null then
+      update public.projects set issue_counter = greatest(issue_counter, new.number) where id = new.project_id;
+    else
+      update public.projects set issue_counter = issue_counter + 1
+       where id = new.project_id returning issue_counter into new.number;
     end if;
+    new.key := v_project.key || '-' || new.number;
+    if not v_import then
+      new.created_by := public.current_profile_id();
+      new.created_at := now();
+      new.updated_at := now();
+    end if;
+    new.reporter_id := coalesce(new.reporter_id, new.created_by);
     if new.rank is null then
       select coalesce(max(rank), 0) + 1024 into new.rank
         from public.issues where project_id = new.project_id;
@@ -1006,7 +1035,11 @@ begin
     end if;
     select * into v_project from public.projects where id = new.project_id;
     select category into v_old_category from public.project_statuses where id = old.status_id;
+    v_waited := old.place in ('triage', 'worklog');
   end if;
+  select id into v_first from public.project_statuses
+   where project_id = new.project_id and category = 'todo' order by position limit 1;
+  new.status_id := coalesce(new.status_id, v_first);
 
   new.title := trim(new.title);
   select coalesce(array_agg(distinct l) filter (where l <> ''), '{}') into new.labels
@@ -1020,8 +1053,10 @@ begin
   if not found then
     raise exception 'That status is not part of this project.' using errcode = '23514';
   end if;
-  -- A restricted workflow allows only its own moves.
+  -- A restricted workflow allows only its own moves. (Work waiting in Triage
+  -- or the Worklog has no status to move from: see below.)
   if tg_op = 'UPDATE' and new.status_id <> old.status_id and v_project.restricted_workflow and not v_system
+     and not (v_waited and (new.place in ('triage', 'worklog') or v_old_category <> 'done'))
      and not exists (select 1 from public.status_transitions
                       where from_status_id = old.status_id and to_status_id = new.status_id) then
     raise exception 'This workflow doesn''t allow moving from % to %.',
@@ -1099,6 +1134,49 @@ begin
         using errcode = '42501';
     end if;
   end if;
+
+  -- Open work in Triage or the Worklog has no status of its own: where it
+  -- waits is its status, and it takes the first To Do status when it goes to
+  -- the Board or a cycle. (status_id holds a To Do status meanwhile, shown
+  -- nowhere.) Its one way out without being planned is to be closed, in the
+  -- Worklog, by an admin or manager; they reopen it too.
+  v_waits := new.place in ('triage', 'worklog');
+  if v_waits then
+    if v_category = 'done' then
+      if not v_system and (tg_op = 'INSERT' or (v_waited and v_old_category <> 'done')) then
+        if new.place = 'triage' then
+          raise exception 'Accept it from Triage before closing it.' using errcode = '23514';
+        elsif not public.can_manage_project(new.project_id) then
+          raise exception 'Only the project''s admins and managers close work in the Worklog.' using errcode = '42501';
+        end if;
+      end if;
+    else
+      if tg_op = 'UPDATE' and v_waited and not v_system then
+        if v_old_category = 'done' and not public.can_manage_project(new.project_id) then
+          raise exception 'Only the project''s admins and managers reopen work in the Worklog.' using errcode = '42501';
+        elsif v_old_category <> 'done' and new.status_id <> old.status_id and v_category <> 'todo' then
+          raise exception 'Work in % has no status. Move it to the Board or a cycle first.',
+            public.issue_place_label(new.place) using errcode = '23514';
+        end if;
+      end if;
+      if tg_op = 'INSERT' or not v_waited or v_old_category = 'done' or v_category <> 'todo' then
+        new.status_id := v_first;
+        v_category := 'todo';
+      end if;
+    end if;
+  elsif v_waited and v_old_category <> 'done' then
+    if new.status_id = old.status_id then
+      new.status_id := v_first;
+      v_category := 'todo';
+    elsif v_project.restricted_workflow and not v_system and new.status_id <> v_first
+       and not exists (select 1 from public.status_transitions
+                        where from_status_id = v_first and to_status_id = new.status_id) then
+      raise exception 'This workflow doesn''t allow moving from % to %.',
+        (select name from public.project_statuses where id = v_first),
+        (select name from public.project_statuses where id = new.status_id) using errcode = '23514';
+    end if;
+  end if;
+
   if new.place = 'board' and (tg_op = 'INSERT' or new.place is distinct from old.place)
      and 'board' = any (v_project.disabled_features) then
     raise exception 'This project''s board is turned off.' using errcode = '23514';
@@ -1108,8 +1186,9 @@ begin
     if 'cycles' = any (v_project.disabled_features) then
       raise exception 'This project''s cycles are turned off.' using errcode = '23514';
     end if;
+    -- An import may file finished work in the cycle it was done in.
     if not exists (select 1 from public.cycles
-                    where id = new.cycle_id and project_id = new.project_id and state <> 'past') then
+                    where id = new.cycle_id and project_id = new.project_id and (state <> 'past' or v_import)) then
       raise exception 'That cycle is finished or not in this project.' using errcode = '23514';
     end if;
   end if;
@@ -1119,7 +1198,9 @@ begin
     raise exception 'That release is not in this project.' using errcode = '23514';
   end if;
 
+  -- An import keeps who did the work, even someone who has since left.
   if new.assignee_id is not null and (tg_op = 'INSERT' or new.assignee_id is distinct from old.assignee_id)
+     and not v_import
      and coalesce(public.role_in_project(new.assignee_id, new.project_id) in ('admin', 'manager', 'member'), false) = false then
     raise exception 'Only a member of this project can be assigned.' using errcode = '23514';
   end if;
@@ -1145,7 +1226,9 @@ begin
   end if;
 
   if v_category = 'done' then
-    new.resolved_at := case when tg_op = 'UPDATE' and old.resolved_at is not null then old.resolved_at else now() end;
+    new.resolved_at := case when tg_op = 'UPDATE' and old.resolved_at is not null then old.resolved_at
+                            when v_import and new.resolved_at is not null then new.resolved_at
+                            else now() end;
   else
     new.resolved_at := null;
   end if;
@@ -1174,6 +1257,11 @@ create trigger issues_guard
 create function public.issues_delete_subtasks()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- Its project is going, and takes every issue itself: deleting some of them
+  -- from here too would fail the whole delete.
+  if not exists (select 1 from public.projects where id = old.project_id) then
+    return old;
+  end if;
   delete from public.issues c
    using public.issue_types t
    where c.parent_id = old.id and t.id = c.type_id and t.level = 'subtask';
@@ -2065,7 +2153,7 @@ declare
   v_actor   uuid := public.current_profile_id();
   v_project uuid := (select project_id from public.issues where id = p_issue);
 begin
-  if coalesce(cardinality(p_recipients), 0) = 0 then
+  if coalesce(cardinality(p_recipients), 0) = 0 or public.importing() then
     return;
   end if;
   insert into public.notifications (recipient_id, actor_id, kind, issue_id, comment_id, detail)
@@ -2103,7 +2191,8 @@ declare
 begin
   select decrypted_secret into v_base from vault.decrypted_secrets where name = 'functions_url' limit 1;
   select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'functions_secret' limit 1;
-  if v_base is null or v_secret is null then
+  -- An import calls nothing: no Chat, no pushes, no calendar.
+  if v_base is null or v_secret is null or public.importing() then
     return;
   end if;
   perform net.http_post(
@@ -2119,7 +2208,7 @@ $$;
 create function public.chat_notify(p_project uuid, p_event text, p_body jsonb)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
-  if exists (select 1 from public.project_integrations
+  if not public.importing() and exists (select 1 from public.project_integrations
               where project_id = p_project and chat_webhook_url is not null and p_event = any (chat_events)) then
     perform public.call_function('notify-chat', p_body || jsonb_build_object('event', p_event));
   end if;
@@ -2130,7 +2219,7 @@ $$;
 create function public.workspace_chat_notify(p_event text, p_body jsonb)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
-  if exists (select 1 from public.workspace_settings
+  if not public.importing() and exists (select 1 from public.workspace_settings
               where chat_webhook_url is not null and p_event = any (chat_events)) then
     perform public.call_function('notify-chat', p_body || jsonb_build_object('event', p_event, 'workspace', true));
   end if;
@@ -2241,11 +2330,19 @@ returns text language sql immutable set search_path = '' as $$
                       when 'board' then 'Board' else 'Cycle' end;
 $$;
 
+-- An issue's status in words: its own, or where it waits (open work in
+-- Triage or the Worklog has none).
+create function public.issue_status_label(p_place public.issue_place, p_status uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select case when p_place in ('triage', 'worklog') and category <> 'done' then public.issue_place_label(p_place) else name end
+    from public.project_statuses where id = p_status;
+$$;
+
 create function public.issues_after_write()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
-  v_name   text;
   v_status text;
+  v_from   text;
   w        uuid;
   v_event  uuid;
   -- Who this save notifies, gathered and written at the end in one go.
@@ -2254,6 +2351,10 @@ declare
 begin
   -- Rows touched while their project is being deleted: nothing to record.
   if not exists (select 1 from public.projects where id = new.project_id) then
+    return null;
+  end if;
+  -- An import brings its own history and watchers, and tells nobody.
+  if public.importing() then
     return null;
   end if;
 
@@ -2277,12 +2378,16 @@ begin
     return null;
   end if;
 
+  -- In Triage or the Worklog, open work's status is where it waits: said so
+  -- here, and nothing to say when only the status kept behind it changed.
   if new.status_id <> old.status_id then
-    select name into v_status from public.project_statuses where id = new.status_id;
+    v_from := public.issue_status_label(old.place, old.status_id);
+    v_status := public.issue_status_label(new.place, new.status_id);
+  end if;
+  if v_status <> v_from then
     insert into public.issue_events (issue_id, project_id, actor_id, field, from_value, to_value, from_id, to_id)
     values (new.id, new.project_id, public.current_profile_id(), 'status',
-            (select name from public.project_statuses where id = old.status_id), v_status,
-            old.status_id, new.status_id)
+            v_from, v_status, old.status_id, new.status_id)
     returning id into v_event;
     for w in select profile_id from public.issue_watchers where issue_id = new.id loop
       v_to := v_to || w; v_kinds := v_kinds || 'status_changed'::public.notification_kind;
@@ -2382,7 +2487,10 @@ create trigger issues_after_write
 create function public.comments_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if tg_op = 'INSERT' then
+  if tg_op = 'INSERT' and public.importing() then
+    -- An import keeps the comment's own author and dates.
+    return new;
+  elsif tg_op = 'INSERT' then
     new.author_id := public.current_profile_id();
     new.created_at := now();
     new.edited_at := null;
@@ -2407,6 +2515,10 @@ declare
   v_new       uuid[];
   v_watchers  uuid[];
 begin
+  -- An import brings its own watchers, and tells nobody.
+  if public.importing() then
+    return null;
+  end if;
   if tg_op = 'UPDATE' then
     -- Only the people newly mentioned by the edit.
     select coalesce(array_agg(m), '{}') into v_new
@@ -2457,6 +2569,10 @@ create trigger comment_reactions_guard
 create function public.issue_links_stamp()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- An import keeps who made the link.
+  if public.importing() then
+    return new;
+  end if;
   new.created_by := public.current_profile_id();
   return new;
 end;

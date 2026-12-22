@@ -68,11 +68,30 @@ export async function deleteAttachment(attachment: Attachment): Promise<{ error:
   return { error: null }
 }
 
-/** The stored file as an object URL (image thumbnails); null for a Drive link. */
-export async function attachmentBlobUrl(attachment: Attachment) {
+/** The stored file's bytes; null for a Drive link, or when they can't be had. */
+export async function attachmentBlob(attachment: Attachment) {
   if (!attachment.storage_path) return null
   const { data, error } = await supabase.storage.from(BUCKET).download(attachment.storage_path)
-  return error || !data ? null : URL.createObjectURL(data)
+  return error || !data ? null : data
+}
+
+/** The stored file as an object URL (image thumbnails); null for a Drive link. */
+export async function attachmentBlobUrl(attachment: Attachment) {
+  const blob = await attachmentBlob(attachment)
+  return blob && URL.createObjectURL(blob)
+}
+
+/** Saves the file to the device under its own name. */
+export async function downloadAttachment(attachment: Attachment): Promise<string | null> {
+  const url = await attachmentBlobUrl(attachment)
+  if (!url) return "The file couldn't be downloaded. Try again."
+  const link = document.createElement('a')
+  link.href = url
+  link.download = attachment.file_name
+  link.click()
+  // Once the browser has taken it.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  return null
 }
 
 /** Opens the file in a new tab: a short-lived signed link, or an old file's Drive link. */
@@ -96,3 +115,17 @@ export async function openAttachment(attachment: Attachment): Promise<string | n
 }
 
 export const isImage = (mime: string) => /^image\/(png|jpe?g|gif|webp|svg\+xml)$/.test(mime)
+
+/** How the viewer shows a file; 'none' can only be downloaded. */
+export type PreviewKind = 'image' | 'text' | 'csv' | 'pdf' | 'none'
+
+/** By type, or by name where the type says little (a .csv or .md often comes as plain text or bytes). */
+export function previewKind(file: Pick<Attachment, 'file_name' | 'mime_type'>): PreviewKind {
+  const mime = file.mime_type.split(';')[0].trim().toLowerCase()
+  const ext = file.file_name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ''
+  if (isImage(mime)) return 'image'
+  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf'
+  if (mime === 'text/csv' || ext === 'csv') return 'csv'
+  if (mime.startsWith('text/') || mime === 'application/json' || ['txt', 'md', 'markdown', 'log', 'json'].includes(ext)) return 'text'
+  return 'none'
+}

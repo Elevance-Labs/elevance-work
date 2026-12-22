@@ -5,7 +5,8 @@ import { pwa } from './vite.pwa'
 // GitHub Pages can't send response headers, so the built page carries its
 // Content Security Policy as a meta tag. Only scripts from the app itself run;
 // the page talks only to Supabase (HTTPS, and a websocket for Realtime),
-// shows Google profile photos, and frames only Google Docs / Drive previews.
+// shows Google profile photos, and frames only Google Docs / Drive previews
+// and its own blobs (a PDF attachment in the viewer, always typed as a PDF).
 // A new external host must be added here. Build only: the dev server injects
 // inline scripts this policy would block.
 function contentSecurityPolicy(supabaseUrl: string | undefined): Plugin {
@@ -19,7 +20,7 @@ function contentSecurityPolicy(supabaseUrl: string | undefined): Plugin {
     `img-src 'self' data: blob: ${supabase} https://*.googleusercontent.com`,
     "font-src 'self' data:",
     `connect-src 'self' ${supabase} ${realtime}`,
-    'frame-src https://docs.google.com https://drive.google.com https://accounts.google.com',
+    'frame-src blob: https://docs.google.com https://drive.google.com https://accounts.google.com',
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

@@ -1,14 +1,15 @@
-// An issue as a card, on the board; and as a compact row, on the worklog.
-// Both can be dragged (dnd-kit sortable) and both carry a menu with the same
+// An issue as a card, on the board; and as a compact row, on the worklog. A
+// click anywhere on either opens it. Both can be dragged (dnd-kit sortable) and both carry a menu with the same
 // moves, for touch screens, keyboards and anyone who'd rather not drag. A
 // worklog row can be selected, to move several together.
 import { useState, type MouseEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Box, Checkbox, Chip, IconButton, Menu, MenuItem, Paper, Stack, Typography, ListSubheader, alpha } from '@mui/material'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import { formatDate, todayIso } from '../lib/constants'
+import { isWaiting } from '../lib/issues'
 import type { PickMode } from '../lib/worklog'
 import type { Issue } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
@@ -69,9 +70,17 @@ function useDraggable(id: string, disabled: boolean) {
   }
 }
 
+// Was the click on something of its own in the card (the title's link, its
+// menu, a checkbox)? The card itself is a drag handle, so a button too.
+function onControl(e: MouseEvent) {
+  const hit = (e.target as HTMLElement).closest('a, button, input, [role="button"]')
+  return !!hit && hit !== e.currentTarget
+}
+
 export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: Issue; moves: MoveGroup[]; draggable?: boolean; overlay?: boolean }) {
   const { typeById, profileById, statusById } = useWorkspace()
   const href = useIssueHref()
+  const navigate = useNavigate()
   const d = useDraggable(issue.id, !draggable || !!overlay)
   const done = statusById(issue.status_id)?.category === 'done'
   const overdue = !!issue.due_date && !done && issue.due_date < todayIso()
@@ -82,10 +91,11 @@ export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: 
       {...d.handle}
       variant="outlined"
       data-issue={issue.key}
+      onClick={(e: MouseEvent) => !onControl(e) && navigate(href(issue.key))}
       sx={[
         {
           p: 1.25,
-          cursor: draggable ? 'grab' : 'pointer',
+          cursor: overlay ? 'grabbing' : 'pointer',
           touchAction: 'manipulation',
           boxShadow: overlay ? 6 : 0,
           '&:hover': { borderColor: 'primary.light' },
@@ -140,13 +150,15 @@ export function WorklogRow({
   overlay?: boolean
   extra?: ReactNode
   selected?: boolean
-  // Selecting the row: a click alone, Cmd/Ctrl to add or drop it, Shift for
-  // a range; its checkbox (shown on hover, always on touch) adds or drops.
+  // Selecting the row: Cmd/Ctrl-click to add or drop it, Shift-click for a
+  // range, or its checkbox (shown on hover, always on touch).
   onPick?: (mode: PickMode) => void
 }) {
   const { typeById, profileById, statusById } = useWorkspace()
   const href = useIssueHref()
+  const navigate = useNavigate()
   const d = useDraggable(issue.id, !draggable || !!overlay)
+  const status = statusById(issue.status_id)
   return (
     <Box
       ref={overlay ? undefined : d.ref}
@@ -154,14 +166,11 @@ export function WorklogRow({
       {...d.handle}
       data-issue={issue.key}
       aria-selected={onPick ? selected : undefined}
-      onClick={onPick && ((e: MouseEvent) => {
-        // Not a click on something in the row (the row itself is a drag handle, a button).
-        const hit = (e.target as HTMLElement).closest('a, button, input, [role="button"]')
-        if (hit && hit !== e.currentTarget) return
-        // A tap adds or drops the row, as there is no Cmd on a touch screen.
-        const touch = (e.nativeEvent as PointerEvent).pointerType === 'touch'
-        onPick(e.shiftKey ? 'range' : e.metaKey || e.ctrlKey || touch ? 'toggle' : 'only')
-      })}
+      onClick={(e: MouseEvent) => {
+        if (onControl(e)) return
+        if (onPick && (e.shiftKey || e.metaKey || e.ctrlKey)) onPick(e.shiftKey ? 'range' : 'toggle')
+        else navigate(href(issue.key))
+      }}
       sx={[
         {
           display: 'flex',
@@ -172,7 +181,7 @@ export function WorklogRow({
           bgcolor: 'background.paper',
           borderBottom: 1,
           borderColor: 'divider',
-          cursor: draggable ? 'grab' : 'default',
+          cursor: overlay ? 'grabbing' : 'pointer',
           touchAction: 'manipulation',
           boxShadow: overlay ? 6 : 0,
           '&:hover': { bgcolor: 'action.hover' },
@@ -203,7 +212,8 @@ export function WorklogRow({
       {extra}
       <Box sx={{ display: { xs: 'none', sm: 'flex' }, alignItems: 'center', gap: 1 }}>
         <Labels labels={issue.labels} max={1} />
-        <StatusLozenge status={statusById(issue.status_id)} />
+        {/* In Triage and the Worklog the list already says so. */}
+        {!isWaiting(issue, status) && <StatusLozenge status={status} />}
       </Box>
       <Points value={issue.story_points} />
       <PriorityIcon priority={issue.priority} size={18} />

@@ -379,6 +379,17 @@ function rowsOf(table: string): Row[] {
 
 const categoryOf = (statusId: unknown) => find('project_statuses', statusId)?.category
 
+// issues_guard: open work in Triage or the Worklog has no status, so it holds
+// the project's first To Do one, and starts there once it's planned.
+const waits = (place: unknown) => place === 'triage' || place === 'worklog'
+const firstTodo = (projectId: unknown) => rowsIn('project_statuses').filter((s) => s.project_id === projectId && s.category === 'todo')
+  .sort((a, b) => Number(a.position) - Number(b.position))[0]?.id
+function waitingStatus(row: Row, before: Row | null) {
+  if (categoryOf(row.status_id) === 'done') return
+  const planned = !!before && waits(before.place) && !waits(row.place) && row.status_id === before.status_id
+  if (waits(row.place) || planned) row.status_id = firstTodo(row.project_id)
+}
+
 // What the database's triggers fill in on insert.
 function insertDefaults(table: string, row: Row): Row {
   const now = new Date().toISOString()
@@ -396,7 +407,7 @@ function insertDefaults(table: string, row: Row): Row {
       // issues_guard: admins and managers add to the worklog unless they say; anyone else to Triage.
       const role = roleIn(row.project_id)
       const place = row.cycle_id ? 'cycle' : row.place ?? (role === 'admin' || role === 'manager' ? 'worklog' : 'triage')
-      return {
+      const made: Row = {
         description: '', priority: 'medium', assignee_id: null, parent_id: null, release_id: null, story_points: null,
         start_date: null, due_date: null, labels: [], custom: {}, rank: maxRank + 1024, ...row,
         place, cycle_id: place === 'cycle' ? row.cycle_id : null,
@@ -406,6 +417,8 @@ function insertDefaults(table: string, row: Row): Row {
         // A sub-task sits with its parent.
         ...(level === 'subtask' && parent ? { place: parent.place, cycle_id: parent.cycle_id } : {}),
       }
+      waitingStatus(made, null)
+      return made
     }
     case 'comments':
       return { edited_at: null, ...row, author_id: me()?.id }
@@ -497,7 +510,7 @@ function resetApprovals(releaseId: unknown) {
 }
 
 // What the database's triggers change on update.
-function updateEffects(table: string, row: Row, values: Row) {
+function updateEffects(table: string, row: Row, values: Row, before: Row) {
   if (table === 'issues') {
     if ('status_id' in values) row.resolved_at = categoryOf(values.status_id) === 'done' ? row.resolved_at ?? new Date().toISOString() : null
     // issues_guard: naming a cycle puts it in the cycle; leaving cycles drops it. Sub-tasks follow.
@@ -505,8 +518,13 @@ function updateEffects(table: string, row: Row, values: Row) {
     else if ('place' in values && values.place !== 'cycle') row.cycle_id = null
     if ('place' in values || 'cycle_id' in values) {
       for (const c of rowsIn('issues').filter((x) => x.parent_id === row.id && x.type_id === TYPES.subtask.id))
+      {
+        const was = { ...c }
         Object.assign(c, { place: row.place, cycle_id: row.cycle_id })
+        waitingStatus(c, was)
+      }
     }
+    if ('place' in values || 'cycle_id' in values || 'status_id' in values) waitingStatus(row, before)
     row.updated_at = new Date().toISOString()
     // issues_guard: a flag stamps who and when; a new reason keeps them; removing it clears them.
     if ('flag_reason' in values) {
@@ -560,7 +578,7 @@ export const captured = {
 const failures = new Map<string, PgError>()
 
 /** Stored objects by bucket and path; what attachments_guard reads. */
-export const storedObjects = new Map<string, { bucket: string; type: string; size: number }>()
+export const storedObjects = new Map<string, { bucket: string; type: string; size: number; body?: Blob }>()
 
 /**
  * Make the next call matching `key` fail with `error`. Keys look like
@@ -702,6 +720,7 @@ function parseOr(expr: string): Filter[] {
     const [col, op, ...rest] = p.split('.')
     const raw = rest.join('.')
     if (op === 'in') return [col, 'in', raw.replace(/^\(|\)$/g, '').split(',').filter(Boolean)] as Filter
+    if (op === 'not') return [col, 'not', [rest[0], rest[1] === 'null' ? null : rest[1]]] as Filter
     if (op === 'is') return [col, 'is', raw === 'null' ? null : raw === 'true'] as Filter
     return [col, op as FilterOp, raw] as Filter
   })
@@ -850,8 +869,9 @@ class Query implements PromiseLike<Result> {
               body: `<p>🚩 <strong>${title}</strong></p>${to ? `<p>${to.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>` : ''}`,
               created_at: new Date().toISOString() })
           }
+          const before = { ...r }
           Object.assign(r, input[0])
-          updateEffects(this.name, r, input[0])
+          updateEffects(this.name, r, input[0], before)
         }
         rows = rows.map((r) => withEmbeds(this.name, structuredClone(r)))
         break
@@ -1080,14 +1100,14 @@ function storageBucket(bucket: string) {
       captured.storage.push({ op: 'upload', bucket, path })
       const failed = fail('upload')
       if (failed) return failed
-      storedObjects.set(`${bucket}/${path}`, { bucket, type: opts?.contentType ?? file.type, size: file.size })
+      storedObjects.set(`${bucket}/${path}`, { bucket, type: opts?.contentType ?? file.type, size: file.size, body: file })
       return { data: { path }, error: null }
     },
     async download(path: string) {
       const failed = fail('download')
       if (failed) return failed
       const o = storedObjects.get(`${bucket}/${path}`)
-      return o ? { data: new Blob(['x'], { type: o.type }), error: null } : { data: null, error: { message: 'Object not found' } }
+      return o ? { data: o.body ?? new Blob(['x'], { type: o.type }), error: null } : { data: null, error: { message: 'Object not found' } }
     },
     async createSignedUrl(path: string) {
       const failed = fail('createSignedUrl')

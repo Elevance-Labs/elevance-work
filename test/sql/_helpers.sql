@@ -109,8 +109,8 @@ returns text language plpgsql as $$
 declare
   v_key text;
 begin
-  insert into public.issues (project_id, type_id, title, parent_id, place, cycle_id, assignee_id, story_points, description)
-  values (t.project(p_project), t.type(p_type), p_title, (p_extra ->> 'parent_id')::uuid,
+  insert into public.issues (project_id, type_id, title, status_id, parent_id, place, cycle_id, assignee_id, story_points, description)
+  values (t.project(p_project), t.type(p_type), p_title, (p_extra ->> 'status_id')::uuid, (p_extra ->> 'parent_id')::uuid,
           (p_extra ->> 'place')::public.issue_place, (p_extra ->> 'cycle_id')::uuid, (p_extra ->> 'assignee_id')::uuid,
           (p_extra ->> 'story_points')::numeric, coalesce(p_extra ->> 'description', ''))
   returning key into v_key;

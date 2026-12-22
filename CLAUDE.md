@@ -17,7 +17,7 @@ behaviour).
   fields, links, watchers, history, flags: held up, with a reason, tinted
   everywhere listed; each in one **place**: triage, worklog, board or a
   cycle, moved only by admins and managers; members propose to Triage),
-  **worklog** (Triage above the Worklog; accept / decline; quick filters; an Epics panel, E; rows selected and moved together),
+  **worklog** (Triage above the Worklog, the open cycles between them; no status in either: where it waits is its status; accept / decline; quick filters; an Epics panel, E; rows selected and moved together),
   **board** (custom columns, each holding one or more statuses),
   **cycles** (Linear-style: back to back, a length per project, made and
   rolled over by the database; past, current, one upcoming),
@@ -73,7 +73,11 @@ behaviour).
   defaults, enforces the hierarchy, place (members add to Triage; only
   managers move between places; sub-tasks follow; epics stay in Triage /
   Worklog; no pushing into a Board or Cycles that are off; reopening from a
-  past cycle → worklog), cycle, release and assignee rules, checks
+  past cycle → worklog), status by place (open work in Triage / Worklog has
+  none: `status_id` holds the first To Do, shown nowhere, and it starts there
+  when planned; managers close and reopen in the Worklog, epics included;
+  done stays done; history says "Worklog" for it, `issue_status_label`),
+  cycle, release and assignee rules, checks
   custom values (`issue_custom_clean`), stamps `resolved_at` and a flag's
   who / when (a flag always has a reason).
   `issues_after_write` writes history, watchers, notifications and Chat calls,
@@ -89,6 +93,12 @@ behaviour).
   changed > commented; the save's new status in `detail`), as in Support.
   Don't add per-person inserts.
   Client checks are a convenience.
+  **Import mode** (`public.importing()`: nobody signed in and
+  `app.importing` on, only `scripts/jira-import` sets it): rows keep their
+  own numbers, dates and people, may sit in a past cycle, and the
+  after-write triggers write no history or watchers; `notify_people`,
+  `chat_notify`, `workspace_chat_notify` and `call_function` send nothing.
+  Every other rule still applies.
 - **A project feature turned off only hides it.** `disabled_features` hides
   a tab and its UI (Releases off: the issue's Release field, release widgets,
   release dates on calendars; Tests off: an issue's test cases); no data
@@ -197,7 +207,7 @@ behaviour).
 | `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `AssigneeFilter` (the avatar quick filter, board and worklog: you first, Unassigned last, a +N menu), `CreateProject`, `NotificationsBell` (feed; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project and list pickers), `ThemeModeSwitch` (account menu: light / dark / system), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
 | `src/components/home/` | Home's parts: `useAgenda` (meetings, releases, issues and todos due, overdue, noted meetings, ticking), `AgendaRow`, `NowPanel` / `NowCard` (the meeting now, wide / phone), `PhoneHome` (date line, meeting card with its note in a sheet, seven-day strip `?date=`, the day's agenda). |
 | `src/components/calendar/` | `CalendarView` (week / day / month, layers, period in the URL; the Calendar page and the project tab), `ItemDialogs` (a meeting with its guests and note, a release, a todo), `useItemDialog` (what a click opens: always a dialog; an issue via `?issue=`). |
-| `src/components/issue/` | `Flag` (the reason dialog, the flag button beside the issue's title: lit when flagged, opens why, edit, remove) and `flagging` (saving a flag, a card menu's Flag group, `flaggedSx`: the tint every list gives a flagged issue; `FlagMark` in `IssueBits` is its icon). The issue view (empty sections fold into quick-add buttons under the title; two columns from `lg` in the dialog and side panel alike, else one column in reading order; on a phone or in the side panel then a fixed top bar and comments / history as a sheet pinned to the foot; an unsaved description is kept as a draft, `lib/drafts`) and its parts: comments (with their files and thumbs up / down), history, attachments (`AttachmentList`, shared with comments), relations (children, links), test cases (the issue's own sheet; folded like the other sections while empty), development (GitHub links, read-only). |
+| `src/components/issue/` | `Flag` (the reason dialog, the flag button beside the issue's title: lit when flagged, opens why, edit, remove) and `flagging` (saving a flag, a card menu's Flag group, `flaggedSx`: the tint every list gives a flagged issue; `FlagMark` in `IssueBits` is its icon). `WaitingStatus` (the Status field in Triage / Worklog: where it waits, close, reopen) and `unplanning` (asks before started work moved back there loses its status). The issue view (empty sections fold into quick-add buttons under the title; two columns from `lg` in the dialog and side panel alike, else one column in reading order; on a phone or in the side panel then a fixed top bar and comments / history as a sheet pinned to the foot; an unsaved description is kept as a draft, `lib/drafts`) and its parts: comments (with their files and thumbs up / down), history, attachments (`AttachmentList`, shared with comments; `AttachmentViewer`: images, text, CSV, PDF, else download only), relations (children, links), test cases (the issue's own sheet; folded like the other sections while empty), development (GitHub links, read-only). |
 | `src/components/tests/` | `TestSheet` (the spreadsheet: selection, keys, copy / paste as TSV, undo, drag to reorder, statuses, group headers, the Automated column; rows keyed by group and id, since a case can be in several area groups; focus kept in a hidden textarea), `editors` (text, choice, areas over a cell), `TestBits` (status pill, counts bar, environment select, a case's history: results with their runs, and changes), `Runs` (the Tests tab's runs and a run's results), `useTestCases` (load, Realtime, optimistic writes with temporary ids), `useEnvironment` (per project, in localStorage). `components/ApiTokens` is the token manager: account menu → API tokens (yours), project settings → Tests (CI tokens). |
 | `src/components/todos/` | `TodoComposer` (the one-line add bar: icons for due day, issue, project, people, list that become chips; busy while saving, so Enter adds once), `TodoBits` (due-day and list menus), `useTodos` (load and write; filing through `todo_move`), `useTodoLists` (your lists). |
 | `src/components/board/` | `IssueBoard`: issues in the board's columns (the Board's, or one cycle's), or as a list (by status, assignee or epic; a cycle's default, the switch beside Group by): drag or a card's menu sets the column's status, lanes, filters, live; a manager's card menu sends it elsewhere. |
@@ -272,7 +282,8 @@ behaviour).
   `assignable`, `canApprove`.
 - `issues.ts` — select column lists, the client write shape, key parsing, ranks
   (`rankBetween` / `rankForIndex`; null → rerank), level and category helpers,
-  label normalising, history in words (`HISTORY_FIELD_LABELS`,
+  label normalising, work that waits with no status (`isWaiting`, `statusLabel`;
+  show a status through `IssueBits`' `IssueStatus`), history in words (`HISTORY_FIELD_LABELS`,
   `historyValue`, `activityLine`).
 - `filters.ts` — the filter model, URL / saved-filter forms, `viewSearch`
   (a pinned view's normalised address), `applyFilter` (PostgREST query),
@@ -317,7 +328,7 @@ behaviour).
 - `calendar.ts` — month grid, week days, the day timeline's blocks (`timedBlocks`), issues dated in a range
   (`datedWithin`), merging meetings / epics / issues / releases / todos (`calendarItems`), the meeting now
   (`currentMeeting`), a meeting's day and when.
-- `attachments.ts` — issue files in Storage: upload then record (optionally for a comment), remove, thumbnail blobs, open by signed URL, safe storage names.
+- `attachments.ts` — issue files in Storage: upload then record (optionally for a comment), remove, blobs for thumbnails and the viewer (`previewKind`), download, open by signed URL, safe storage names.
 - `googleDocs.ts` — Google link kinds, preview URLs, Google's "new file" pages (`NEW_DOC_URL`).
 - `googleCalendar.ts` — connecting your Google Calendar (extra OAuth consent),
   handing the grant over after the redirect, calls to `google-calendar`.
@@ -325,7 +336,7 @@ behaviour).
 - `projects.ts` — project key format and suggestion.
 - `search.ts` — search matching and order (todos, notes; a few per group),
   the Cmd/Ctrl shortcut test and label, a page's one-letter shortcut
-  (`isPlainKey`: not while typing or in a dialog or menu).
+  (`isPlainKey`: not while typing or in a dialog or menu), Esc for an editor inside a dialog (`escapeTo`).
 - `notifications.ts` — what a notification says (`notificationSentence`, a
   comment's `excerpt`), unread and badge counts. Wording mirrored in
   `push-send/message.ts`.

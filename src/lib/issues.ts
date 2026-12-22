@@ -1,5 +1,5 @@
-import { PRIORITY_LABELS, formatDate } from './constants'
-import type { Issue, IssueLevel, IssuePriority, IssueType, ProjectStatus, StatusCategory } from './types'
+import { PLACE_LABELS, PRIORITY_LABELS, formatDate } from './constants'
+import type { Issue, IssueLevel, IssuePlace, IssuePriority, IssueType, ProjectStatus, StatusCategory } from './types'
 
 // What lists, boards and the worklog select. The description is only read by
 // the issue view (ISSUE_DETAIL_COLUMNS), since it can be large.
@@ -73,6 +73,21 @@ export function categoryOf(issue: Pick<Issue, 'status_id'>, statuses: ProjectSta
 }
 
 export const isDone = (issue: Pick<Issue, 'status_id'>, statuses: ProjectStatus[]) => categoryOf(issue, statuses) === 'done'
+
+/**
+ * Triage and the Worklog: where open work waits, with no status of its own.
+ * Where it waits is its status; the Board or a cycle gives it one
+ * (issues_guard; status_id holds a To Do status meanwhile, shown nowhere).
+ */
+export const waitsIn = (place: IssuePlace) => place === 'triage' || place === 'worklog'
+
+/** Does the issue wait there, open? (Closed in the Worklog, it has its done status.) */
+export const isWaiting = (issue: Pick<Issue, 'place'>, status: Pick<ProjectStatus, 'category'> | undefined) =>
+  waitsIn(issue.place) && status?.category !== 'done'
+
+/** An issue's status in words: its own, or where it waits. */
+export const statusLabel = (issue: Pick<Issue, 'place'>, status: ProjectStatus | undefined) =>
+  isWaiting(issue, status) ? PLACE_LABELS[issue.place] : status?.name ?? ''
 
 /** Which issues may be the parent of an issue of this level (mirror of issues_guard). */
 export function parentLevelFor(level: IssueLevel): IssueLevel | null {

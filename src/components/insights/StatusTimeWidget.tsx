@@ -8,6 +8,7 @@ import { supabase } from '../../lib/supabase'
 import { CATEGORY_HEX, todayIso } from '../../lib/constants'
 import { fetchAll } from '../../lib/paging'
 import { bottleneck, formatDays, timeInStatus, workItems } from '../../lib/insights'
+import { waitsIn } from '../../lib/issues'
 import { featureOn } from '../../lib/projectFeatures'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
@@ -48,7 +49,8 @@ export default function StatusTimeWidget({ project, header }: WidgetProps) {
         : query.lte('created_at', toIso).or(`resolved_at.is.null,resolved_at.gte.${fromIso}`)
       return query.order('id').range(f, t)
     })))
-    const items = workItems(issues, issueTypes)
+    // What waits in Triage or the Worklog is in no status.
+    const items = workItems(issues, issueTypes).filter((i) => !waitsIn(i.place) || i.resolved_at)
     return { items, byIssue: await statusEvents(items.map((i) => i.id), fromIso), asOf }
   })
 

@@ -14,6 +14,7 @@ import { uploadFiles } from '../../lib/attachments'
 import { can } from '../../lib/permissions'
 import { errorMessage, formatDayTime, timeAgo } from '../../lib/constants'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
+import { escapeTo } from '../../lib/search'
 import type { Attachment, Comment, CommentReaction, Profile, ProjectRole, ReactionKind } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { ConfirmDialog, PersonAvatar } from '../common'
@@ -77,18 +78,21 @@ function Composer({
     setOpen(false)
   }
 
+  const leave = () => { if (!busy) setOpen(false) }
+
   return (
     <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
       <PersonAvatar person={me} size={32} />
       {open ? (
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        // Esc folds the editor away; what's typed waits for the next opening.
+        <Box sx={{ flexGrow: 1, minWidth: 0 }} onKeyDown={escapeTo(leave)}>
           <RichTextEditor key={key} label="Comment" value={body} onChange={setBody} mentionables={mentionables} autoFocus
-            minHeight={80} placeholder="Type @ to mention someone" onSubmit={send} />
+            minHeight={80} placeholder="Type @ to mention someone" onSubmit={send} onEscape={leave} />
           {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
           {uploading && <LinearProgress aria-label="Uploading files" sx={{ mt: 1 }} />}
           <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, alignItems: 'center', flexWrap: 'wrap' }}>
             <Button variant="contained" size="small" loading={busy} disabled={isBlankHtml(body)} onClick={send}>Save</Button>
-            <Button size="small" disabled={busy} onClick={() => { setOpen(false); setFiles([]) }}>Cancel</Button>
+            <Button size="small" disabled={busy} onClick={() => { setOpen(false); setBody(''); setFiles([]) }}>Cancel</Button>
             {can.attachToComment(me.id, me, role) && <PendingFiles files={files} onChange={setFiles} />}
             <Typography variant="caption" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
               Ctrl/⌘ + Enter to save
@@ -101,7 +105,7 @@ function Composer({
           sx={{ flexGrow: 1, justifyContent: 'flex-start', border: 1, borderColor: 'divider', borderRadius: 1, px: 1.5, py: 1,
             color: 'text.secondary', typography: 'body2' }}
         >
-          Add a comment…
+          {isBlankHtml(body) && !files.length ? 'Add a comment…' : 'Unsent comment: click to continue'}
         </ButtonBase>
       )}
     </Stack>
@@ -239,6 +243,8 @@ function CommentItem({
     setEditing(false)
   }
 
+  const leave = () => { if (!busy) setEditing(false) }
+
   async function remove() {
     setBusy(true)
     const { error: e } = await supabase.from('comments').delete().eq('id', comment.id)
@@ -259,8 +265,8 @@ function CommentItem({
           </Typography>
         </Stack>
         {editing ? (
-          <Box sx={{ mt: 0.5 }}>
-            <RichTextEditor label="Edit comment" value={body} onChange={setBody} mentionables={mentionables} autoFocus minHeight={60} onSubmit={save} />
+          <Box sx={{ mt: 0.5 }} onKeyDown={escapeTo(leave)}>
+            <RichTextEditor label="Edit comment" value={body} onChange={setBody} mentionables={mentionables} autoFocus minHeight={60} onSubmit={save} onEscape={leave} />
             {busy && files.length > 0 && <LinearProgress aria-label="Uploading files" sx={{ mt: 1 }} />}
             <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, alignItems: 'center', flexWrap: 'wrap' }}>
               <Button variant="contained" size="small" loading={busy} onClick={save}>Save</Button>

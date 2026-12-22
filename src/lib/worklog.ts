@@ -81,16 +81,14 @@ export function blockRanks(list: Issue[], index: number, moving: string[]): numb
   return step > 1e-6 ? at((k) => before + step * (k + 1)) : null
 }
 
-/** How a click picks a row: it alone, in or out of the rest, or all from the last one picked. */
-export type PickMode = 'only' | 'toggle' | 'range'
+/** How a row is picked: in or out of the rest, or all from the last one picked. */
+export type PickMode = 'toggle' | 'range'
 
 /**
  * The selection after a click on `id`. `order`: the rows as listed, for a
  * range (from `anchor`, the last one picked, when it is listed with them).
- * Clicking the only selected row again lets it go.
  */
 export function nextSelection(current: string[], id: string, mode: PickMode, order: string[], anchor: string | null): string[] {
-  if (mode === 'only') return current.length === 1 && current[0] === id ? [] : [id]
   if (mode === 'range' && anchor && order.includes(anchor) && order.includes(id)) {
     const [a, b] = [order.indexOf(anchor), order.indexOf(id)].sort((x, y) => x - y)
     return [...new Set([...current, ...order.slice(a, b + 1)])]

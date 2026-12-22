@@ -28,7 +28,7 @@ import { noteColor, noteHeading } from '../lib/notes'
 import { SEARCH_LIMIT, searchNotes, searchTodos } from '../lib/search'
 import type { Issue, Note, Todo } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
-import { FlagMark, StatusLozenge, TypeIcon } from './IssueBits'
+import { FlagMark, IssueStatus, TypeIcon } from './IssueBits'
 import { useIssueHref } from './useIssueHref'
 
 type Group = 'Issues' | 'Todos' | 'Notes' | ''
@@ -52,7 +52,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
   const me = useMe()
   const navigate = useNavigate()
   const issueHref = useIssueHref()
-  const { typeById, statusById, projectById } = useWorkspace()
+  const { typeById, projectById } = useWorkspace()
   const [q, setQ] = useState('')
   const [issues, setIssues] = useState<{ q: string; rows: Issue[] }>({ q: '', rows: [] })
   const [local, setLocal] = useState<Local | null>(null)
@@ -106,7 +106,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
       out.push({
         id: `issue:${i.id}`, group: 'Issues', icon: <TypeIcon type={typeById(i.type_id)} />,
         primary: i.title, secondary: `${i.key} · ${projectById(i.project_id)?.name ?? ''}`,
-        aside: <><FlagMark issue={i} size={16} /><StatusLozenge status={statusById(i.status_id)} /></>, go: go(issueHref(i.key)),
+        aside: <><FlagMark issue={i} size={16} /><IssueStatus issue={i} /></>, go: go(issueHref(i.key)),
       })
     }
     if (local) {
@@ -135,7 +135,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
     return out
     // go/issueHref are rebuilt each render from the location; the inputs below are what change the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, issues, local, typeById, statusById, projectById])
+  }, [text, issues, local, typeById, projectById])
 
   // A new search starts at the top.
   const current = Math.min(active, Math.max(results.length - 1, 0))

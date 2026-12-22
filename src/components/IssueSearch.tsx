@@ -44,7 +44,7 @@ import TuneIcon from '@mui/icons-material/Tune'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { CATEGORY_LABELS, PLACE_LABELS, PRIORITIES, PRIORITY_LABELS, errorMessage, formatDate, formatPoints, timeAgo, todayIso } from '../lib/constants'
-import { ISSUE_COLUMNS } from '../lib/issues'
+import { ISSUE_COLUMNS, statusLabel } from '../lib/issues'
 import {
   EMPTY_FILTER,
   SORT_LABELS,
@@ -68,7 +68,7 @@ import { useIssueChanges } from '../workspace/issueEvents'
 import { emitItemChange } from '../workspace/itemEvents'
 import { setPinned, usePinnedViews } from '../workspace/usePinnedViews'
 import { EmptyState, FormDialog, Loading, PersonAvatar, PersonName } from './common'
-import { FlagMark, IssueKey, Labels, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
+import { FlagMark, IssueKey, IssueStatus, Labels, PriorityIcon, TypeIcon } from './IssueBits'
 import { flaggedSx } from './issue/flagging'
 import { useIssueHref } from './useIssueHref'
 
@@ -219,7 +219,7 @@ export default function IssueSearch() {
       Key: i.key,
       Summary: i.title,
       Type: typeById(i.type_id)?.name ?? '',
-      Status: statusById(i.status_id)?.name ?? '',
+      Status: statusLabel(i, statusById(i.status_id)),
       Priority: PRIORITY_LABELS[i.priority],
       Assignee: profileById(i.assignee_id)?.full_name ?? '',
       Reporter: profileById(i.reporter_id)?.full_name ?? '',
@@ -433,7 +433,7 @@ export default function IssueSearch() {
                     <Labels labels={i.labels} max={2} />
                   </TableCell>
                   {showProject && <TableCell><Typography variant="body2" noWrap>{project(i)?.name}</Typography></TableCell>}
-                  <TableCell><StatusLozenge status={statusById(i.status_id)} /></TableCell>
+                  <TableCell><IssueStatus issue={i} /></TableCell>
                   <TableCell><PersonName person={profileById(i.assignee_id)} /></TableCell>
                   <TableCell align="center"><PriorityIcon priority={i.priority} /></TableCell>
                   <TableCell align="right">{formatPoints(i.story_points)}</TableCell>
@@ -461,7 +461,7 @@ export default function IssueSearch() {
               </Stack>
               <Typography variant="body2" sx={{ mb: 0.75 }}>{i.title}</Typography>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <StatusLozenge status={statusById(i.status_id)} />
+                <IssueStatus issue={i} />
                 {showProject && <Typography variant="caption" sx={{ color: 'text.secondary' }}>{project(i)?.name}</Typography>}
               </Stack>
             </Paper>

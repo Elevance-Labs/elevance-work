@@ -1,7 +1,7 @@
 // The issue filter: what the Issues page's filter bar holds, how it travels
 // in the URL and in a saved filter, and how it becomes a query (server side)
 // or a predicate (boards, which filter what they already loaded).
-import { parseIssueKey } from './issues'
+import { parseIssueKey, waitsIn } from './issues'
 import { addDays, todayIso } from './constants'
 import type { Issue, IssuePriority, ProjectStatus, StatusCategory } from './types'
 
@@ -179,6 +179,8 @@ export function applyFilter<Q extends FilterableQuery<Q>>(query: Q, filter: Issu
   if (filter.types.length) q = q.in('type_id', filter.types)
   const statuses = allowedStatuses(filter, ctx)
   if (statuses) q = q.in('status_id', statuses)
+  // Asked for a status: open work in Triage or the Worklog has none.
+  if (filter.statuses.length) q = q.or('place.in.(board,cycle),resolved_at.not.is.null')
   if (filter.priorities.length) q = q.in('priority', filter.priorities)
 
   const assignees = people(filter.assignees, ctx.me)
@@ -245,6 +247,7 @@ export function matchesFilter(issue: Issue, filter: IssueFilter, ctx: FilterCont
   if (filter.types.length && !filter.types.includes(issue.type_id)) return false
   const statuses = allowedStatuses(filter, ctx)
   if (statuses && !statuses.includes(issue.status_id)) return false
+  if (filter.statuses.length && waitsIn(issue.place) && !issue.resolved_at) return false
   if (filter.priorities.length && !filter.priorities.includes(issue.priority)) return false
   const a = people(filter.assignees, ctx.me)
   if (filter.assignees.length && !(issue.assignee_id ? a.ids.includes(issue.assignee_id) : a.none)) return false
