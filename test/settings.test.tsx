@@ -189,6 +189,7 @@ check('…and you land on Work', await waitFor(() => location.pathname === '/wor
 reset()
 signInAs(PEOPLE.admin)
 await mountApp('/projects')
+await waitFor(() => button('Create project'))
 await click(button('Create project'))
 await type('Name', 'Mobile App')
 check('a key is suggested from the name', (labelled('Key', dialog()!) as HTMLInputElement | null)?.value === 'MA' ||

@@ -114,8 +114,8 @@ check('a strip of the next seven days, from today', days().length === 7 && days(
 check('today: the overdue first, then today’s agenda', !!document.querySelector('[data-agenda="overdue"]') && text().includes('2 overdue'))
 await click(days()[1])
 check('picking a day keeps it in the address', await waitFor(() => location.search === '?date=2026-10-22'), location.search)
-check('…and shows that day’s agenda, without the overdue', text().includes('Tomorrow') && text().includes('Client call') &&
-  !document.querySelector('[data-agenda="overdue"]'))
+check('…and shows that day’s agenda, without the overdue', await waitFor(() => text().includes('Tomorrow') && text().includes('Client call') &&
+  !document.querySelector('[data-agenda="overdue"]')))
 check('the full calendar is a tap away', document.querySelector('a[aria-label="Calendar"]')?.getAttribute('href') === '/calendar')
 
 for (const [path, want] of [['/calendar', 'Home'], ['/work', 'Work'], ['/issues', 'Work'], ['/projects/WEB/board', 'Work'], ['/todos', 'Todos'], ['/notes', 'Notes']]) {

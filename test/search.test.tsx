@@ -133,12 +133,18 @@ await settle(250)
 check('…so an archived one isn’t found', !result('note:nt-old') && !text().includes('Old retro'))
 await typeInto(SEARCH, 'domain')
 check('a note on a meeting is found by its text; there are no calendar events to find',
-  await waitFor(() => !!result('note:nt-standup')) && groups() === 'Notes' && !text().includes('Events'), groups())
-labelled(SEARCH)?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
-await settle()
-check('arrow keys move through the results', result('all-issues')?.getAttribute('aria-selected') === 'true')
-labelled(SEARCH)?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
-await settle()
+  // The issues answer after the notes, and go above them.
+  await waitFor(() => !!result('note:nt-standup') && !!result('issue:i-ops-2')) && groups() === 'Issues,Notes' && !text().includes('Events'), groups())
+const arrow = async (key: string) => {
+  labelled(SEARCH)?.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true }))
+  await settle()
+}
+const picked = (id: string) => result(id)?.getAttribute('aria-selected') === 'true'
+await arrow('ArrowDown')
+await arrow('ArrowDown')
+const last = picked('all-issues')
+await arrow('ArrowUp')
+check('arrow keys move through the results', last && picked('note:nt-standup'))
 await enter()
 check('…and Enter opens one: a note, on the notes page', await waitFor(() => location.pathname === '/notes' &&
   !!dialog()?.textContent?.includes('Ask about the domain')), `${location.pathname}${location.search}`)

@@ -12,6 +12,17 @@ import { clearWidgetCache } from '../src/components/insights/useWidgetQuery'
 import { theme, themeSettings } from '../src/theme'
 import { settle } from './setup'
 
+// No opening or closing animations: a menu or dialog on its way out is still
+// in the page, and on a slow machine a check would find it there.
+const still = { ...theme, motion: { ...theme.motion, reducedMotion: 'always' as const } }
+
+// What the app loads on demand besides its pages.
+const parts = import.meta.glob([
+  '../src/components/{IssueDialog,CreateIssueDialog,SearchDialog,CreateMenu,NotificationSettings,ApiTokens,RichText}.tsx',
+  '../src/components/issue/IssueView.tsx',
+  '../src/components/insights/{*Widget,CustomizeDialog}.tsx',
+])
+
 let root: Root | null = null
 
 /** Where the router is now, so a test can see a redirect land. */
@@ -29,13 +40,14 @@ export async function mountApp(path = '/') {
   // Pages are lazy chunks: load them all first, so no check runs while one is
   // still arriving (once loaded, a lazy page shows without a pause).
   await preloadAllPages()
+  await Promise.all(Object.values(parts).map((load) => load()))
   // Project meta is cached per session; a new mount is a new session.
   clearProjectMeta()
   clearWidgetCache()
   document.body.innerHTML = '<div id="root"></div>'
   root = createRoot(document.getElementById('root')!)
   root.render(
-    <ThemeProvider theme={theme} {...themeSettings}>
+    <ThemeProvider theme={still} {...themeSettings}>
       <CssBaseline enableColorScheme />
       <AuthProvider>
         <MemoryRouter initialEntries={[path]}>

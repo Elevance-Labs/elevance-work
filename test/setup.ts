@@ -133,14 +133,19 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  */
 export async function settle(ms = 30) {
   await sleep(ms)
+  // What ends "at once" does so on timers of its own, late on a slow machine.
+  for (let i = 0; i < 3; i++) await sleep(0)
   // Indeterminate only: a determinate bar (a leave balance) is content, not loading.
   const loading = () =>
     doc().querySelector('.MuiLinearProgress-indeterminate, .MuiCircularProgress-indeterminate')
   for (let waited = 0; waited < 3000 && loading(); waited += 20) await sleep(20)
 }
 
-/** Wait until `condition` holds (up to `ms`), e.g. for a dialog's exit transition. */
-export async function waitFor(condition: () => unknown, ms = 2000) {
+/**
+ * Wait until `condition` holds, e.g. for a change the router makes. It returns
+ * as soon as it does; `ms` is only when to give up, long for CI's slow machine.
+ */
+export async function waitFor(condition: () => unknown, ms = 10000) {
   for (let waited = 0; waited < ms && !condition(); waited += 20) await sleep(20)
   return !!condition()
 }
