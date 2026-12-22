@@ -3,8 +3,7 @@
 // comment), and the flag showing wherever the issue is listed: board,
 // worklog, the Issues list (and its filter), Work, history.
 import {
-  setupDom, reporter, button, click, dialog, type, menuItem, settleLazy, freezeToday, waitFor, choose, settle,
-} from './setup'
+  setupDom, reporter, button, click, dialog, type, menuItem, settleLazy, freezeToday, waitFor, settle, options } from './setup'
 setupDom()
 
 const { mountApp, location } = await import('./app')
@@ -181,9 +180,15 @@ flag('i-web-5', 'Pricing not agreed')
 signInAs(PEOPLE.member)
 await mountApp('/issues')
 await waitFor(() => card('WEB-5'))
-check('the Issues list marks a flagged issue', flagged(card('WEB-5')) && !flagged(card('WEB-6')))
+const tint = (key: string) => getComputedStyle(card(key)!).backgroundColor
+check('the Issues list tints a flagged issue, its flag left to the Flag column', tint('WEB-5') !== tint('WEB-6') && !flagged(card('WEB-5')), tint('WEB-5'))
+await mountApp('/issues?columns=status,flag')
+await waitFor(() => card('WEB-5'))
+check('…which marks it, with the reason', flagged(card('WEB-5')) && !!card('WEB-5')?.textContent?.includes('Pricing not agreed') && !flagged(card('WEB-6')),
+  card('WEB-5')?.textContent)
 await click(button('More'))
-await choose('Flagged', 'Flagged')
+await click(options().find((o) => o.textContent === 'Flagged'))
+await click(options().find((o) => o.textContent === 'Flagged'))
 check('the Flagged filter is in the address', await waitFor(() => location.search.includes('flagged=yes')), location.search)
 check('…and asks for flagged issues only', await waitFor(() => captured.selects.some((s) => s.table === 'issues' &&
   JSON.stringify(s.filters).includes('["flag_reason","not",["is",null]]'))),

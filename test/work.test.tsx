@@ -42,25 +42,25 @@ check('a later change takes over, in words, and you are You', await waitFor(() =
 // ---------------- pinned views ----------------
 reset()
 signInAs(PEOPLE.member)
-table('saved_filters').push({ id: 'sf-1', owner_id: 'p-sara', name: 'My open', query: { assignees: ['me'] }, shared: false, created_at: TODAY })
-table('saved_filters').push({ id: 'sf-2', owner_id: 'p-amna', name: 'Amna private', query: {}, shared: false, created_at: TODAY })
+table('saved_filters').push({ id: 'sf-1', owner_id: 'p-sara', name: 'My open', query: { assignees: ['me'] }, visibility: 'private', shared_with: [], project_ids: [], created_at: TODAY })
+table('saved_filters').push({ id: 'sf-2', owner_id: 'p-amna', name: 'Amna private', query: {}, visibility: 'private', shared_with: [], project_ids: [], created_at: TODAY })
 await mountApp('/issues')
 check('no pins, no views under Issues', navLabels().join() === 'Home,Calendar,Work,Todos,Notes,All issues', navLabels().join())
-await click(button('Filters'))
+await click(button('Saved filters'))
 check('only filters you can read are offered', !!button('Pin My open') && !button('Pin Amna private'))
 await click(button('Pin My open'))
 check('pinning one writes your pin', captured.inserts.some((i) => i.table === 'saved_filter_pins' && i.rows[0].filter_id === 'sf-1'))
 check('…and it shows under Issues', await waitFor(() => navLabels().includes('My open')), navLabels().join())
 await click(document.body.querySelector('.MuiBackdrop-root'))
 await click(document.querySelector('.MuiDrawer-root a[aria-label="My open"]'))
-check('it opens the Issues page with its filter', await waitFor(() => location.pathname === '/issues' && location.search === '?assignees=me'),
+check('it opens the Issues page with its filter', await waitFor(() => location.pathname === '/issues' && location.search === '?assignees=me&saved=sf-1'),
   location.pathname + location.search)
 check('…and is the current page in the navigation', await waitFor(() =>
   document.querySelector('.MuiDrawer-root .Mui-selected')?.getAttribute('aria-label') === 'My open'))
 await mountApp('/issues')
 check('a pin stays (it is in the database)', await waitFor(() => navLabels().includes('My open')))
 check('…and All issues is current on the whole list', document.querySelector('.MuiDrawer-root .Mui-selected')?.getAttribute('aria-label') === 'All issues')
-await click(button('Filters'))
+await click(button('Saved filters'))
 await click(button('Unpin My open'))
 check('unpinning takes it away', await waitFor(() => !navLabels().includes('My open')) &&
   captured.deletes.some((d) => d.table === 'saved_filter_pins'))

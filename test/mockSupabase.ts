@@ -367,14 +367,32 @@ function rowsOf(table: string): Row[] {
   // Your own lists and places only.
   if (table === 'todo_lists') return rowsIn(table).filter((l) => l.owner_id === me()?.id)
   if (table === 'todo_places') return rowsIn(table).filter((p) => p.profile_id === me()?.id)
-  // Your filters and shared ones; your own pins.
-  if (table === 'saved_filters') return rowsIn(table).filter((f) => f.owner_id === me()?.id || f.shared)
+  // saved_filters_select: yours, those naming you, and those of a project you see; your own pins.
+  if (table === 'saved_filters') {
+    return rowsIn(table).filter((f) => f.owner_id === me()?.id ||
+      (f.visibility === 'people' && (f.shared_with as string[]).includes(me()?.id ?? '')) ||
+      (f.visibility === 'projects' && (f.project_ids as string[]).some((p) => roleIn(p) !== null)))
+  }
+  // epic_id, a computed column: the parent epic, or a sub-task's parent's.
+  if (table === 'issues') {
+    const level = (i: Row | undefined) => find('issue_types', i?.type_id)?.level
+    return rowsIn(table).map((i) => {
+      const parent = find('issues', i.parent_id)
+      return { ...i, epic_id: level(parent) === 'epic' ? parent!.id : level(parent) === 'standard' ? parent!.parent_id : null }
+    })
+  }
   if (table === 'saved_filter_pins') return rowsIn(table).filter((p) => p.profile_id === me()?.id)
   // api_tokens_select: yours; a project's CI tokens to its admins.
   if (table === 'api_tokens') {
     return rowsIn(table).filter((t) => t.profile_id === me()?.id || (!t.profile_id && roleIn(t.project_id) === 'admin'))
   }
   return rowsIn(table)
+}
+
+/** saved_filters_stamp: a 'projects' one's projects are the filter's own. */
+function savedFilterStamp(row: Row): Row {
+  const projects = ((row.query as Row).projects ?? []) as string[]
+  return Object.assign(row, { project_ids: row.visibility === 'projects' ? projects : [], shared_with: row.visibility === 'people' ? row.shared_with : [] })
 }
 
 const categoryOf = (statusId: unknown) => find('project_statuses', statusId)?.category
@@ -431,7 +449,7 @@ function insertDefaults(table: string, row: Row): Row {
         // todos_guard: an issue's todo is in the issue's project.
         ...(row.issue_id ? { project_id: find('issues', row.issue_id)?.project_id ?? null } : {}) }
     case 'saved_filters':
-      return { shared: false, created_at: now, ...row, owner_id: me()?.id }
+      return savedFilterStamp({ visibility: 'private', shared_with: [], created_at: now, ...row, owner_id: me()?.id })
     case 'saved_filter_pins':
       return { position: Date.now(), created_at: now, ...row, profile_id: me()?.id }
     case 'note_labels':
@@ -533,6 +551,7 @@ function updateEffects(table: string, row: Row, values: Row, before: Row) {
     }
   }
   if (table === 'comments') row.edited_at = new Date().toISOString()
+  if (table === 'saved_filters') savedFilterStamp(row)
   if (table === 'notes' && ('title' in values || 'body' in values)) row.updated_at = new Date().toISOString()
   if (table === 'notes' && 'meeting_id' in values && !values.meeting_id) Object.assign(row, { meeting_title: null, meeting_on: null })
   // notes_guard: an archived note is never pinned.
@@ -548,7 +567,7 @@ function updateEffects(table: string, row: Row, values: Row, before: Row) {
 // ---------------------------------------------------------------------------
 
 type Op = 'select' | 'insert' | 'update' | 'delete'
-type FilterOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'is' | 'in' | 'not' | 'ov' | 'fts' | 'or' | 'and'
+type FilterOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'is' | 'in' | 'not' | 'ov' | 'cs' | 'ilike' | 'fts' | 'or' | 'and'
 export type Filter = [col: string, op: FilterOp, value: unknown]
 
 /** Realtime listeners the app registered, so a test can deliver a change. */
@@ -701,33 +720,57 @@ function compare(v: unknown, value: unknown) {
   return v === null || v === undefined ? NaN : (v as Value)! < (value as Value)! ? -1 : (v as Value)! > (value as Value)! ? 1 : 0
 }
 
-/** `a.is.null,b.in.(x,y),c.gte.2026-01-01,and(d.lte.x,e.gte.y)` — the shapes the app's `or()` filters use. */
-function parseOr(expr: string): Filter[] {
+/** Split at top-level commas: not inside brackets or a quoted value. */
+function splitTop(expr: string): string[] {
   const parts: string[] = []
   let depth = 0
+  let inQuotes = false
   let cur = ''
-  for (const ch of expr) {
-    if (ch === '(') depth++
-    if (ch === ')') depth--
-    if (ch === ',' && depth === 0) {
+  for (let n = 0; n < expr.length; n++) {
+    const ch = expr[n]
+    if (inQuotes && ch === '\\') {
+      cur += ch + expr[++n]
+      continue
+    }
+    if (ch === '"') inQuotes = !inQuotes
+    if (!inQuotes && ch === '(') depth++
+    if (!inQuotes && ch === ')') depth--
+    if (ch === ',' && depth === 0 && !inQuotes) {
       parts.push(cur)
       cur = ''
     } else cur += ch
   }
   if (cur) parts.push(cur)
-  return parts.map((p) => {
+  return parts
+}
+const unquote = (v: string) => (/^".*"$/s.test(v) ? v.slice(1, -1).replace(/\\(.)/gs, '$1') : v)
+const inList = (raw: string) => splitTop(raw.replace(/^\(|\)$/g, '')).filter(Boolean).map(unquote)
+
+/** `a.is.null,b.in.(x,"y, z"),c.gte.2026-01-01,and(d.lte.x,e.gte.y)` — the shapes the app's `or()` filters use. */
+function parseOr(expr: string): Filter[] {
+  return splitTop(expr).map((p) => {
     if (p.startsWith('and(') && p.endsWith(')')) return ['', 'and', parseOr(p.slice(4, -1))] as Filter
     const [col, op, ...rest] = p.split('.')
     const raw = rest.join('.')
-    if (op === 'in') return [col, 'in', raw.replace(/^\(|\)$/g, '').split(',').filter(Boolean)] as Filter
-    if (op === 'not') return [col, 'not', [rest[0], rest[1] === 'null' ? null : rest[1]]] as Filter
+    if (op === 'in') return [col, 'in', inList(raw)] as Filter
+    if (op === 'not') return [col, 'not', [rest[0], rest[1] === 'null' ? null : rest.slice(1).join('.')]] as Filter
     if (op === 'is') return [col, 'is', raw === 'null' ? null : raw === 'true'] as Filter
-    return [col, op as FilterOp, raw] as Filter
+    return [col, op as FilterOp, unquote(raw)] as Filter
   })
 }
 
+/** A column's value, or a key of a json one: `custom->id` as it is, `custom->>id` as text. */
+function read(row: Row, col: string): unknown {
+  const path = /^(\w+)->(>?)(.+)$/.exec(col)
+  if (!path) return row[col] ?? null
+  const v = (row[path[1]] as Row | null)?.[path[3]] ?? null
+  return path[2] && v !== null && typeof v !== 'string' ? JSON.stringify(v) : v
+}
+
 function test(row: Row, [col, op, value]: Filter): boolean {
-  const v = row[col] ?? null
+  const v = read(row, col)
+  // jsonb compares with json: a number with a number.
+  if (/^\w+->[^>]/.test(col) && typeof value === 'string' && op !== 'cs') value = JSON.parse(value)
   switch (op) {
     case 'eq':
       return v === value
@@ -745,9 +788,16 @@ function test(row: Row, [col, op, value]: Filter): boolean {
       return compare(v, value) <= 0
     case 'in':
       return (value as unknown[]).includes(v)
+    case 'cs':
+      return Array.isArray(v) && (JSON.parse(String(value)) as unknown[]).every((x) => v.includes(x))
+    case 'ilike': {
+      // Only `%words%`, with what LIKE minds escaped.
+      const words = String(value).slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase()
+      return typeof v === 'string' && v.toLowerCase().includes(words)
+    }
     case 'not': {
       const [inner, operand] = value as [FilterOp, unknown]
-      return !test(row, [col, inner, operand])
+      return !test(row, [col, inner, inner === 'in' && typeof operand === 'string' ? inList(operand) : operand])
     }
     case 'ov':
       return Array.isArray(v) && (value as unknown[]).some((x) => v.includes(x))

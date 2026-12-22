@@ -32,6 +32,9 @@ create type public.note_color as enum
   ('yellow', 'orange', 'red', 'pink', 'purple', 'blue', 'teal', 'green', 'gray', 'white');
 create type public.dev_link_kind as enum ('branch', 'commit', 'pull_request');
 create type public.test_status as enum ('pass', 'fail', 'blocked', 'skipped');
+-- Who sees a saved filter: its owner, people it names, or whoever can see a
+-- project it filters by.
+create type public.filter_visibility as enum ('private', 'people', 'projects');
 
 -- ---------------------------------------------------------------------------
 -- People
@@ -916,6 +919,16 @@ create index issues_labels_idx on public.issues using gin (labels);
 create index issues_search_idx on public.issues using gin (search);
 create index issues_flagged_idx on public.issues (project_id) where flag_reason is not null;
 
+-- The epic an issue is under: its parent, or a sub-task's parent's parent.
+-- A computed column (PostgREST) the issue list selects and filters by.
+-- Security invoker: the issues policy decides, as for the issue itself.
+create function public.epic_id(p_issue public.issues)
+returns uuid language sql stable set search_path = '' as $$
+  select case t.level when 'epic' then p.id when 'standard' then p.parent_id end
+    from public.issues p join public.issue_types t on t.id = p.type_id
+   where p.id = p_issue.parent_id;
+$$;
+
 create function public.can_view_issue(p_issue uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select coalesce((select public.can_view_project(project_id) from public.issues where id = p_issue), false);
@@ -1477,12 +1490,18 @@ create table public.saved_filters (
   name       text not null check (length(trim(name)) between 1 and 80),
   -- The filter bar's state, read by lib/filters.ts.
   query      jsonb not null check (jsonb_typeof(query) = 'object'),
+  -- "Not private", kept by saved_filters_stamp for the previous build only.
   shared     boolean not null default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  visibility public.filter_visibility not null default 'private',
+  -- Who sees a 'people' one; and the projects a 'projects' one filters by
+  -- (from the query, never the client's to set).
+  shared_with uuid[] not null default '{}',
+  project_ids uuid[] not null default '{}'
 );
 
--- Saved filters each person pins to the navigation, under Issues: their own
--- or shared ones; private to them. An unshared filter's pin stays, but the
+-- Saved filters each person pins to the navigation, under Issues: any they
+-- can read; private to them. An unshared filter's pin stays, but the
 -- filter is no longer readable, so the app drops it.
 create table public.saved_filter_pins (
   profile_id uuid not null references public.profiles (id) on delete cascade,
@@ -2656,6 +2675,17 @@ create trigger attachments_guard
   before insert on public.attachments
   for each row execute function public.attachments_guard();
 
+-- The projects a filter names that its owner can see.
+create function public.filter_projects(p_query jsonb, p_owner uuid)
+returns uuid[] language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(p.id order by p.id), '{}') from public.projects p
+   where jsonb_typeof(p_query -> 'projects') = 'array' and (p_query -> 'projects') ? p.id::text
+     and public.role_in_project(p_owner, p.id) is not null;
+$$;
+
+-- Stamps the owner, and settles who sees it: a 'projects' filter's projects
+-- come from the filter itself; a 'people' one keeps active people, never the
+-- owner, and with nobody left is private.
 create function public.saved_filters_stamp()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -2664,6 +2694,26 @@ begin
   elsif new.owner_id <> old.owner_id then
     raise exception 'A filter keeps its owner.' using errcode = '42501';
   end if;
+  new.project_ids := public.filter_projects(new.query, new.owner_id);
+  -- The previous build's "share with everyone".
+  if tg_op = 'INSERT' and new.shared and new.visibility = 'private' then
+    new.visibility := case when new.project_ids = '{}' then 'people' else 'projects' end;
+    new.shared_with := array(select id from public.profiles where active);
+  end if;
+  if new.visibility = 'projects' and new.project_ids = '{}' then
+    raise exception 'Filter by a project first, to share the filter with its people.' using errcode = '23514';
+  end if;
+  if new.visibility <> 'projects' then
+    new.project_ids := '{}';
+  end if;
+  new.shared_with := case when new.visibility = 'people' then array(
+    select distinct a from unnest(new.shared_with) a
+     where a <> new.owner_id and exists (select 1 from public.profiles p where p.id = a and p.active)
+     order by a) else '{}' end;
+  if new.visibility = 'people' and new.shared_with = '{}' then
+    new.visibility := 'private';
+  end if;
+  new.shared := new.visibility <> 'private';
   return new;
 end;
 $$;
@@ -3130,8 +3180,9 @@ grant insert (project_id, issue_id, title, url, doc_type) on public.documents to
 grant update (title, issue_id) on public.documents to authenticated;
 
 grant select, delete on public.saved_filters to authenticated;
-grant insert (name, query, shared) on public.saved_filters to authenticated;
-grant update (name, query, shared) on public.saved_filters to authenticated;
+-- project_ids and shared are saved_filters_stamp's (the previous build still inserts shared).
+grant insert (name, query, shared, visibility, shared_with) on public.saved_filters to authenticated;
+grant update (name, query, visibility, shared_with) on public.saved_filters to authenticated;
 
 grant select, delete on public.saved_filter_pins to authenticated;
 grant insert (filter_id, position) on public.saved_filter_pins to authenticated;
@@ -3182,6 +3233,7 @@ grant execute on function
   public.current_profile_id(), public.is_admin(), public.project_role_of(uuid),
   public.can_view_project(uuid), public.can_edit_project(uuid), public.can_admin_project(uuid),
   public.can_manage_project(uuid), public.can_view_issue(uuid), public.can_edit_issue(uuid),
+  public.epic_id(public.issues),
   public.attachment_object_issue(text), public.attachment_object_removable(text),
   public.bind_profile(), public.project_create(text, text, public.project_visibility, text, text[]),
   public.project_statuses_reorder(uuid, uuid[]), public.board_columns_reorder(uuid, uuid[]),
@@ -3423,7 +3475,8 @@ create policy documents_delete on public.documents for delete to authenticated
 
 create policy saved_filters_select on public.saved_filters for select to authenticated
   using (owner_id = (select public.current_profile_id())
-         or (shared and (select public.current_profile_id()) is not null));
+         or (visibility = 'people' and (select public.current_profile_id()) = any (shared_with))
+         or (visibility = 'projects' and exists (select 1 from unnest(project_ids) p where public.can_view_project(p))));
 create policy saved_filters_insert on public.saved_filters for insert to authenticated
   with check ((select public.current_profile_id()) is not null);
 create policy saved_filters_update on public.saved_filters for update to authenticated

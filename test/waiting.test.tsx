@@ -1,14 +1,12 @@
 // Triage and the Worklog give work no status: what the lists, the issue and
 // its status field show instead, closing it there, and what happens on the
 // way to the Board and back.
-import { setupDom, reporter, text, button, click, choose, menuItem, freezeToday, waitFor, field, options, labelled } from './setup'
+import { setupDom, reporter, text, button, click, menuItem, freezeToday, waitFor, field, options, labelled } from './setup'
 setupDom()
 
 const { mountApp } = await import('./app')
 const { reset, signInAs, captured, table, PEOPLE, TODAY } = await import('./mockSupabase')
-const { EMPTY_FILTER, matchesFilter } = await import('../src/lib/filters')
 const { isWaiting, statusLabel } = await import('../src/lib/issues')
-type Issue = import('../src/lib/types').Issue
 type ProjectStatus = import('../src/lib/types').ProjectStatus
 
 const { check, done } = reporter()
@@ -27,6 +25,12 @@ const openStatus = async () => {
   combo()?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
   await waitFor(() => options().length > 0)
 }
+const moveTo = async (place: string) => {
+  await click(button('More actions', view()!))
+  await click(menuItem('Move…'))
+  await click([...document.querySelectorAll('[aria-label="Move to"] label')].find((l) => l.textContent === place)?.querySelector('input'))
+  await click(button('Move'))
+}
 const confirming = () => [...document.querySelectorAll('[role="dialog"]')].find((d) => /to Worklog\?|to Triage\?/.test(d.textContent ?? '')) as HTMLElement | undefined
 
 // ---------------- the rule ----------------
@@ -36,12 +40,15 @@ check('open work in Triage or the Worklog waits: its place is its status',
   isWaiting({ place: 'worklog' }, todo) && statusLabel({ place: 'triage' }, todo) === 'Triage' && statusLabel({ place: 'worklog' }, todo) === 'Worklog')
 check('…on the Board or in a cycle it has its own, and so does closed work anywhere',
   statusLabel({ place: 'board' }, todo) === 'To Do' && statusLabel({ place: 'worklog' }, finished) === 'Done')
-const ctx = { me: 'p', statuses: [todo, finished], currentCycleIds: [] }
-const like = (extra: Partial<Issue>) => ({ status_id: 't', resolved_at: null, place: 'board', labels: [], ...extra }) as Issue
-check('a status filter leaves waiting work out, but “not started” doesn\'t',
-  matchesFilter(like({}), { ...EMPTY_FILTER, statuses: ['t'] }, ctx) && !matchesFilter(like({ place: 'worklog' }), { ...EMPTY_FILTER, statuses: ['t'] }, ctx) &&
-  matchesFilter(like({ place: 'worklog', status_id: 'd', resolved_at: 'x' }), { ...EMPTY_FILTER, statuses: ['d'] }, ctx) &&
-  matchesFilter(like({ place: 'worklog' }), { ...EMPTY_FILTER, categories: ['todo'] }, ctx))
+
+const listed = () => [...document.querySelectorAll('tbody [data-issue], tr[data-issue]')].map((r) => r.getAttribute('data-issue')).sort().join()
+reset()
+Object.assign(table('issues').find((i) => i.id === 'i-web-6')!, { status_id: 'st-web-done', resolved_at: '2026-10-16T10:00:00Z' })
+signInAs(PEOPLE.member)
+await mountApp('/issues?statuses=st-web-todo,st-web-done')
+check('a status filter leaves waiting work out, not what was closed there', await waitFor(() => listed() === 'WEB-3,WEB-4,WEB-6'), listed())
+await mountApp('/issues?projects=pr-web&categories=todo')
+check('…but “not started” keeps it', await waitFor(() => listed() === 'WEB-1,WEB-4,WEB-5'), listed())
 
 // ---------------- lists ----------------
 reset()
@@ -95,16 +102,16 @@ await openStatus()
 check('…and offers reopening', options().some((o) => o.textContent === 'Reopen inWorklog'), options().map((o) => o.textContent).join())
 await click(options().find((o) => o.textContent === 'Reopen inWorklog')!)
 check('…which leaves it waiting again', await waitFor(() => combo()?.textContent === 'Worklog') && stored('i-web-5').resolved_at === null)
-await choose('Place', 'Cycle 1 (current)', view()!)
+await moveTo('Cycle 1 (current)')
 check('planned, it starts at the first To Do status, with the whole workflow', await waitFor(() => combo()?.textContent === 'To Do'))
 await openStatus()
 check('…each of the project\'s statuses offered', options().length === 4, options().map((o) => o.textContent).join())
 await click(options().find((o) => o.textContent === 'In Progress')!)
 await waitFor(() => combo()?.textContent === 'In Progress')
-await choose('Place', 'Worklog', view()!)
+await moveTo('Worklog')
 check('moved back from the issue, it asks too', await waitFor(() => !!confirming()))
 await click(button('Move to Worklog', confirming()!))
-check('…and its status goes', await waitFor(() => combo()?.textContent === 'Worklog'))
+check('…and its status goes', await waitFor(() => combo()?.textContent === 'Worklog') && await waitFor(() => !document.querySelector('[aria-label="Move to"]')))
 
 reset()
 signInAs(PEOPLE.admin)

@@ -31,7 +31,7 @@ behaviour).
   environment; also on their issue; a feature (off hides it); written by AI
   tools, the Playwright reporter and CI through `qa-api` with API tokens:
   runs, script links, a case's history),
-  **issue lists and saved filters** (pinned to the navigation per person), **calendar** (meetings only from each
+  **issue lists and saved filters** (any field, custom ones too; grouping and columns saved along; private, for named people, or for the filtered projects' people; pinned to the navigation per person), **calendar** (meetings only from each
   person's own Google Calendar, read-only; beside them epics, issues,
   releases and todos; no app-made events; release dates pushed to the
   company Google Calendar; also a project tab), **todos** (yours plus the
@@ -207,16 +207,17 @@ behaviour).
 | `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `AssigneeFilter` (the avatar quick filter, board and worklog: you first, Unassigned last, a +N menu), `CreateProject`, `NotificationsBell` (feed; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project and list pickers), `ThemeModeSwitch` (account menu: light / dark / system), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
 | `src/components/home/` | Home's parts: `useAgenda` (meetings, releases, issues and todos due, overdue, noted meetings, ticking), `AgendaRow`, `NowPanel` / `NowCard` (the meeting now, wide / phone), `PhoneHome` (date line, meeting card with its note in a sheet, seven-day strip `?date=`, the day's agenda). |
 | `src/components/calendar/` | `CalendarView` (week / day / month, layers, period in the URL; the Calendar page and the project tab), `ItemDialogs` (a meeting with its guests and note, a release, a todo), `useItemDialog` (what a click opens: always a dialog; an issue via `?issue=`). |
-| `src/components/issue/` | `Flag` (the reason dialog, the flag button beside the issue's title: lit when flagged, opens why, edit, remove) and `flagging` (saving a flag, a card menu's Flag group, `flaggedSx`: the tint every list gives a flagged issue; `FlagMark` in `IssueBits` is its icon). `WaitingStatus` (the Status field in Triage / Worklog: where it waits, close, reopen) and `unplanning` (asks before started work moved back there loses its status). The issue view (empty sections fold into quick-add buttons under the title; two columns from `lg` in the dialog and side panel alike, else one column in reading order; on a phone or in the side panel then a fixed top bar and comments / history as a sheet pinned to the foot; an unsaved description is kept as a draft, `lib/drafts`) and its parts: comments (with their files and thumbs up / down), history, attachments (`AttachmentList`, shared with comments; `AttachmentViewer`: images, text, CSV, PDF, else download only), relations (children, links), test cases (the issue's own sheet; folded like the other sections while empty), development (GitHub links, read-only). |
+| `src/components/issue/` | `Flag` (the reason dialog, the flag button beside the issue's title: lit when flagged, opens why, edit, remove) and `flagging` (saving a flag, a card menu's Flag group, `flaggedSx`: the tint every list gives a flagged issue; `FlagMark` in `IssueBits` is its icon). `MoveDialog` (⋯ → Move…: where admins and managers send it; the Place field only reads). `WaitingStatus` (the Status field in Triage / Worklog: where it waits, close, reopen) and `unplanning` (asks before started work moved back there loses its status). The issue view (empty sections fold into quick-add buttons under the title; two columns from `lg` in the dialog and side panel alike, else one column in reading order; on a phone or in the side panel then a fixed top bar and comments / history as a sheet pinned to the foot; an unsaved description is kept as a draft, `lib/drafts`) and its parts: comments (with their files and thumbs up / down), history, attachments (`AttachmentList`, shared with comments; `AttachmentViewer`: images, text, CSV, PDF, else download only), relations (children, links), test cases (the issue's own sheet; folded like the other sections while empty), development (GitHub links, read-only). |
 | `src/components/tests/` | `TestSheet` (the spreadsheet: selection, keys, copy / paste as TSV, undo, drag to reorder, statuses, group headers, the Automated column; rows keyed by group and id, since a case can be in several area groups; focus kept in a hidden textarea), `editors` (text, choice, areas over a cell), `TestBits` (status pill, counts bar, environment select, a case's history: results with their runs, and changes), `Runs` (the Tests tab's runs and a run's results), `useTestCases` (load, Realtime, optimistic writes with temporary ids), `useEnvironment` (per project, in localStorage). `components/ApiTokens` is the token manager: account menu → API tokens (yours), project settings → Tests (CI tokens). |
 | `src/components/todos/` | `TodoComposer` (the one-line add bar: icons for due day, issue, project, people, list that become chips; busy while saving, so Enter adds once), `TodoBits` (due-day and list menus), `useTodos` (load and write; filing through `todo_move`), `useTodoLists` (your lists). |
 | `src/components/board/` | `IssueBoard`: issues in the board's columns (the Board's, or one cycle's), or as a list (by status, assignee or epic; a cycle's default, the switch beside Group by): drag or a card's menu sets the column's status, lanes, filters, live; a manager's card menu sends it elsewhere. |
+| `src/components/issuelist/` | The Issues page's parts (`IssueSearch` puts them together and reads the issues; a grouped list reads them all, up to a cap): `FilterBar` (a chip per filter, More for the rest), `editors` (what a chip opens), `ViewControls` (group, sort, columns), `IssueTable` (table or cards, groups that fold; a column shows its own field only), `SavedFilters` (the menu, the open one by `?saved=`, who sees it), `useListData` (fields, cycles, releases, epics of every project you see; parents as mentioned), `useDraft` (typing that waits for a pause). |
 | `src/components/worklog/` | `Epics`: the worklog's Epics panel (filter by epic, open one, drop rows to move them there, create an epic), a row's epic chip, the menu that sets or removes it (one issue or a selection). |
 | `src/components/releases/` | The release page's parts: `ReleaseNotesCard` (the notes on top: view, write with a draft from done issues, copy, Google Doc), `ApprovalPanel` (approvers, approve / reject, ask again). |
 | `src/components/insights/` | The Summary's widgets, one file each (`registry` lazy-loads them; `lib/widgets` lists them), `useReleaseHealth` / `ReleaseOutlook` (one release's judgement, shared by the release widget and the release page), `WidgetFrame` (card, loads only near the screen, skeleton, error boundary), `useWidgetQuery` (per-widget load and error; a session cache keyed by project and parameters, shared requests deduped; `invalidateWidgets` after issue changes), `data` (shared narrow queries: recent finished work, status moves, open blockers, finished work for people), `parts` / `helpers` (verdict chip, period picker, links), `CustomizeDialog` (project admins). |
 | `src/components/notes/` | `NotesBoard` (list, search, filters; pinned first; an Archived view; scoped to pinned ones or not: the notes page, the dashboard), the note dialog (saves itself after a pause and on close; pin; unlink a meeting; archive, then restore or delete), `MeetingNote` (a meeting's one note, autosaved), the labels manager. |
 | `src/auth/` | `AuthProvider` — session, profile binding, `isAdmin`. |
-| `src/workspace/` | `WorkspaceProvider` (directory, types, projects, statuses, memberships, current cycles), `workspaceRead` (runs `cycles_sync_all` before reading them) (its reads; on a restored session started beside `bind_profile`, kept only if read as a bound profile), `notifications` (`NotificationsProvider`), `useProjectMeta` (per-project members, fields, cycles (after `cycles_sync`), board columns, workflow moves, releases; shared cache), `useGoogleCalendar` (your own Google Calendar for a range, optionally off; connect only, no disconnect), `issueEvents` (issue-changed bus), `itemEvents` (todo / note / view-changed bus), `usePinnedViews` (your pinned saved filters; `setPinned`). |
+| `src/workspace/` | `WorkspaceProvider` (directory, types, projects, statuses, memberships, current and upcoming cycles), `workspaceRead` (runs `cycles_sync_all` before reading them) (its reads; on a restored session started beside `bind_profile`, kept only if read as a bound profile), `notifications` (`NotificationsProvider`), `useProjectMeta` (per-project members, fields, cycles (after `cycles_sync`), board columns, workflow moves, releases; shared cache), `useGoogleCalendar` (your own Google Calendar for a range, optionally off; connect only, no disconnect), `issueEvents` (issue-changed bus), `itemEvents` (todo / note / view-changed bus), `usePinnedViews` (your pinned saved filters; `setPinned`). |
 | `src/lib/` | Pure rules and the Supabase client (see §6). |
 | `supabase/migrations/` | Ordered, timestamped changes, applied by `supabase db push`. |
 | `supabase/schema.sql` | The **whole current database** in one file. Kept in step with the migrations. |
@@ -229,7 +230,7 @@ behaviour).
 
 - No session → `Login` (Google only). After binding, everything sits inside
   `WorkspaceProvider` and `Layout`.
-- `/dashboard` (Home, landing; on a phone `?date=`), `/work` (`?tab=activity`), `/issues` (filters in the URL), `/calendar`
+- `/dashboard` (Home, landing; on a phone `?date=`), `/work` (`?tab=activity`), `/issues` (filter, `sort`, `group`, `columns` in the URL; `saved=<id>` the saved filter open), `/calendar`
   (`?view=day|week&date=`, or `?month=`; week by default), `/todos` (`?list=inbox|today|tomorrow|week|<list id>`), `/notes` (`?q=&label=&color=&project=&archived=1`; `?note=ID` opens one),
   `/browse/:key` — everyone. `/projects` redirects to `/work`.
 - `/projects/:key` → Summary; `/worklog` (old `/backlog` redirects), `/board`,
@@ -259,7 +260,7 @@ behaviour).
 | Provider / module | Supplies | Scope |
 |---|---|---|
 | `AuthProvider` | `loading`, `profile`, `error`, `isAdmin`, `signIn`, `signOut`, `refreshProfile`; `useMe()` | Whole app |
-| `WorkspaceProvider` | profiles, issue types, visible projects + statuses, my memberships, current cycles, lookups, `roleOf`, `reload` | Signed in |
+| `WorkspaceProvider` | profiles, issue types, visible projects + statuses, my memberships, current and upcoming cycles, lookups, `roleOf`, `reload` | Signed in |
 | `useProjectMeta(projectId)` | members, fields, cycles, board columns, workflow moves, releases; `invalidateProjectMeta` after writes | Per project, cached |
 | `issueEvents` | `emitIssueChange` / `useIssueChanges`: pages reload after the dialogs write | Signed in |
 | `itemEvents` | `emitItemChange` / `useItemChanges` (todo, note, view): pages reload after Create, a meeting's note or a calendar todo writes; the navigation after a pin | Signed in |
@@ -285,9 +286,12 @@ behaviour).
   label normalising, work that waits with no status (`isWaiting`, `statusLabel`;
   show a status through `IssueBits`' `IssueStatus`), history in words (`HISTORY_FIELD_LABELS`,
   `historyValue`, `activityLine`).
-- `filters.ts` — the filter model, URL / saved-filter forms, `viewSearch`
-  (a pinned view's normalised address), `applyFilter` (PostgREST query),
-  `matchesFilter` (loaded rows), CSV.
+- `filters.ts` — the filter model with its sort, group and columns, URL /
+  saved-filter forms (custom fields as `cf.<id>`), `viewSearch` (a pinned
+  view's normalised address), date and number ranges, `applyFilter`
+  (PostgREST query), CSV.
+- `issueList.ts` — the Issues page's columns, a value in words, grouping
+  (`groupIssues`), what a filter keeps when its projects change (`withProjects`).
 - `fields.ts` — which custom fields apply to a type, required checks.
 - `reports.ts` — history replay (`stateAt`), burndown, velocity, cycle report,
   created vs resolved, cumulative flow.
@@ -388,7 +392,8 @@ Full detail in `supabase/schema.sql`.
   `release_approvers` — per release, who approves and their decision
   (pending / approved / rejected, with a comment); managers add and remove
   (not once decided), decisions only via RPC.
-- `issues` — the issue; `key`, `rank`, `custom`, `search` (tsvector); `place`
+- `issues` — the issue; `key`, `rank`, `custom`, `search` (tsvector),
+  `epic_id` (a computed column, a function: its epic, through a sub-task's parent); `place`
   (triage / worklog / board / cycle) and `cycle_id` (set iff in a cycle);
   `flag_reason` (null: not flagged; `flagged_by` / `flagged_at` stamped);
   `issue_events` — field-by-field history (names copied in);
@@ -426,7 +431,11 @@ Full detail in `supabase/schema.sql`.
   own, private even from admins (the Inbox is no row: unfiled todos);
   `todo_places` — per person, which of their lists a todo they're on sits
   in (a composite key keeps it to their own lists; deleting a list sends
-  its todos back to the Inbox); `saved_filters` — private or shared;
+  its todos back to the Inbox); `saved_filters` —
+  the list as saved (`query`: filter, sort, group, columns); `visibility`
+  private / people (`shared_with`) / projects (`project_ids`, taken from the
+  query by `saved_filters_stamp`; `can_view_project` on any one of them);
+  `shared` is only for the previous build;
   `saved_filter_pins` — per person, a filter they can read pinned to the
   navigation (stamped to the caller; private; goes with the filter);
   `watched_activity()` — RPC, security invoker: per watched issue its

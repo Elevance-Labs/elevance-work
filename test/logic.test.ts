@@ -12,8 +12,9 @@ const widgetsLib = await import('../src/lib/widgets')
 const features = await import('../src/lib/projectFeatures')
 const { timelineRows } = await import('../src/lib/timeline')
 const { monthGrid, calendarItems, datedWithin, currentMeeting, itemsOn, weekStart, weekDays, weekLabel, timedBlocks } = await import('../src/lib/calendar')
-const { EMPTY_FILTER, applyFilter, filterFromSearch, filterToSearch, filterToQuery, filterFromQuery, matchesFilter, issuesToCsv } =
+const { EMPTY_FILTER, applyFilter, filterFromSearch, filterToSearch, filterToQuery, filterFromQuery, issuesToCsv, dateBounds, numberBounds, isEmptyFilter } =
   await import('../src/lib/filters')
+const listLib = await import('../src/lib/issueList')
 const { rankBetween, rankForIndex, parseIssueKey, normaliseLabels, activityLine } = await import('../src/lib/issues')
 const { docTypeFromUrl, embedUrl } = await import('../src/lib/googleDocs')
 const { storageName } = await import('../src/lib/attachments')
@@ -35,6 +36,8 @@ type GoogleCalendarEvent = import('../src/lib/types').GoogleCalendarEvent
 type Release = import('../src/lib/types').Release
 type Todo = import('../src/lib/types').Todo
 type ProjectStatus = import('../src/lib/types').ProjectStatus
+type Field = import('../src/lib/types').Field
+type ListedIssue = import('../src/lib/types').ListedIssue
 
 const { check, done } = reporter()
 
@@ -172,8 +175,10 @@ check('a filter round-trips through the URL', JSON.stringify(filterFromSearch(pa
 check('…carrying only what differs from empty', params.toString() === 'assignees=me%2Cnone&labels=seo&text=hero&due=overdue', params.toString())
 check('a saved query that doesn’t fit is ignored, not trusted', JSON.stringify(filterFromQuery({ assignees: 'me', types: [1, 't'] as unknown as string[], sort: 'key' }))
   === JSON.stringify({ ...EMPTY_FILTER, types: ['t'], sort: 'key' }))
+check('…nor an order there isn’t', filterFromQuery({ sort: 'toString' }).sort === 'updated')
 check('filterToQuery is what saved filters store', JSON.stringify(filterToQuery(f)) === '{"assignees":["me","none"],"labels":["seo"],"text":"hero","due":"overdue"}')
 
+const ctx = { me: 'p1', statuses, currentCycleIds: [] as string[], upcomingCycleIds: [] as string[], epicTypeIds: ['te'], fields: [] as Field[], today: '2026-10-21' }
 const calls: string[] = []
 const fake = new Proxy({}, {
   get: (_t, op: string) => (...args: unknown[]) => {
@@ -181,25 +186,106 @@ const fake = new Proxy({}, {
     return fake
   },
 }) as Parameters<typeof applyFilter>[0]
-applyFilter(fake, { ...f, categories: ['done'], places: ['current', 'worklog', 'c7'] }, { me: 'p1', statuses, currentCycleIds: ['s9'], today: '2026-10-21' })
+applyFilter(fake, { ...f, categories: ['done'], places: ['current', 'worklog', 'c7'] }, { ...ctx, currentCycleIds: ['s9'] })
 check('me and unassigned become one or()', calls.includes('or("assignee_id.is.null,assignee_id.in.(p1)")'), calls.join(' '))
 check('a category becomes its statuses', calls.includes('in("status_id",["done"])'), calls.join(' '))
 check('places, the current cycles and a cycle become one or()', calls.includes('or("place.in.(worklog),cycle_id.in.(s9,c7)")'), calls.join(' '))
 check('labels overlap', calls.includes('overlaps("labels",["seo"])'))
 check('words are a web search', calls.includes('textSearch("search","hero",{"type":"websearch","config":"simple"})'))
-check('overdue is due before today and unresolved', calls.includes('lt("due_date","2026-10-21")') && calls.includes('is("resolved_at",null)'))
+check('overdue is due before today and unresolved', calls.includes('lte("due_date","2026-10-20")') && calls.includes('is("resolved_at",null)'))
 check('sorted by recent change by default', calls.at(-1) === 'order("updated_at",{"ascending":false})')
 
-const ctx = { me: 'p1', statuses, currentCycleIds: [], today: '2026-10-21' }
-check('the board’s filter matches loaded issues the same way',
-  matchesFilter(issue('q', { assignee_id: 'p1', title: 'Hero', labels: ['seo'] }), { ...EMPTY_FILTER, assignees: ['me'], text: 'her' }, ctx) &&
-  !matchesFilter(issue('q', { assignee_id: 'p2' }), { ...EMPTY_FILTER, assignees: ['me'] }, ctx) &&
-  matchesFilter(issue('q'), { ...EMPTY_FILTER, assignees: ['none'] }, ctx))
-check('flagged or not, on loaded issues',
-  matchesFilter(issue('q', { flag_reason: 'Waiting' }), { ...EMPTY_FILTER, flagged: 'yes' }, ctx) &&
-  !matchesFilter(issue('q'), { ...EMPTY_FILTER, flagged: 'yes' }, ctx) &&
-  matchesFilter(issue('q'), { ...EMPTY_FILTER, flagged: 'no' }, ctx) &&
-  !matchesFilter(issue('q', { flag_reason: 'Waiting' }), { ...EMPTY_FILTER, flagged: 'no' }, ctx))
+const asked = (extra: Partial<typeof EMPTY_FILTER>, over: Partial<typeof ctx> = {}) => {
+  calls.length = 0
+  applyFilter(fake, { ...EMPTY_FILTER, ...extra }, { ...ctx, ...over })
+  return calls.slice(0, -1).join(' ')
+}
+const cyclesNow = { currentCycleIds: ['s9'], upcomingCycleIds: ['s10', 't4'] }
+check('the current and upcoming cycles are whichever they are today', asked({ cycles: ['current', 'upcoming'] }, cyclesNow) === 'in("cycle_id",["s9","s10","t4"])', calls)
+check('…beside a cycle by id, or none', asked({ cycles: ['upcoming', 'c2', 'none'] }, cyclesNow) === 'or("cycle_id.is.null,cycle_id.in.(s10,t4,c2)")', calls)
+check('…and with no such cycle anywhere, nothing is found', asked({ cycles: ['upcoming'] }) === 'in("cycle_id",["00000000-0000-0000-0000-000000000000"])', calls)
+check('a cycle an old link had among its places is a cycle now', JSON.stringify(filterFromQuery({ places: ['current', 'c7'] }).cycles) === '["current","c7"]' &&
+  !filterFromQuery({ places: ['current', 'c7'] }).places.length)
+check('no epic leaves the epics themselves out', asked({ epics: ['none'] }) === 'is("epic_id",null) not("type_id","in","(te)")', calls)
+check('…also beside an epic', asked({ epics: ['e1', 'none'] }) === 'or("epic_id.in.(e1),and(epic_id.is.null,type_id.not.in.(te))")', calls)
+check('dates: presets, ranges and none', asked({ due: 'week' }) === 'gte("due_date","2026-10-21") lte("due_date","2026-10-28")' &&
+  asked({ start: '2026-10-01..' }) === 'gte("start_date","2026-10-01")' && asked({ due: 'none' }) === 'is("due_date",null)', calls)
+check('…instants by the viewer’s own days, the last one included', asked({ created: '2026-10-01..2026-10-02' }) ===
+  `gte("created_at","${new Date('2026-10-01T00:00:00').toISOString()}") lt("created_at","${new Date('2026-10-03T00:00:00').toISOString()}")`, calls)
+check('…and one that makes no sense is any', asked({ created: 'soon', due: '..', points: 'many' }) === '' && dateBounds('..', '2026-10-21') === null)
+check('story points: a range or none', asked({ points: '2..5' }) === 'gte("story_points",2) lte("story_points",5)' && asked({ points: 'none' }) === 'is("story_points",null)' &&
+  numberBounds('..0.5')?.max === 0.5, calls)
+
+const customField = (id: string, kind: Field['kind'], extra: Partial<Field> = {}): Field =>
+  ({ id, project_id: 'p', name: id, kind, options: [], issue_type_ids: null, required: false, position: 0, ...extra })
+const fields = [customField('f-sel', 'select', { options: ['Low', 'High, really'] }), customField('f-multi', 'multi_select'), customField('f-num', 'number'),
+  customField('f-date', 'date'), customField('f-text', 'text'), customField('f-user', 'user'), customField('f-tick', 'checkbox')]
+const custom = (id: string, ...values: string[]) => asked({ custom: { [id]: values } }, { fields })
+check('a custom choice, its commas its own, or no value', custom('f-sel', 'High, really', '__none') ===
+  `or(${JSON.stringify('custom->>f-sel.in.("High, really"),custom->>f-sel.is.null')})`, calls)
+check('…any of a multi-select’s', custom('f-multi', 'a', 'b"c') ===
+  `or(${JSON.stringify('custom->f-multi.cs."[\\"a\\"]",custom->f-multi.cs."[\\"b\\\\\\"c\\"]"')})`, calls)
+check('…a number’s range, both ends', custom('f-num', '2..5') === 'or("custom->f-num.gte.2") or("custom->f-num.lte.5")', calls)
+check('…a date’s', custom('f-date', '7d') === 'or("custom->>f-date.gte.2026-10-14") or("custom->>f-date.lte.2026-10-21")', calls)
+check('…words, taken literally', custom('f-text', '50%') === `or(${JSON.stringify('custom->>f-text.ilike."%50\\\\%%"')})`, calls)
+check('…a person, you as you', custom('f-user', 'me') === `or(${JSON.stringify('custom->>f-user.in.("p1")')})`, calls)
+check('…a tick; not ticked is also never ticked', custom('f-tick', 'yes') === 'or("custom->>f-tick.eq.true")' &&
+  custom('f-tick', 'no') === 'or("custom->>f-tick.is.null,custom->>f-tick.eq.false")' && custom('f-tick', 'yes', 'no') === '', calls)
+check('a custom field deleted since is ignored', custom('gone', 'x') === '', calls)
+{
+  const view = { ...EMPTY_FILTER, cycles: ['current'], custom: { 'f-sel': ['High, really', 'back\\slash'], 'f-num': ['2..'] }, group: 'cf.f-sel', columns: ['status', 'cf.f-num'] }
+  check('custom fields, grouping and columns travel in the address, commas and all',
+    JSON.stringify(filterToQuery(filterFromSearch(filterToSearch(view)))) === JSON.stringify(filterToQuery(view)), filterToSearch(view).toString())
+  check('…and in a saved filter', JSON.stringify(filterToQuery(filterFromQuery(filterToQuery(view)))) === JSON.stringify(filterToQuery(view)))
+  check('…clearing leaves nothing of them behind', filterToSearch(EMPTY_FILTER, filterToSearch(view)).toString() === '')
+  check('how it’s shown isn’t what it finds', isEmptyFilter({ ...EMPTY_FILTER, group: 'type', columns: ['due'], sort: 'due' }) && !isEmptyFilter(view))
+}
+
+// ---------------- the list: columns and groups ----------------
+{
+  const { groupIssues, shownColumns, columnsFor, columnText, withProjects, defaultColumns } = listLib
+  const byId = <T extends { id: string }>(rows: T[]) => (id: string | null) => rows.find((r) => r.id === id)
+  const people = [{ id: 'p1', full_name: 'Zed' }, { id: 'p2', full_name: 'Abe' }] as import('../src/lib/types').Profile[]
+  const types = [{ id: 'te', name: 'Epic', level: 'epic' }, { id: 't', name: 'Task', level: 'standard' }] as import('../src/lib/types').IssueType[]
+  const all: ProjectStatus[] = [...statuses, { ...statuses[1], id: 'doing-2', project_id: 'q', name: 'doing', position: 4 }]
+  const cyc = (id: string, state: Cycle['state'], start_date: string) => ({ id, project_id: 'p', name: id, state, start_date }) as Cycle
+  const epic = { id: 'e1', key: 'P-9', title: 'Launch', project_id: 'p' }
+  const look: import('../src/lib/issueList').ListLookups = {
+    issueTypes: types, typeById: byId(types), statusById: byId(all), profileById: byId(people),
+    projectById: byId([{ id: 'p', name: 'Pea' }, { id: 'q', name: 'Queue' }] as import('../src/lib/types').Project[]),
+    cycles: new Map([cyc('Old', 'past', '2026-09-01'), cyc('Older', 'past', '2026-08-01'), cyc('Now', 'current', '2026-10-14'), cyc('Next', 'upcoming', '2026-10-28')].map((c) => [c.id, c])),
+    releases: new Map([{ id: 'r2', project_id: 'p', name: 'v2', release_date: '2026-12-01' }, { id: 'r1', project_id: 'q', name: 'v1', release_date: '2026-11-01' }].map((r) => [r.id, r as Release])),
+    epics: new Map([['e1', epic]]), parents: new Map(), fields: new Map(fields.map((x) => [x.id, x])),
+  }
+  const li = (id: string, extra: Partial<ListedIssue> = {}): ListedIssue => ({ ...issue(id, extra), epic_id: null, ...extra })
+  const groups = (g: string, ...issues: ListedIssue[]) => groupIssues(issues, g, look).map((x) => `${x.label}:${x.issues.map((i) => i.id).join('+')}`).join(' | ')
+  const is = (name: string, got: string, want: string) => check(name, got === want, got)
+  is('by assignee: by name, unassigned last', groups('assignee', li('a'), li('b', { assignee_id: 'p1' }), li('c', { assignee_id: 'p2' })), 'Abe:c | Zed:b | Unassigned:a')
+  is('by status: waiting work first, projects’ same status together',
+    groups('status', li('a', { place: 'board', status_id: 'done' }), li('b', { place: 'board', status_id: 'doing' }), li('c', { place: 'board', status_id: 'doing-2', project_id: 'q' }), li('d')),
+    'Worklog:d | Doing:b+c | Done:a')
+  is('by priority: highest first', groups('priority', li('a', { priority: 'low' }), li('b', { priority: 'highest' })), 'Highest:b | Low:a')
+  is('by cycle: current, upcoming, then past ones, latest first', groups('cycle', li('a'), li('b', { cycle_id: 'Older' }), li('c', { cycle_id: 'Next' }), li('d', { cycle_id: 'Old' }), li('e', { cycle_id: 'Now' })),
+    'Now (current):e | Next (upcoming):c | Old:d | Older:b | Not in a cycle:a')
+  is('by release: by date, named with its project when there are several', groups('release', li('a', { release_id: 'r2' }), li('b', { release_id: 'r1', project_id: 'q' }), li('c')), 'v1 · Queue:b | v2 · Pea:a | No release:c')
+  is('by epic: the epic in its own group', groups('epic', li('a', { epic_id: 'e1' }), li('b'), li('e1', { type_id: 'te', key: 'P-9', title: 'Launch' })), 'P-9 Launch:a+e1 | No epic:b')
+  is('by story points: as numbers', groups('points', li('a', { story_points: 13 }), li('b', { story_points: 2 }), li('c'), li('d', { story_points: 1 })), '1 point:d | 2 points:b | 13 points:a | No estimate:c')
+  is('by type: in the workspace’s order', groups('type', li('a'), li('b', { type_id: 'te' })), 'Epic:b | Task:a')
+  is('by a custom choice: in its options’ order', groups('cf.f-sel', li('a', { custom: { 'f-sel': 'High, really' } }), li('b', { custom: { 'f-sel': 'Low' } }), li('c')), 'Low:b | High, really:a | No f-sel:c')
+  is('…several at once: in each', groups('cf.f-multi', li('a', { custom: { 'f-multi': ['x', 'y'] } }), li('b', { custom: { 'f-multi': ['y'] } })), 'x:a | y:a+b')
+  is('…a tick, a number', `${groups('cf.f-tick', li('a'), li('b', { custom: { 'f-tick': true } }))} ${groups('cf.f-num', li('a', { custom: { 'f-num': 10 } }), li('b', { custom: { 'f-num': 9 } }))}`, 'Yes:b | No:a 9:b | 10:a')
+  check('a group adds up its points', groupIssues([li('a', { story_points: 2 }), li('b', { story_points: 3 })], 'type', look)[0].points === 5)
+
+  is('columns: the usual ones, a single project’s name left out', defaultColumns(true).join(), 'status,assignee,priority,points,due,updated')
+  is('…chosen ones in their usual order, custom fields last, unknown ones dropped', shownColumns(['cf.f-num', 'due', 'cf.gone', 'status'], false, look.fields).join(), 'status,due,cf.f-num')
+  is('…none at all is a choice', shownColumns(columnsFor([], false), false, look.fields).join(), '')
+  is('…and the usual ones aren’t', columnsFor([...defaultColumns(false)].reverse(), false).join(), '')
+  is('a cell in words', ['epic', 'status', 'cycle', 'cf.f-multi', 'cf.f-user', 'cf.f-tick'].map((c) =>
+    columnText(c, li('a', { epic_id: 'e1', cycle_id: 'Now', custom: { 'f-multi': ['x', 'y'], 'f-user': 'p2' } }), look)).join('/'), 'P-9 Launch/Worklog/Now/x, y/Abe/')
+  const narrowed = withProjects({ ...EMPTY_FILTER, statuses: ['doing', 'doing-2', 'done'], cycles: ['current', 'Now'], releases: ['r1', 'r2', 'none'], custom: { 'f-num': ['1..'] }, group: 'cf.f-num' }, ['q'], look, all)
+  is('other projects: what was the old ones’ goes', JSON.stringify([narrowed.statuses, narrowed.cycles, narrowed.releases, narrowed.custom, narrowed.group]), '[["doing-2"],["current"],["r1","none"],{},""]')
+  is('…and a status stays chosen by name in those added', JSON.stringify(withProjects({ ...EMPTY_FILTER, statuses: ['doing-2'] }, [], look, all).statuses), '["doing","doing-2"]')
+}
 check('…and in the address', filterFromSearch(new URLSearchParams('flagged=yes')).flagged === 'yes' &&
   filterToSearch({ ...EMPTY_FILTER, flagged: 'no' }).toString() === 'flagged=no')
 check('CSV quotes values and defuses formulas', issuesToCsv([{ A: '=1+1', B: 'say "hi"', C: null }]) === '"A","B","C"\r\n"\'=1+1","say ""hi""",""')

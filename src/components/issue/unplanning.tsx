@@ -14,7 +14,7 @@ interface Asked {
   go: () => void
 }
 
-/** `ask` runs the move, first confirming it if started work would lose its status; `dialog` goes on the page. */
+/** `ask` runs the move, first confirming it if started work would lose its status (true: it's asking); `dialog` goes on the page. */
 export function useUnplanning() {
   const { statusById } = useWorkspace()
   const [asked, setAsked] = useState<Asked | null>(null)
@@ -25,6 +25,7 @@ export function useUnplanning() {
       : []
     if (started.length) setAsked({ started, place, go })
     else go()
+    return started.length > 0
   }
 
   const one = asked?.started.length === 1 ? asked.started[0] : null

@@ -24,7 +24,7 @@ select t.throws('…but not someone''s private one',
   $$insert into public.saved_filter_pins (filter_id) values (current_setting('test.mine')::uuid)$$, '42501');
 
 select t.login('sara');
-update public.saved_filters set shared = false where name = 'Team';
+update public.saved_filters set visibility = 'private' where name = 'Team';
 select t.login('omar');
 select t.eq('an unshared filter''s pin no longer leads to a filter',
   (select count(*) from public.saved_filter_pins p join public.saved_filters f on f.id = p.filter_id), 0::bigint);

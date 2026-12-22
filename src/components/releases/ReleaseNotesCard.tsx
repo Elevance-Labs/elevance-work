@@ -129,7 +129,7 @@ export default function ReleaseNotesCard({ project, release, sections, canEdit, 
       {editing ? (
         <Stack spacing={1.5}>
           <Suspense fallback={<Loading minHeight={180} />}>
-            <RichTextEditor key={editorKey} label="Release notes" value={draft} onChange={setDraft} minHeight={180} autoFocus
+            <RichTextEditor key={editorKey} label="Release notes" hideLabel value={draft} onChange={setDraft} minHeight={180} autoFocus
               placeholder="What's new, what changed, what was fixed" onSubmit={save} />
           </Suspense>
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>

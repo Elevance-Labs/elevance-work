@@ -35,6 +35,7 @@ import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
 import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
+import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import LinkIcon from '@mui/icons-material/Link'
@@ -80,6 +81,7 @@ import Comments from './Comments'
 import { FlagButton, FlagDialog } from './Flag'
 import History from './History'
 import WaitingStatus from './WaitingStatus'
+import MoveDialog from './MoveDialog'
 import { useUnplanning } from './unplanning'
 import { Children, Links, type LinkedIssue } from './Relations'
 
@@ -188,6 +190,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   const [description, setDescription] = useState('')
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [moving, setMoving] = useState(false)
   const [flagging, setFlagging] = useState(false)
   const unplanning = useUnplanning()
   const [busy, setBusy] = useState(false)
@@ -484,6 +487,9 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Stack>
   )
 
+  // Admins and managers move it; a sub-task sits with its parent.
+  const targets = meta && can.planIssues(role) ? placeTargets(project, meta.cycles, level) : []
+
   const actions = (
     <>
       <Tooltip title={watching ? 'Stop watching' : 'Watch: hear about every change'}>
@@ -529,6 +535,12 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         <>
           <IconButton aria-label="More actions" onClick={(e) => setMenu(e.currentTarget)}><MoreHorizIcon /></IconButton>
           <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+            {targets.length > 0 && (
+              <MenuItem onClick={() => { setMenu(null); setMoving(true) }}>
+                <ListItemIcon><DriveFileMoveOutlinedIcon fontSize="small" /></ListItemIcon>
+                Move…
+              </MenuItem>
+            )}
             <MenuItem onClick={() => { setMenu(null); setDeleting(true) }} sx={{ color: 'error.main' }}>
               <ListItemIcon><DeleteOutlineIcon fontSize="small" color="error" /></ListItemIcon>
               Delete issue
@@ -653,7 +665,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       {editingDescription ? (
         // Esc leaves the editor, keeping what's typed as the draft; the next closes the issue.
         <Box onKeyDown={escapeTo(leaveDescription)}>
-          <RichTextEditor label="Description" value={description} onChange={editDescription} mentionables={mentionables} autoFocus
+          <RichTextEditor label="Description" hideLabel value={description} onChange={editDescription} mentionables={mentionables} autoFocus
             minHeight={160} onSubmit={saveDescription} onEscape={leaveDescription} />
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
             <Button variant="contained" size="small" onClick={saveDescription}>Save</Button>
@@ -686,21 +698,8 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Section>
   )
 
-  // Where it sits: admins and managers move it; everyone else reads it. A
-  // sub-task sits with its parent.
-  const targets = meta && can.planIssues(role) ? placeTargets(project, meta.cycles, level) : []
-  const here = placeKey(issue)
-  const placeField = !meta ? null : targets.length ? (
-    <TextField select label="Place" value={here} fullWidth
-      onChange={(e) => {
-        const t = targets.find((x) => x.key === e.target.value)
-        if (t) unplanning.ask([issue], t.place, () => save(placePatch(t)))
-      }}>
-      {targets.map((t) => <MenuItem key={t.key} value={t.key}>{t.label}</MenuItem>)}
-      {/* Somewhere it can't be moved to (a finished cycle, a board that's off). */}
-      {!targets.some((t) => t.key === here) && <MenuItem value={here} disabled>{placeName(issue, meta.cycles)}</MenuItem>}
-    </TextField>
-  ) : (
+  // Where it sits, to read; it's moved from the ⋯ menu.
+  const placeField = meta && (
     <Detail label="Place">
       <Typography variant="body2">{placeName(issue, meta.cycles)}{level === 'subtask' ? ' (with its parent)' : ''}</Typography>
     </Detail>
@@ -943,6 +942,20 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
 
   const errorAlert = error && <Alert severity="error" onClose={() => setError(null)} sx={{ mt: 1 }}>{error}</Alert>
   const flagDialog = <FlagDialog issue={flagging ? issue : null} onSubmit={(reason) => write({ flag_reason: reason })} onClose={() => setFlagging(false)} />
+  // Started work going back to where nothing has a status is asked about on top of it.
+  const moveDialog = moving && meta && (
+    <MoveDialog issueKey={issue.key} targets={targets} here={placeKey(issue)} hereName={placeName(issue, meta.cycles)}
+      onMove={(to) => new Promise((resolve) => {
+        const asked = unplanning.ask([issue], to.place, async () => {
+          const failed = await write(placePatch(to))
+          if (!failed) setMoving(false)
+          resolve(failed)
+        })
+        // Being asked: the dialog waits on the answer, not on a save.
+        if (asked) resolve(null)
+      })}
+      onClose={() => setMoving(false)} />
+  )
   const confirmDelete = (
     <ConfirmDialog open={deleting} title={`Delete ${issue.key}?`} destructive confirmLabel="Delete" busy={busy}
       message={
@@ -970,6 +983,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         </Box>
         {confirmDelete}
         {flagDialog}
+        {moveDialog}
         {unplanning.dialog}
       </Box>
     )
@@ -1007,6 +1021,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       )}
       {confirmDelete}
       {flagDialog}
+      {moveDialog}
       {unplanning.dialog}
     </Box>
   )

@@ -1,10 +1,10 @@
 // Issue lists and filters: what a filter asks the database, that it lives in
-// the URL, saving and sharing filters, search (Cmd/Ctrl+S) and Create (Cmd/Ctrl+K).
-import { setupDom, reporter, text, button, click, dialog, type, typeInto, labelled, submit, menuItem, checkbox, choose, field, freezeToday, settle, settleLazy, waitFor, options } from './setup'
+// the URL, search (Cmd/Ctrl+S) and Create (Cmd/Ctrl+K).
+import { setupDom, reporter, text, button, click, dialog, type, typeInto, labelled, submit, choose, field, freezeToday, settle, settleLazy, waitFor, options } from './setup'
 setupDom()
 
 const { mountApp, location } = await import('./app')
-const { reset, signInAs, captured, table, PEOPLE, TODAY } = await import('./mockSupabase')
+const { reset, signInAs, captured, PEOPLE, TODAY } = await import('./mockSupabase')
 
 const { check, done } = reporter()
 freezeToday(TODAY)
@@ -17,14 +17,9 @@ const rows = () => [...document.querySelectorAll('tbody tr')].map((r) => r.textC
 // little later: wait for the list to ask again.
 async function pick(selectLabel: string, option: string) {
   const before = issueQueries().length
-  const sel = labelled(selectLabel)
-  const combo = sel?.closest('.MuiInputBase-root')?.querySelector('[role="combobox"]')
-  if (!combo) throw new Error(`pick: no select labelled ${selectLabel}`)
-  combo.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
-  await settle()
-  await click(options().find((o) => o.textContent?.trim() === option))
-  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  document.querySelector('.MuiBackdrop-invisible')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await click([...document.querySelectorAll('.MuiChip-root')].find((c) => c.textContent?.split(':')[0] === selectLabel))
+  await click(options().find((o) => o.querySelector('.MuiListItemText-primary')?.textContent === option))
+  await click(document.querySelector('.MuiPopover-root .MuiBackdrop-root'))
   await waitFor(() => issueQueries().length > before, 4000)
   await settle()
 }
@@ -67,7 +62,7 @@ check('…sorted by priority', issueQueries().length > 0)
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/issues?due=overdue')
-check('overdue means due before today and unresolved', lastFilters().includes(`["due_date","lt","${TODAY}"]`) && lastFilters().includes('["resolved_at","is",null]'),
+check('overdue means due before today and unresolved', lastFilters().includes('["due_date","lte","2026-10-20"]') && lastFilters().includes('["resolved_at","is",null]'),
   lastFilters())
 check('…and finds the late one', rows().length === 1 && rows()[0].includes('Pricing page'), rows().join(' | '))
 
@@ -77,37 +72,9 @@ signInAs(PEOPLE.member)
 await mountApp('/projects/OPS/issues')
 check('a project’s old Issues address is the list filtered to it', await waitFor(() => location.pathname === '/issues') &&
   await waitFor(() => lastFilters().includes('["project_id","in",["pr-ops"]]') && rows().length === 2), lastFilters())
-check('…which offers its own statuses', !!labelled('Status'))
 await pick('Status', 'Doing')
 check('…by id', lastFilters().includes('["status_id","in",["st-ops-doing"]]'), lastFilters())
 check('…keeping the project in the URL', location.search.includes('projects=pr-ops'), location.search)
-
-// ---------------- saved filters ----------------
-reset()
-signInAs(PEOPLE.member)
-await mountApp('/issues?assignees=me&resolution=unresolved')
-await click(button('Filters'))
-await click(menuItem('Save current filter…'))
-await type('Name', 'My open work')
-await click(checkbox('Share with everyone in the workspace'))
-await click(button('Save', dialog()!))
-const saved = captured.inserts.find((i) => i.table === 'saved_filters')?.rows[0]
-check('a filter is saved by name, shared if you say so', saved?.name === 'My open work' && saved.shared === true &&
-  JSON.stringify(saved.query) === '{"assignees":["me"],"resolution":"unresolved"}', JSON.stringify(saved))
-
-reset()
-table('saved_filters').push({ id: 'sf-1', owner_id: 'p-amna', name: 'Open bugs', shared: true, query: { types: ['t-bug'], resolution: 'unresolved' },
-  created_at: '2026-10-01T00:00:00Z' })
-signInAs(PEOPLE.member)
-await mountApp('/issues')
-await click(button('Filters'))
-check('shared filters are offered, with who made them', !!menuItem('Open bugsAmna Khan') ||
-  [...document.querySelectorAll('[role="menuitem"]')].some((m) => m.textContent?.includes('Open bugs') && m.textContent.includes('Amna Khan')))
-const beforeSaved = issueQueries().length
-await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes('Open bugs')))
-await waitFor(() => issueQueries().length > beforeSaved, 4000)
-check('picking one applies it', location.search.includes('types=t-bug') && lastFilters().includes('["type_id","in",["t-bug"]]'), location.search)
-check('…not yours, so no delete', !button('Delete Open bugs'))
 
 // ---------------- search (Cmd/Ctrl+S) ----------------
 // Search and Create load on first use.

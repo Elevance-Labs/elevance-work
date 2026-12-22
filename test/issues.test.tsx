@@ -4,6 +4,7 @@
 import {
   setupDom, reporter, text, button, click, dialog, type, typeInto, choose, labelled, submit, settleLazy, write, pickFile, menuItem,
   freezeToday, settle, waitFor, setScreen, field,
+  options,
 } from './setup'
 setupDom()
 
@@ -39,9 +40,20 @@ await click(button('Create', dialog()!))
 check('…into the current cycle', lastInsert('issues')?.place === 'cycle' && lastInsert('issues')?.cycle_id === 'cy-1', JSON.stringify(lastInsert('issues')))
 await mountApp('/projects/WEB/cycles?issue=WEB-5')
 await settleLazy()
-await waitFor(() => !!field('Place', dialog()!))
-await choose('Place', 'Board', dialog()!)
-check('…and moves an issue from its view', JSON.stringify(lastUpdate('issues')?.values) === '{"place":"board","cycle_id":null}',
+await waitFor(() => !!button('More actions', dialog()!) && !!dialog()?.textContent?.includes('Place'))
+check('an issue says where it is, with no field to change it', !field('Place', dialog()!) && !!dialog()?.textContent?.includes('Worklog'))
+await click(button('More actions', dialog()!))
+await click(menuItem('Move…'))
+const places = () => [...document.querySelectorAll('[aria-label="Move to"] label')].map((l) => l.textContent)
+check('Move… offers everywhere else it can go', places().join() === 'Triage,Board,Cycle 1 (current),Cycle 2 (upcoming)', places().join())
+await click(button('Move', dialog()!))
+check('…asking where', !!dialog()?.textContent?.includes('Choose where to move it'))
+failNext('issues.update', { code: '42501', message: 'Only admins and managers move issues.' })
+await click(document.querySelector('[aria-label="Move to"] input[value="board"]'))
+await click(button('Move', dialog()!))
+check('…and says why it couldn\'t', !!dialog()?.textContent?.includes('Only admins and managers move issues.'), dialog()?.textContent)
+await click(button('Move', dialog()!))
+check('…and moves the issue, then closes', await waitFor(() => !document.querySelector('[aria-label="Move to"]')) && JSON.stringify(lastUpdate('issues')?.values) === '{"place":"board","cycle_id":null}',
   JSON.stringify(lastUpdate('issues')))
 
 reset()
@@ -381,10 +393,20 @@ setScreen({ width: 1280 })
 await mountApp('/projects/WEB/issues?issue=WEB-3')
 await settleLazy()
 check('the next issue opens in the side panel too', !!dialog()?.classList.contains('MuiDrawer-paper') && !!dialog()?.textContent?.includes('WEB-3'))
+// As a browser does it: a select opens on the press, so the release is on
+// its menu's backdrop and the click goes to what the two share, the body.
+const press = (el: Element | null | undefined) => el?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+press(field('Priority', dialog()!)?.querySelector('[role="combobox"]'))
+document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+await settle()
+check('…opening a dropdown in it doesn’t close it', options().length > 0 && !(await waitFor(() => !location.search.includes('issue='), 400)), location.search)
+await click(options().find((o) => o.textContent?.trim() === 'Low'))
+check('…nor does choosing from it', !(await waitFor(() => !location.search.includes('issue='), 400)) && lastUpdate('issues')?.values.priority === 'low', location.search)
 await click(document.querySelector('a[href*="issue=WEB-2"]'))
 check('…another issue clicked on the page takes its place', await waitFor(() => location.search.includes('issue=WEB-2') &&
   !!dialog()?.classList.contains('MuiDrawer-paper')) && (await settle(), location.search.includes('issue=WEB-2')), location.search)
 await settleLazy()
+press(document.querySelector('main'))
 await click(document.querySelector('h1:not([role="dialog"] h1)') ?? document.querySelector('main'))
 check('…a click anywhere else closes it', await waitFor(() => !location.search.includes('issue=')), location.search)
 await mountApp('/projects/WEB/issues?issue=WEB-3')
@@ -419,6 +441,8 @@ await settleLazy()
 const draftStored = () => window.localStorage.getItem('el-work:draft:p-sara:issue-description:i-web-2')
 const openDescription = () => click([...dialog()!.querySelectorAll('p')].find((p) => p.textContent === 'Add a description…'))
 await openDescription()
+check('…under its one heading, not labelled again', ![...dialog()!.querySelectorAll('.MuiFormLabel-root')].some((l) => l.textContent === 'Description') &&
+  !!dialog()!.querySelector('.ProseMirror[aria-label="Description"]'))
 await write('Description', '<p>Half a thought</p>', dialog()!)
 check('a description being typed is kept in the browser', draftStored() === '<p>Half a thought</p>', String(draftStored()))
 // With its key code, as a browser sends it: the editor itself acts on that.

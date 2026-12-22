@@ -18,6 +18,8 @@ export type LinkKind = 'blocks' | 'relates' | 'duplicates' | 'clones'
 export type DocType = 'document' | 'spreadsheet' | 'presentation' | 'form' | 'drawing' | 'folder' | 'file'
 export type NotificationKind = 'assigned' | 'mentioned' | 'commented' | 'status_changed' | 'test'
 export type NoteColor = 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'blue' | 'teal' | 'green' | 'gray' | 'white'
+/** Who sees a saved filter: its owner, people it names, or the people of the projects it filters by. */
+export type FilterVisibility = 'private' | 'people' | 'projects'
 export type IssueIcon = 'epic' | 'story' | 'task' | 'bug' | 'subtask' | 'spike' | 'improvement' | 'feature'
 
 export type ChatEvent =
@@ -207,6 +209,11 @@ export interface Issue {
   flagged_at: string | null
 }
 
+// The Issues page's rows: with the epic each is under (epic_id in the schema).
+export interface ListedIssue extends Issue {
+  epic_id: string | null
+}
+
 export interface IssueDetail extends Issue {
   description: string
   created_by: string | null
@@ -313,9 +320,14 @@ export interface SavedFilter {
   id: string
   owner_id: string
   name: string
+  // The list as it stood: filter, sort, grouping and columns (lib/filters).
   query: Record<string, unknown>
-  shared: boolean
   created_at: string
+  visibility: FilterVisibility
+  /** The people a 'people' filter is for. */
+  shared_with: string[]
+  /** The projects a 'projects' filter names, set by the database from the query. */
+  project_ids: string[]
 }
 
 /** A saved filter someone pinned to the navigation (private to them). */

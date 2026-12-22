@@ -171,9 +171,11 @@ export default function Layout() {
 
   const actions = useMemo<LayoutActions>(() => ({ openCreate: (defaults = {}) => setCreate(defaults) }), [])
   // Under Issues: the whole list, then your pinned views; one of them is
-  // current when the address shows its filter.
+  // current when it's the one open (`saved`, even edited since) or the
+  // address shows its filter.
   const viewHere = pathname === '/issues' ? viewSearch(new URLSearchParams(search)) : null
-  const pinnedHere = pinnedViews.find((v) => viewSearch(v.filter.query) === viewHere)
+  const savedHere = pathname === '/issues' ? new URLSearchParams(search).get('saved') : null
+  const pinnedHere = pinnedViews.find((v) => v.filter_id === savedHere) ?? pinnedViews.find((v) => viewSearch(v.filter.query) === viewHere)
   const phone = !wide
 
   const item = (i: NavItem, selected: boolean) => (
@@ -216,8 +218,9 @@ export default function Layout() {
       <List sx={listSx} subheader={subheader('Issues')}>
         {item({ to: '/issues', label: 'All issues', icon: <FilterListOutlinedIcon /> }, pathname === '/issues' && !pinnedHere)}
         {pinnedViews.map((v) => {
-          const q = viewSearch(v.filter.query)
-          return item({ to: q ? `/issues?${q}` : '/issues', label: v.filter.name, icon: <BookmarkBorderIcon /> }, v === pinnedHere)
+          const q = new URLSearchParams(viewSearch(v.filter.query))
+          q.set('saved', v.filter_id)
+          return item({ to: `/issues?${q}`, label: v.filter.name, icon: <BookmarkBorderIcon /> }, v === pinnedHere)
         })}
       </List>
       {/* Pinned to the foot of the navigation, where it stays put whether the

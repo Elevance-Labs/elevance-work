@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useState } from 'react'
+import { startTransition, useEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ClickAwayListener, Dialog, DialogContent, Drawer, useMediaQuery, useTheme } from '@mui/material'
 import { useAuth } from '../auth/AuthProvider'
@@ -43,6 +43,20 @@ export default function IssueDialog({ issueKey }: { issueKey: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closeAsked, issueKey])
 
+  // Where a click was pressed, not where it ended: a select opens on the
+  // press, so the release falls on its menu's backdrop and the browser gives
+  // the click to the body. Each press starts as outside; one in the panel, or
+  // in a menu or dialog opened from it (React's tree), says otherwise.
+  const pressedInside = useRef(false)
+  useEffect(() => {
+    if (!panel) return
+    const onPress = () => {
+      pressedInside.current = false
+    }
+    document.addEventListener('mousedown', onPress, true)
+    return () => document.removeEventListener('mousedown', onPress, true)
+  }, [panel])
+
   // Esc closes the side panel wherever the focus is, unless something in
   // front took it first (a menu, a dialog, the activity sheet, a picker).
   useEffect(() => {
@@ -75,8 +89,10 @@ export default function IssueDialog({ issueKey }: { issueKey: string }) {
     return (
       // Not modal: the page beside it stays usable. A click outside or Esc
       // closes it. (Menus and dialogs opened from inside count as inside.)
-      <ClickAwayListener onClickAway={() => startTransition(() => setCloseAsked(issueKey))}>
-        <Drawer variant="persistent" anchor="right" open
+      <ClickAwayListener onClickAway={() => {
+        if (!pressedInside.current) startTransition(() => setCloseAsked(issueKey))
+      }}>
+        <Drawer variant="persistent" anchor="right" open onMouseDownCapture={() => { pressedInside.current = true }}
           slotProps={{
             paper: {
               role: 'dialog',

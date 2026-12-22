@@ -190,6 +190,7 @@ const CLOSED: SuggestState = { items: [], index: 0, rect: null, command: null }
 
 export function RichTextEditor({
   label,
+  hideLabel,
   value,
   onChange,
   placeholder,
@@ -200,6 +201,8 @@ export function RichTextEditor({
   onEscape,
 }: {
   label: string
+  // Under a heading that already says it: the label is only read out.
+  hideLabel?: boolean
   value: string
   onChange: (html: string) => void
   placeholder?: string
@@ -313,7 +316,7 @@ export function RichTextEditor({
 
   return (
     <Box>
-      <FormLabel sx={{ display: 'block', mb: 0.75, typography: 'body2' }}>{label}</FormLabel>
+      {!hideLabel && <FormLabel sx={{ display: 'block', mb: 0.75, typography: 'body2' }}>{label}</FormLabel>}
       <Paper
         variant="outlined"
         sx={{
