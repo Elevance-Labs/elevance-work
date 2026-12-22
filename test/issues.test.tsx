@@ -407,6 +407,8 @@ check('…nor does choosing from it', !(await waitFor(() => !location.search.inc
 await click(document.querySelector('a[href*="issue=WEB-2"]'))
 check('…another issue clicked on the page takes its place', await waitFor(() => location.search.includes('issue=WEB-2') &&
   !!dialog()?.classList.contains('MuiDrawer-paper')) && (await settle(), location.search.includes('issue=WEB-2')), location.search)
+// The address changes before the panel does; a click in between is the last issue's.
+await waitFor(() => dialog()?.getAttribute('aria-label') === 'WEB-2')
 await settleLazy()
 press(document.querySelector('main'))
 await click(document.querySelector('h1:not([role="dialog"] h1)') ?? document.querySelector('main'))

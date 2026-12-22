@@ -520,7 +520,9 @@ Full detail in `supabase/schema.sql`.
   `functions.invoke`, `storage` (the attachments bucket, `storedObjects`), channels). It does **not** enforce RLS — `test/sql/` does.
   Router navigations are transitions: wait for the effect (`waitFor`), not a
   fixed delay. `mountApp` (`test/app.tsx`) loads every lazy page first; a
-  new lazy page goes in `preloadAllPages`.
+  new lazy page goes in `preloadAllPages`, any other lazy part in its `parts`.
+  It mounts with animations off (a closing menu would still be in the page).
+  CI is slow: wait for what a check needs, never for a time to pass.
 - SQL tests (`test/sql/`): each file runs on a fresh copy of `_fixtures.sql`;
   `t.login(name)` acts as that person under `authenticated`; assertions in
   `_helpers.sql`. Vault and pg_net are stubbed (`net.calls` records calls).

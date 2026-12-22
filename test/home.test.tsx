@@ -96,8 +96,9 @@ signInAs(PEOPLE.member)
 googleCalendar.connected = true
 googleCalendar.events = [gEvent('g-late', 'Late sync', TODAY, '16:00', '16:30')]
 await mountApp('/dashboard')
+// The clock runs on from noon: a slow machine gets here a minute or more later.
 check('before the next meeting, it says when it starts', await waitFor(() => !!now()?.textContent?.includes('Late sync')) &&
-  !!now()?.textContent?.includes('Next') && /Starts in 4 h/.test(now()?.textContent ?? ''), now()?.textContent)
+  !!now()?.textContent?.includes('Next') && /Starts in (4 h|3 h 5\d min)/.test(now()?.textContent ?? ''), now()?.textContent)
 
 reset()
 signInAs(PEOPLE.member)
