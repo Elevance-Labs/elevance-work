@@ -123,7 +123,7 @@ function QuickChip({ label, on, onClick }: { label: string; on: boolean; onClick
   return <Chip label={label} clickable aria-pressed={on} color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} onClick={onClick} />
 }
 
-// Points by status category; one count where nothing has a status (Triage, the Worklog).
+// Effort by status category; one count where nothing has a status (Triage, the Worklog).
 function CategoryCounts({ issues, categoryFor, waiting }: { issues: Issue[]; categoryFor: (i: Issue) => StatusCategory; waiting: boolean }) {
   const n = (c: StatusCategory) => sumPoints(issues.filter((i) => categoryFor(i) === c))
   // Light tint, dark tint.
@@ -134,7 +134,7 @@ function CategoryCounts({ issues, categoryFor, waiting }: { issues: Issue[]; cat
   return (
     <Stack direction="row" spacing={0.5}>
       {chips.slice(0, waiting ? 1 : 2).map(([c, bg, darkBg, label]) => (
-        <Tooltip key={c} title={`${waiting ? '' : `${label}: `}${formatPoints(n(c))} points`}>
+        <Tooltip key={c} title={`${waiting ? '' : `${label}: `}${formatPoints(n(c))} effort`}>
           <Box sx={{ bgcolor: (t) => (t.palette.mode === 'dark' ? darkBg : bg), borderRadius: 5, px: 0.875, fontSize: 12, fontWeight: 600, minWidth: 22, textAlign: 'center', lineHeight: '20px' }}>
             {formatPoints(n(c))}
           </Box>
@@ -631,7 +631,7 @@ export default function Worklog() {
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
                   {picked.length} issue{picked.length === 1 ? '' : 's'} selected
                 </Typography>
-                <Typography variant="body2" sx={{ color: 'text.secondary' }}>· {formatPoints(sumPoints(picked))} points</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>· {formatPoints(sumPoints(picked))} effort</Typography>
                 <Box sx={{ flexGrow: 1 }} />
                 <Button size="small" startIcon={<DriveFileMoveOutlinedIcon />} disabled={!bulkTargets.length} onClick={(e) => setBulkMenu(e.currentTarget)}>
                   Move to

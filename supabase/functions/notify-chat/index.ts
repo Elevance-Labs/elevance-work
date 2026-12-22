@@ -192,9 +192,9 @@ async function cycleMoved(admin: Admin, event: string, cycleId: string) {
   const points = (xs: typeof rows, f: "points_at_start" | "points_at_end") =>
     xs.reduce((sum, r) => sum + Number(r[f] ?? 0), 0);
   const summary = started
-    ? `${rows.length} issues · ${points(rows, "points_at_start")} points`
+    ? `${rows.length} issues · ${points(rows, "points_at_start")} effort`
     : `${rows.filter((r) => r.completed).length} of ${rows.length} issues done · ` +
-      `${points(rows.filter((r) => r.completed), "points_at_end")} points completed; the rest rolled over`;
+      `${points(rows.filter((r) => r.completed), "points_at_end")} effort completed; the rest rolled over`;
 
   return post(webhook, {
     text: `${started ? "Cycle started" : "Cycle ended"}: *${plain(s.name)}* (${plain(project.name)})`,

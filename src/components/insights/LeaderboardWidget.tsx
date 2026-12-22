@@ -1,5 +1,5 @@
 // Who finished the most lately: this cycle (while cycles are on) or the
-// last 30 days, by points (issues when nothing is estimated), then by how
+// last 30 days, by effort (issues when nothing is estimated), then by how
 // much of it was on time.
 import { Box, Stack, Typography } from '@mui/material'
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents'
@@ -48,7 +48,7 @@ export default function LeaderboardWidget({ project, header }: WidgetProps) {
             </Box>
             <Box sx={{ flexGrow: 1, minWidth: 0 }}><PersonName person={profileById(s.assignee)} size={24} /></Box>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              {unit === 'points' ? `${formatPoints(s.points)} pts` : `${s.issues} done`}
+              {unit === 'effort' ? `${formatPoints(s.points)} effort` : `${s.issues} done`}
             </Typography>
             <Typography variant="caption" sx={{ color: 'text.secondary', width: 72, textAlign: 'right' }}>
               {s.rate === null ? '—' : `${Math.round(s.rate * 100)}% on time`}

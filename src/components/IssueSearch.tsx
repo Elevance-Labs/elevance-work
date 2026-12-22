@@ -147,22 +147,28 @@ export default function IssueSearch() {
     if (!rows) return
     const extra = columns.filter((c) => customId(c))
     const day = (v: string | null) => v?.slice(0, 10) ?? null
-    const csv = issuesToCsv(rows.map((i) => ({
-      Key: i.key,
-      Summary: i.title,
-      Type: look.typeById(i.type_id)?.name ?? '',
-      ...Object.fromEntries(Object.entries(COLUMN_LABELS).map(([c, label]) => [label, columnText(c, i, look)])),
-      Points: i.story_points,
-      Start: i.start_date,
-      Due: i.due_date,
-      Created: day(i.created_at),
-      Updated: day(i.updated_at),
-      Resolved: day(i.resolved_at),
-      ...Object.fromEntries(extra.map((c) => {
-        const f = look.fields.get(customId(c)!)!
-        return [f.name in COLUMN_LABELS ? `${f.name} (custom)` : f.name, columnText(c, i, look)]
-      })),
-    })))
+    const csv = issuesToCsv(rows.map((i) => {
+      const builtIn = {
+        Key: i.key,
+        Summary: i.title,
+        Type: look.typeById(i.type_id)?.name ?? '',
+        ...Object.fromEntries(Object.entries(COLUMN_LABELS).map(([c, label]) => [label, columnText(c, i, look)])),
+        Effort: i.story_points,
+        Start: i.start_date,
+        Due: i.due_date,
+        Created: day(i.created_at),
+        Updated: day(i.updated_at),
+        Resolved: day(i.resolved_at),
+      }
+      // A custom field may share a built-in column's name (Effort).
+      return {
+        ...builtIn,
+        ...Object.fromEntries(extra.map((c) => {
+          const f = look.fields.get(customId(c)!)!
+          return [Object.hasOwn(builtIn, f.name) ? `${f.name} (custom)` : f.name, columnText(c, i, look)]
+        })),
+      }
+    }))
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a')
     a.href = url

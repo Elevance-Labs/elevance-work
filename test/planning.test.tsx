@@ -35,7 +35,7 @@ signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/cycles')
 check('Cycles opens on the current cycle, its goal and how far along it is', await waitFor(() => text().includes('Hero banner')) &&
   !!document.querySelector('[data-cycle="Cycle 1"]') && text().includes('Ship the hero') && text().includes('1 of 3 done') &&
-  text().includes('2 of 7 points'), text().slice(0, 400))
+  text().includes('2 of 7 effort'), text().slice(0, 400))
 const segments = () => [...document.querySelectorAll<HTMLElement>('[data-segment]')].map((x) => `${x.dataset.segment}:${x.style.flexGrow}`).join()
 check('…its bar coloured by status category: done green, in progress blue, to do gray',
   segments() === 'done:1,in_progress:1,todo:1' && text().includes('1 in progress') &&
@@ -385,7 +385,7 @@ await waitFor(() => !dialog())
 await clickRow('WEB-5', { ctrlKey: true })
 check('Cmd/Ctrl-click selects a row', row('WEB-5')?.getAttribute('aria-selected') === 'true' && !!bar()?.textContent?.includes('1 issue selected'))
 await clickRow('WEB-6', { ctrlKey: true })
-check('Cmd/Ctrl-click adds another', !!bar()?.textContent?.includes('2 issues selected') && !!bar()?.textContent?.includes('4 points'),
+check('Cmd/Ctrl-click adds another', !!bar()?.textContent?.includes('2 issues selected') && !!bar()?.textContent?.includes('4 effort'),
   bar()?.textContent ?? '')
 await clickRow('WEB-6', { ctrlKey: true })
 await clickRow('WEB-5', { ctrlKey: true })

@@ -76,7 +76,7 @@ check('after: done', stateAt(a, history, Date.now()).status_id === 'done')
 const cycle0: Cycle = { id: 's', project_id: 'p', number: 1, name: 'S1', goal: '', state: 'current', start_date: '2026-10-05', end_date: '2026-10-09',
   started_at: '2026-10-05T12:00:00', completed_at: null, created_at: '2026-10-01T00:00:00' }
 const b = issue('b', { cycle_id: 's', story_points: 3 })
-const burn = burndown(cycle0, [a, b], [...history, ev('b', 'cycle', '2026-10-05T10:00:00', null, 's')], statuses, '2026-10-08', 'points')
+const burn = burndown(cycle0, [a, b], [...history, ev('b', 'cycle', '2026-10-05T10:00:00', null, 's')], statuses, '2026-10-08', 'effort')
 check('burndown starts from the scope committed at the start', burn[0].remaining === 6 && burn[0].ideal === 6, JSON.stringify(burn))
 check('…rises when work is re-estimated mid-cycle', burn[1].remaining === 8, JSON.stringify(burn.map((p) => p.remaining)))
 check('…and burns as work is done', burn[3].remaining === 3, JSON.stringify(burn.map((p) => p.remaining)))
@@ -213,7 +213,7 @@ check('dates: presets, ranges and none', asked({ due: 'week' }) === 'gte("due_da
 check('…instants by the viewer’s own days, the last one included', asked({ created: '2026-10-01..2026-10-02' }) ===
   `gte("created_at","${new Date('2026-10-01T00:00:00').toISOString()}") lt("created_at","${new Date('2026-10-03T00:00:00').toISOString()}")`, calls)
 check('…and one that makes no sense is any', asked({ created: 'soon', due: '..', points: 'many' }) === '' && dateBounds('..', '2026-10-21') === null)
-check('story points: a range or none', asked({ points: '2..5' }) === 'gte("story_points",2) lte("story_points",5)' && asked({ points: 'none' }) === 'is("story_points",null)' &&
+check('effort: a range or none', asked({ points: '2..5' }) === 'gte("story_points",2) lte("story_points",5)' && asked({ points: 'none' }) === 'is("story_points",null)' &&
   numberBounds('..0.5')?.max === 0.5, calls)
 
 const customField = (id: string, kind: Field['kind'], extra: Partial<Field> = {}): Field =>
@@ -269,12 +269,12 @@ check('a custom field deleted since is ignored', custom('gone', 'x') === '', cal
     'Now (current):e | Next (upcoming):c | Old:d | Older:b | Not in a cycle:a')
   is('by release: by date, named with its project when there are several', groups('release', li('a', { release_id: 'r2' }), li('b', { release_id: 'r1', project_id: 'q' }), li('c')), 'v1 · Queue:b | v2 · Pea:a | No release:c')
   is('by epic: the epic in its own group', groups('epic', li('a', { epic_id: 'e1' }), li('b'), li('e1', { type_id: 'te', key: 'P-9', title: 'Launch' })), 'P-9 Launch:a+e1 | No epic:b')
-  is('by story points: as numbers', groups('points', li('a', { story_points: 13 }), li('b', { story_points: 2 }), li('c'), li('d', { story_points: 1 })), '1 point:d | 2 points:b | 13 points:a | No estimate:c')
+  is('by effort: as numbers', groups('points', li('a', { story_points: 13 }), li('b', { story_points: 2 }), li('c'), li('d', { story_points: 1 })), '1 effort:d | 2 effort:b | 13 effort:a | No estimate:c')
   is('by type: in the workspace’s order', groups('type', li('a'), li('b', { type_id: 'te' })), 'Epic:b | Task:a')
   is('by a custom choice: in its options’ order', groups('cf.f-sel', li('a', { custom: { 'f-sel': 'High, really' } }), li('b', { custom: { 'f-sel': 'Low' } }), li('c')), 'Low:b | High, really:a | No f-sel:c')
   is('…several at once: in each', groups('cf.f-multi', li('a', { custom: { 'f-multi': ['x', 'y'] } }), li('b', { custom: { 'f-multi': ['y'] } })), 'x:a | y:a+b')
   is('…a tick, a number', `${groups('cf.f-tick', li('a'), li('b', { custom: { 'f-tick': true } }))} ${groups('cf.f-num', li('a', { custom: { 'f-num': 10 } }), li('b', { custom: { 'f-num': 9 } }))}`, 'Yes:b | No:a 9:b | 10:a')
-  check('a group adds up its points', groupIssues([li('a', { story_points: 2 }), li('b', { story_points: 3 })], 'type', look)[0].points === 5)
+  check('a group adds up its effort', groupIssues([li('a', { story_points: 2 }), li('b', { story_points: 3 })], 'type', look)[0].points === 5)
 
   is('columns: the usual ones, a single project’s name left out', defaultColumns(true).join(), 'status,assignee,priority,points,due,updated')
   is('…chosen ones in their usual order, custom fields last, unknown ones dropped', shownColumns(['cf.f-num', 'due', 'cf.gone', 'status'], false, look.fields).join(), 'status,due,cf.f-num')
@@ -557,7 +557,7 @@ check('the last thing done to an issue, in words',
   const open4 = ['a', 'b', 'c', 'd'].map((id) => issue(id, { release_id: 'r', story_points: 1 }))
   const doneOne = issue('z', { release_id: 'r', status_id: 'done', story_points: 2, assignee_id: 'p1' })
   const h = insights.releaseHealth(rel, [...open4, doneOne], statuses, [4, 4, 4], '2026-10-21', fixed)
-  check('a release counts its work and points', h.total === 5 && h.done === 1 && h.points.total === 6 && h.points.done === 2 && h.unassigned === 4)
+  check('a release counts its work and effort', h.total === 5 && h.done === 1 && h.points.total === 6 && h.points.done === 2 && h.unassigned === 4)
   check('…forecasts from recent throughput', h.forecast?.p50 === 7 && h.forecast.chance === 1, JSON.stringify(h.forecast))
   check('…and is on track when it will likely make its date', h.verdict.label === 'On track' && h.verdict.tone === 'good')
   const slow = insights.releaseHealth(rel, open4, statuses, [1, 1, 1], '2026-10-21', fixed)
@@ -574,13 +574,13 @@ check('the last thing done to an issue, in words',
   const pts = (remaining: (number | null)[], start = 10) =>
     remaining.map((r, i) => ({ day: `d${i}`, ideal: start - (start * i) / (remaining.length - 1), remaining: r }))
   const active = cycle0
-  check('a cycle burning at pace is on track', insights.cycleHealth(active, pts([10, 8, 6, null, null, null]), 'points').verdict.label === 'On track')
-  check('…one that will leave a little is at risk', insights.cycleHealth(active, pts([10, 8, 6, 3, null]), 'points').verdict.label === 'At risk',
-    JSON.stringify(insights.cycleHealth(active, pts([10, 8, 6, 3, null]), 'points')))
-  const spilling = insights.cycleHealth(active, pts([10, 10, 9, null, null, null]), 'points')
-  check('…one that will leave more says how much will spill', spilling.verdict.label === 'Will spill ~8 points' && spilling.verdict.tone === 'bad',
+  check('a cycle burning at pace is on track', insights.cycleHealth(active, pts([10, 8, 6, null, null, null]), 'effort').verdict.label === 'On track')
+  check('…one that will leave a little is at risk', insights.cycleHealth(active, pts([10, 8, 6, 3, null]), 'effort').verdict.label === 'At risk',
+    JSON.stringify(insights.cycleHealth(active, pts([10, 8, 6, 3, null]), 'effort')))
+  const spilling = insights.cycleHealth(active, pts([10, 10, 9, null, null, null]), 'effort')
+  check('…one that will leave more says how much will spill', spilling.verdict.label === 'Will spill ~8 effort' && spilling.verdict.tone === 'bad',
     spilling.verdict.label)
-  check('…on day one it is too early', insights.cycleHealth(active, pts([10, null, null]), 'points').verdict.label === 'Too early')
+  check('…on day one it is too early', insights.cycleHealth(active, pts([10, null, null]), 'effort').verdict.label === 'Too early')
   check('…a past cycle says what spilled',
     insights.cycleHealth({ ...active, state: 'past' }, pts([3, 2, 1], 3), 'issues').verdict.label === 'Spilled 1 issue')
   const scope = insights.scopeChange(active, insights.groupEvents([
@@ -621,11 +621,11 @@ check('the last thing done to an issue, in words',
     issue('nobody', { resolved_at: at('2026-10-05'), story_points: 13 }),
   ]
   const people = insights.personStats(finished, [], [], new Map(), statuses)
-  check('people: finished work per assignee, most points first, unassigned left out',
+  check('people: finished work per assignee, most effort first, unassigned left out',
     people.map((p) => `${p.assignee}:${p.issues}:${p.points}`).join() === 'p2:1:8,p1:2:5', JSON.stringify(people))
   check('…with the on-time rate of what could be judged', people[1].rate === 0.5 && people[1].judged === 2 && people[0].rate === null)
   const board = insights.leaderboard(people)
-  check('the leaderboard ranks by points', board.unit === 'points' && board.rows[0].assignee === 'p2')
+  check('the leaderboard ranks by effort', board.unit === 'effort' && board.rows[0].assignee === 'p2')
   const byCount = insights.leaderboard(insights.personStats(finished.map((i) => ({ ...i, story_points: null })), [], [], new Map(), statuses))
   check('…by issues when nothing is estimated', byCount.unit === 'issues' && byCount.rows[0].assignee === 'p1')
 
@@ -772,7 +772,7 @@ check('the last thing done to an issue, in words',
   const p = epicProgress([
     issue('a', { status_id: 'done', story_points: 3 }), issue('b', { status_id: 'doing', story_points: 2 }), issue('c'),
   ], statuses)
-  check('an epic’s progress counts done, in progress and points', p.total === 3 && p.done === 1 && p.inProgress === 1 &&
+  check('an epic’s progress counts done, in progress and effort', p.total === 3 && p.done === 1 && p.inProgress === 1 &&
     p.points === 5 && p.donePoints === 3, JSON.stringify(p))
 
   const { blockRanks, nextSelection, epicTargetOf } = backlogLib

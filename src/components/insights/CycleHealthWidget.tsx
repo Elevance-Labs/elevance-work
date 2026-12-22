@@ -77,13 +77,12 @@ export default function CycleHealthWidget({ project, header }: WidgetProps) {
   const health = cycleHealth(cycle, points, unit)
   const scope = scopeChange(cycle, groupEvents(events))
   const spilled = previous ? rows.filter((r) => r.cycle_id === previous.id && r.completed === false).length : null
-  const unitWord = unit === 'points' ? 'points' : 'issues'
 
   return (
     <>
       {header(<>{picker}<VerdictChip verdict={health.verdict} /></>)}
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
-        {formatDateRange(cycle.start_date, cycle.end_date)} · in {unitWord}
+        {formatDateRange(cycle.start_date, cycle.end_date)} · in {unit}
         {health.remaining !== null && cycle.state === 'current' ? ` · ${formatPoints(health.remaining)} left` : ''}
         {health.projected !== null && cycle.state === 'current' && health.projected > 0 ? ` · ~${formatPoints(health.projected)} at the end at this pace` : ''}
       </Typography>

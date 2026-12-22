@@ -63,7 +63,7 @@ export default function EpicsWidget({ project, header }: WidgetProps) {
                 sx={{ height: 6, borderRadius: 3 }} aria-label={`${e.title}: ${h.done} of ${h.total} done`} />
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                 {h.done} of {h.total} done
-                {h.points.total > 0 ? ` · ${h.points.done}/${h.points.total} points` : ''}
+                {h.points.total > 0 ? ` · ${h.points.done}/${h.points.total} effort` : ''}
                 {h.row.end ? ` · ends ${formatDate(h.row.end, false)}` : ''}
               </Typography>
             </Box>

@@ -155,11 +155,11 @@ await mountApp('/projects/WEB')
 check('a summary shows its default widgets, in order', await waitFor(() =>
   widgetsShown() === 'release,cycle,attention,status_time,people,leaderboard,epics,flow,activity'), widgetsShown())
 check('the next release leads, with its progress', await waitFor(() => widgetText('release').includes('v1.0') &&
-  widgetText('release').includes('1 of 2 issues done') && widgetText('release').includes('2 of 7 points')), widgetText('release'))
+  widgetText('release').includes('1 of 2 issues done') && widgetText('release').includes('2 of 7 effort')), widgetText('release'))
 check('…a verdict from time gone against work done (too little history to forecast)',
   widget('release')?.querySelector('[data-verdict]')?.textContent === 'On track' && widgetText('release').includes('three weeks of finished work'))
 check('…and what is blocked', widgetText('release').includes('1 blocked'))
-check('the cycle says it will spill at this pace', await waitFor(() => widget('cycle')?.querySelector('[data-verdict]')?.textContent === 'Will spill ~5 points'),
+check('the cycle says it will spill at this pace', await waitFor(() => widget('cycle')?.querySelector('[data-verdict]')?.textContent === 'Will spill ~5 effort'),
   widgetText('cycle'))
 check('…over its burndown', !!widget('cycle')?.querySelector('svg[aria-label="Cycle 1 burndown"]'))
 check('needs attention names what is blocked and overdue', await waitFor(() =>
@@ -224,10 +224,10 @@ const saved = captured.updates.find((u) => u.table === 'projects')
 check('…saving the layout for everyone', JSON.stringify(saved?.values.summary_widgets) ===
   '["cycle","release","attention","status_time","people","leaderboard","epics","flow","velocity","cycle_report"]', JSON.stringify(saved?.values))
 check('…which shows at once', await waitFor(() => widgetsShown().startsWith('cycle,release') && !!widget('velocity')))
-check('the finished cycle spilled', await waitFor(() => widget('cycle')?.querySelector('[data-verdict]')?.textContent === 'Spilled 5 points'),
+check('the finished cycle spilled', await waitFor(() => widget('cycle')?.querySelector('[data-verdict]')?.textContent === 'Spilled 5 effort'),
   widgetText('cycle'))
 check('velocity compares committed with completed', await waitFor(() => !!widget('velocity')?.querySelector('svg[aria-label="Velocity"]') &&
-  widgetText('velocity').includes('average completed (points)')))
+  widgetText('velocity').includes('average completed (effort)')))
 check('the cycle report lists completed, not completed and added work', await waitFor(() =>
   /Completed \(2\)/.test(widgetText('cycle_report')) && /Not completed \(1\)/.test(widgetText('cycle_report')) &&
   /Added after the cycle started \(1\)/.test(widgetText('cycle_report'))), widgetText('cycle_report').slice(0, 300))

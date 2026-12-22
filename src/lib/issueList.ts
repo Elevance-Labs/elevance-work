@@ -58,7 +58,7 @@ export const COLUMN_LABELS = {
   assignee: 'Assignee',
   reporter: 'Reporter',
   priority: 'Priority',
-  points: 'Points',
+  points: 'Effort',
   epic: 'Epic',
   parent: 'Parent',
   place: 'Place',
@@ -151,7 +151,7 @@ export const GROUP_LABELS = {
   cycle: 'Cycle',
   release: 'Release',
   epic: 'Epic',
-  points: 'Story points',
+  points: 'Effort',
   project: 'Project',
   reporter: 'Reporter',
   labels: 'Labels',
@@ -239,7 +239,7 @@ function slots(group: string, i: ListedIssue, look: ListLookups, severalProjects
     }
     case 'points':
       return [i.story_points === null ? none('No estimate')
-        : { key: String(i.story_points), label: `${formatPoints(i.story_points)} point${i.story_points === 1 ? '' : 's'}`, order: [0, i.story_points] }]
+        : { key: String(i.story_points), label: `${formatPoints(i.story_points)} effort`, order: [0, i.story_points] }]
     case 'labels':
       return i.labels.length ? i.labels.map((l) => ({ key: `=${l}`, label: l, order: [0, l] })) : [none('No labels')]
     default: return [none('')]

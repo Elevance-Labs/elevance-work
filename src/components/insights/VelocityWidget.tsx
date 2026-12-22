@@ -23,7 +23,7 @@ export default function VelocityWidget({ project, header }: WidgetProps) {
   if (q.error) return <>{header()}<LoadError message={q.error} onRetry={q.retry} /></>
   if (q.loading || !meta) return <>{header()}<WidgetLoading /></>
   const rows = q.data!
-  const unit: Unit = rows.some((r) => (r.points_at_start ?? 0) > 0 || (r.points_at_end ?? 0) > 0) ? 'points' : 'issues'
+  const unit: Unit = rows.some((r) => (r.points_at_start ?? 0) > 0 || (r.points_at_end ?? 0) > 0) ? 'effort' : 'issues'
   const v = velocity(meta.cycles, rows, unit).slice(-8)
   if (!v.length) return <>{header()}<Quiet>Velocity appears once a cycle is completed.</Quiet></>
   return (

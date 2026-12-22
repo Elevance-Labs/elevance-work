@@ -1,5 +1,5 @@
 // The small pieces every issue list draws: type and priority icons, the
-// status lozenge (or where work waits without one), the key, labels and points; a flagged issue's mark (its
+// status lozenge (or where work waits without one), the key, labels and effort; a flagged issue's mark (its
 // tint is flaggedSx, in ./issue/flagging).
 import { Link } from 'react-router-dom'
 import { Box, Chip, Stack, Tooltip, Typography, type SxProps, type Theme } from '@mui/material'
@@ -147,10 +147,10 @@ export function IssueKey({ issueKey, done, sx }: { issueKey: string; done?: bool
 export function Points({ value }: { value: number | null }) {
   if (value === null || value === undefined) return null
   return (
-    <Tooltip title="Story points">
+    <Tooltip title="Effort">
       <Box
         component="span"
-        aria-label={`${formatPoints(value)} story points`}
+        aria-label={`${formatPoints(value)} effort`}
         sx={{ bgcolor: 'action.selected', color: 'text.secondary', borderRadius: 5, px: 0.875, fontSize: 12, fontWeight: 600, lineHeight: '20px' }}
       >
         {formatPoints(value)}

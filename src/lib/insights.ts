@@ -226,7 +226,7 @@ export interface ReleaseHealth {
   inProgress: number
   todo: number
   points: { total: number; done: number }
-  // Open items with no assignee / no estimate (the latter only if the release uses points).
+  // Open items with no assignee / no estimate (the latter only if the release uses effort).
   unassigned: number
   unestimated: number
   daysLeft: number | null
@@ -305,7 +305,7 @@ export interface CycleHealth {
   projected: number | null
 }
 
-const plural = (n: number, unit: Unit) => `${n} ${unit === 'points' ? (n === 1 ? 'point' : 'points') : n === 1 ? 'issue' : 'issues'}`
+const plural = (n: number, unit: Unit) => `${n} ${unit === 'effort' ? 'effort' : n === 1 ? 'issue' : 'issues'}`
 
 /**
  * Whether a cycle will finish, from its burndown so far. The pace is the
@@ -459,7 +459,7 @@ export interface PersonStats {
   medianCycle: number | null
 }
 
-/** Resolved work per assignee (unassigned work is left out), most points first. */
+/** Resolved work per assignee (unassigned work is left out), most effort first. */
 export function personStats(
   resolved: Issue[],
   cycleRows: CycleIssue[],
@@ -492,10 +492,10 @@ export function personStats(
     .sort((a, b) => b.points - a.points || b.issues - a.issues)
 }
 
-/** Ranked by points (by issues when nothing is estimated), then by on-time rate. */
+/** Ranked by effort (by issues when nothing is estimated), then by on-time rate. */
 export function leaderboard(stats: PersonStats[]): { unit: Unit; rows: PersonStats[] } {
-  const unit: Unit = stats.some((s) => s.points > 0) ? 'points' : 'issues'
-  const score = (s: PersonStats) => (unit === 'points' ? s.points : s.issues)
+  const unit: Unit = stats.some((s) => s.points > 0) ? 'effort' : 'issues'
+  const score = (s: PersonStats) => (unit === 'effort' ? s.points : s.issues)
   return { unit, rows: [...stats].sort((a, b) => score(b) - score(a) || (b.rate ?? -1) - (a.rate ?? -1)) }
 }
 

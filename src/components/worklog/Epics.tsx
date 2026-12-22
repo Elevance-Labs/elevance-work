@@ -337,7 +337,7 @@ export function EpicsPanel({
             <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', my: 0.5 }}>
               <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>{e.key}</Typography>
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                · {p.total ? `${p.done} of ${p.total} done` : 'No issues yet'}{p.points ? ` · ${formatPoints(p.points)} pts` : ''}
+                · {p.total ? `${p.done} of ${p.total} done` : 'No issues yet'}{p.points ? ` · ${formatPoints(p.points)} effort` : ''}
               </Typography>
             </Stack>
             {p.total > 0 && <ProgressBar p={p} />}

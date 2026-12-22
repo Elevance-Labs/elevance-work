@@ -396,6 +396,9 @@ Full detail in `supabase/schema.sql`.
   (pending / approved / rejected, with a comment); managers add and remove
   (not once decided), decisions only via RPC.
 - `issues` — the issue; `key`, `rank`, `custom`, `search` (tsvector),
+  `story_points` (called **Effort** everywhere shown; the column, the
+  `points` filter / group / column key and `cycle_issues.points_at_*` keep
+  their names for the previous build and saved filters),
   `epic_id` (a computed column, a function: its epic, through a sub-task's parent); `place`
   (triage / worklog / board / cycle) and `cycle_id` (set iff in a cycle);
   `flag_reason` (null: not flagged; `flagged_by` / `flagged_at` stamped);

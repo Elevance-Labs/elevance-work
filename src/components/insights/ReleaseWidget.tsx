@@ -77,7 +77,7 @@ export default function ReleaseWidget({ project, header }: WidgetProps) {
             </Typography>
             {h.points.total > 0 && (
               <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
-                {formatPoints(h.points.done)} of {formatPoints(h.points.total)} points
+                {formatPoints(h.points.done)} of {formatPoints(h.points.total)} effort
               </Typography>
             )}
             <Box sx={{ mt: 1 }}><ReleaseProgressBar h={h} /></Box>

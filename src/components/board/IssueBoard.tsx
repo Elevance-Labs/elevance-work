@@ -403,7 +403,7 @@ export default function IssueBoard({
               <Stack direction="row" spacing={1} sx={{ px: 1.5, py: 0.75, alignItems: 'center', bgcolor: 'background.muted', borderBottom: 1, borderColor: 'divider' }}>
                 {g.head}
                 <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, flexGrow: 1 }}>
-                  {g.rows.length}{sumPoints(g.rows) ? ` · ${sumPoints(g.rows)} points` : ''}
+                  {g.rows.length}{sumPoints(g.rows) ? ` · ${sumPoints(g.rows)} effort` : ''}
                 </Typography>
                 {g.statusId && editable && (!cycle || cycle.state !== 'past') && (
                   <Tooltip title={`Create an issue in ${g.title}`}>
@@ -440,7 +440,7 @@ export default function IssueBoard({
                         {c.name}
                       </Typography>
                     </Tooltip>
-                    <Tooltip title={c.wip_limit ? `Work-in-progress limit: ${c.wip_limit}` : `${sumPoints(n)} points`}>
+                    <Tooltip title={c.wip_limit ? `Work-in-progress limit: ${c.wip_limit}` : `${sumPoints(n)} effort`}>
                       <Typography variant="caption" sx={{ color: over ? 'error.main' : 'text.secondary', fontWeight: 600 }}>
                         {n.length}{c.wip_limit ? ` / ${c.wip_limit}` : ''}
                       </Typography>

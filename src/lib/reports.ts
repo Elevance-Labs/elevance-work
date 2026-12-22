@@ -5,7 +5,7 @@
 import { addDays, daysBetween, isoDate } from './constants'
 import type { Issue, IssueEvent, Cycle, CycleIssue, StatusCategory, ProjectStatus } from './types'
 
-export type Unit = 'points' | 'issues'
+export type Unit = 'effort' | 'issues'
 
 const endOfDay = (iso: string) => new Date(`${iso}T23:59:59.999`).getTime()
 const dayOf = (timestamp: string) => isoDate(new Date(timestamp))
@@ -46,12 +46,12 @@ export function stateAt(issue: Issue, events: IssueEvent[], t: number): IssueSta
   return state
 }
 
-const weight = (points: number | null, unit: Unit) => (unit === 'points' ? points ?? 0 : 1)
+const weight = (points: number | null, unit: Unit) => (unit === 'effort' ? points ?? 0 : 1)
 
-/** Whether anything in this cycle carries points; if not, burn down by issue count. */
+/** Whether anything in this cycle carries effort; if not, burn down by issue count. */
 export function unitFor(issues: Issue[], cycleIssues: CycleIssue[]): Unit {
   return issues.some((i) => (i.story_points ?? 0) > 0) || cycleIssues.some((s) => (s.points_at_start ?? 0) > 0)
-    ? 'points'
+    ? 'effort'
     : 'issues'
 }
 
@@ -103,7 +103,7 @@ export interface VelocityRow {
 }
 
 /** Committed (at start) against completed (at completion), per completed cycle, oldest first. */
-export function velocity(cycles: Cycle[], rows: CycleIssue[], unit: Unit = 'points'): VelocityRow[] {
+export function velocity(cycles: Cycle[], rows: CycleIssue[], unit: Unit = 'effort'): VelocityRow[] {
   return cycles
     .filter((s) => s.state === 'past')
     .sort((a, b) => (a.completed_at ?? '').localeCompare(b.completed_at ?? ''))

@@ -123,7 +123,7 @@ export const HISTORY_FIELD_LABELS: Record<string, string> = {
   cycle: 'Cycle',
   release: 'Release',
   parent: 'Parent',
-  story_points: 'Story points',
+  story_points: 'Effort',
   title: 'Summary',
   due_date: 'Due date',
   labels: 'Labels',

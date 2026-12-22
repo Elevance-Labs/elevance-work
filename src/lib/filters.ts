@@ -49,7 +49,7 @@ export interface IssueFilter {
   resolved: string
   start: string
   due: string
-  // Story points: `min..max`, either end open, or 'none'.
+  // Effort: `min..max`, either end open, or 'none'.
   points: string
   // Flagged ('yes') or not ('no'); '' either.
   flagged: '' | 'yes' | 'no'

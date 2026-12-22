@@ -194,6 +194,7 @@ export interface Issue {
   place: IssuePlace
   cycle_id: string | null
   release_id: string | null
+  // Shown as Effort.
   story_points: number | null
   start_date: string | null
   due_date: string | null

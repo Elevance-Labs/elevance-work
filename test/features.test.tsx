@@ -45,7 +45,7 @@ for (const path of ['/projects/WEB/board', '/projects/WEB/cycles', '/projects/WE
 }
 await mountApp('/projects/WEB/worklog?issue=WEB-5')
 await settleLazy()
-check('Tests off: an issue offers no test cases', await waitFor(() => !!field('Story points', dialog()!)) &&
+check('Tests off: an issue offers no test cases', await waitFor(() => !!field('Effort', dialog()!)) &&
   !button('Add test cases', dialog()!) && !dialog()!.textContent!.includes('Test cases'))
 await mountApp('/projects/WEB/worklog')
 check('…and the worklog lists what\'s left in cycles that are off', await waitFor(() => text().includes('Hero banner')) &&
@@ -61,7 +61,7 @@ check('with Releases off the summary has no release widget', await waitFor(() =>
 
 await mountApp('/projects/WEB/cycles?issue=WEB-2')
 await settleLazy()
-check('…the issue view hides the release field', await waitFor(() => !!field('Story points', dialog()!) && dialog()!.textContent!.includes('Place')) &&
+check('…the issue view hides the release field', await waitFor(() => !!field('Effort', dialog()!) && dialog()!.textContent!.includes('Place')) &&
   !field('Release', dialog()!))
 check('…while the issue keeps its release', table('issues').find((i) => i.id === 'i-web-2')!.release_id === 'rl-1')
 
@@ -77,7 +77,7 @@ async function openCreateIssue() {
 await mountApp('/projects/WEB/board')
 await openCreateIssue()
 await choose('Project', 'Website (WEB)', dialog()!)
-check('…creating an issue in the project offers no release', await waitFor(() => !!field('Story points', dialog()!)) && !field('Release', dialog()!))
+check('…creating an issue in the project offers no release', await waitFor(() => !!field('Effort', dialog()!)) && !field('Release', dialog()!))
 
 reset()
 signInAs(PEOPLE.member)

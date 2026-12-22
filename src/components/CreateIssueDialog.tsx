@@ -203,7 +203,7 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
           </Grid>
         )}
         <Grid size={{ xs: 6, sm: 3 }}>
-          <TextField label="Story points" type="number" value={points} fullWidth onChange={(e) => setPoints(e.target.value)}
+          <TextField label="Effort" type="number" value={points} fullWidth onChange={(e) => setPoints(e.target.value)}
             slotProps={{ htmlInput: { min: 0, step: 0.5 } }} />
         </Grid>
         <Grid size={{ xs: 6, sm: 3 }}>

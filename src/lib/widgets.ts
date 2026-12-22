@@ -43,7 +43,7 @@ export const WIDGETS: WidgetInfo[] = [
   { key: 'people', title: 'People', width: 'half',
     help: 'What each person finished, and how much of it on time: by its due date, or within its cycle when it has none.' },
   { key: 'leaderboard', title: 'Leaderboard', width: 'half',
-    help: 'Who finished the most this cycle (or the last 30 days), by points, then by on-time rate.' },
+    help: 'Who finished the most this cycle (or the last 30 days), by effort, then by on-time rate.' },
   { key: 'epics', title: 'Epics in progress', width: 'half',
     help: 'Open epics under way: their progress against their dates.' },
   { key: 'activity', title: 'Recent activity', width: 'full', help: 'The latest changes to the project’s issues.' },

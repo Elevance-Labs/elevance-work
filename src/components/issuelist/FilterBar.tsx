@@ -164,7 +164,7 @@ export default function FilterBar({ filter, setFilter, look, ready, labels, chil
       { ...list('parents'), label: 'Parent', kind: 'parents' },
       { ...list('places'), label: 'Place', kind: 'options', options: [...['triage', 'worklog', 'board', 'cycle'].map(place), ...oldPlaces] },
       { ...list('labels'), label: 'Labels', kind: 'labels' },
-      { ...spec('points'), label: 'Story points', kind: 'number', empty: 'No estimate' },
+      { ...spec('points'), label: 'Effort', kind: 'number', empty: 'No estimate' },
       { ...list('reporters'), label: 'Reporter', kind: 'options', options: people },
       { ...list('creators'), label: 'Created by', kind: 'options', options: people },
       { ...spec('due'), label: 'Due date', kind: 'date', dates: [{ value: 'overdue', label: 'Overdue' }, ...AHEAD, { value: NONE, label: 'No due date' }] },

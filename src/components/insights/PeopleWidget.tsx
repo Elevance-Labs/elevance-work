@@ -47,7 +47,7 @@ export default function PeopleWidget({ project, header }: WidgetProps) {
             <TableRow>
               <TableCell>Person</TableCell>
               <TableCell align="right">Done</TableCell>
-              {usesPoints && <TableCell align="right">Points</TableCell>}
+              {usesPoints && <TableCell align="right">Effort</TableCell>}
               <TableCell align="right">
                 <Tooltip title="Finished by the due date; with none, within its cycle without spilling. Issues with neither aren't judged.">
                   <span>On time</span>

@@ -32,9 +32,9 @@ function customFields() {
   const f = (id: string, name: string, kind: string, opts: string[], position: number) =>
     table('fields').push({ id, project_id: 'pr-web', name, kind, options: opts, issue_type_ids: null, required: false, position })
   f('f-sev', 'Severity', 'select', ['Low', 'High, really'], 0)
-  f('f-eff', 'Effort', 'number', [], 1)
-  Object.assign(table('issues').find((i) => i.id === 'i-web-5')!, { custom: { 'f-sev': 'High, really', 'f-eff': 8 } })
-  Object.assign(table('issues').find((i) => i.id === 'i-web-6')!, { custom: { 'f-sev': 'Low', 'f-eff': 3 } })
+  f('f-size', 'Size', 'number', [], 1)
+  Object.assign(table('issues').find((i) => i.id === 'i-web-5')!, { custom: { 'f-sev': 'High, really', 'f-size': 8 } })
+  Object.assign(table('issues').find((i) => i.id === 'i-web-6')!, { custom: { 'f-sev': 'Low', 'f-size': 3 } })
 }
 
 // ---------------- any field ----------------
@@ -60,11 +60,11 @@ await click(option('WEB-1 Launch the new site'))
 check('an epic finds its issues and their sub-tasks', await waitFor(() => listed() === 'WEB-2,WEB-4'), listed())
 await closePopover()
 await click(button('Clear'))
-await more('Story points')
+await more('Effort')
 await type('At least', '2')
 await type('At most', '3')
 await closePopover()
-check('story points in a range', await waitFor(() => query().get('points') === '2..3' && listed() === 'WEB-3,WEB-5,WEB-7') && chip('Story points')?.textContent === 'Story points: 2 – 3',
+check('effort in a range', await waitFor(() => query().get('points') === '2..3' && listed() === 'WEB-3,WEB-5,WEB-7') && chip('Effort')?.textContent === 'Effort: 2 – 3',
   location.search + listed())
 await mountApp('/issues?due=2026-10-01..2026-10-20')
 check('a date range reads as one', await waitFor(() => listed() === 'WEB-5,WEB-7') && !!chip('Due date')?.textContent?.includes('–'), chip('Due date')?.textContent)
@@ -91,7 +91,7 @@ await closePopover()
 const shared = location.search
 await mountApp(`/issues${shared}`)
 check('…also opened from a link', await waitFor(() => listed() === 'WEB-5') && chip('Severity')?.textContent === 'Severity: High, really', chip('Severity')?.textContent)
-await mountApp('/issues?cf.f-eff=5..')
+await mountApp('/issues?cf.f-size=5..')
 check('…a number by its range', await waitFor(() => listed() === 'WEB-5'), listed())
 await mountApp('/issues?cf.f-gone=x')
 check('a field deleted since is ignored, and can be cleared', await waitFor(() => listed().split(',').length === 8) && !!chip('Deleted field'), listed())
@@ -99,18 +99,18 @@ check('a field deleted since is ignored, and can be cleared', await waitFor(() =
 // ---------------- grouping and columns ----------------
 await mountApp('/issues')
 await pickSelect('Group by', 'Assignee')
-check('grouped by assignee, with counts and points, unassigned last', await waitFor(() => query().get('group') === 'assignee' &&
-  groups() === 'Amna Khan1 issue | Sara Iqbal3 issues · 8 points | Unassigned4 issues · 3 points'), groups())
+check('grouped by assignee, with counts and effort, unassigned last', await waitFor(() => query().get('group') === 'assignee' &&
+  groups() === 'Amna Khan1 issue | Sara Iqbal3 issues · 8 effort | Unassigned4 issues · 3 effort'), groups())
 await click(document.querySelector('[data-group="Unassigned"]'))
 check('a group folds away', await waitFor(() => listed() === 'OPS-1,WEB-2,WEB-4,WEB-5'), listed())
 await pickSelect('Group by', 'Severity')
-check('grouped by a custom field, in its options’ order', await waitFor(() => groups() === 'Low1 issue · 1 point | High, really1 issue · 3 points | No Severity6 issues · 7 points'), groups())
+check('grouped by a custom field, in its options’ order', await waitFor(() => groups() === 'Low1 issue · 1 effort | High, really1 issue · 3 effort | No Severity6 issues · 7 effort'), groups())
 await pickSelect('Group by', 'No grouping')
 check('…and back to a plain list', await waitFor(() => !groups() && !query().has('group')), groups())
 
-check('the usual columns', headers() === 'Key,Summary,Project,Status,Assignee,Priority,Points,Due,Updated', headers())
+check('the usual columns', headers() === 'Key,Summary,Project,Status,Assignee,Priority,Effort,Due,Updated', headers())
 await click(button('Columns'))
-for (const c of ['Project', 'Points', 'Due', 'Updated', 'Epic', 'Severity']) await click(option(c))
+for (const c of ['Project', 'Effort', 'Due', 'Updated', 'Epic', 'Severity']) await click(option(c))
 check('columns are chosen, custom fields too', await waitFor(() => headers() === 'Key,Summary,Status,Assignee,Priority,Epic,Severity'), headers())
 check('…and shown', document.querySelector('[data-issue="WEB-4"]')?.textContent?.includes('Launch the new site') &&
   document.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('High, really'), document.querySelector('[data-issue="WEB-5"]')?.textContent)
@@ -204,7 +204,7 @@ customFields()
 setScreen({ width: 390 })
 signInAs(PEOPLE.member)
 await mountApp('/issues?columns=status,release,cf.f-sev&group=release')
-check('on a phone the groups hold cards, with the chosen columns', await waitFor(() => groups() === 'v1.0 · Website2 issues · 7 points | No release6 issues · 4 points') &&
+check('on a phone the groups hold cards, with the chosen columns', await waitFor(() => groups() === 'v1.0 · Website2 issues · 7 effort | No release6 issues · 4 effort') &&
   !!document.querySelector('[data-issue="WEB-2"]')?.textContent?.includes('Release: v1.0') &&
   !!document.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('Severity: High, really') && !document.querySelector('table'), groups())
 

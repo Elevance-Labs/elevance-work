@@ -116,7 +116,7 @@ export default function ReleaseOutlook({ project, release }: { project: Project;
         </Stack>
         {h.points.total > 0 && (
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            {formatPoints(h.points.done)} of {formatPoints(h.points.total)} points
+            {formatPoints(h.points.done)} of {formatPoints(h.points.total)} effort
           </Typography>
         )}
       </Box>

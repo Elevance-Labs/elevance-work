@@ -743,7 +743,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         )}
       </Grid>
       <Grid size={single}>
-        <TextField key={`sp-${issue.story_points}`} label="Story points" type="number" defaultValue={issue.story_points ?? ''} disabled={!editable}
+        <TextField key={`sp-${issue.story_points}`} label="Effort" type="number" defaultValue={issue.story_points ?? ''} disabled={!editable}
           fullWidth slotProps={{ htmlInput: { min: 0, step: 0.5, inputMode: 'decimal' } }}
           onBlur={(e) => {
             const v = e.target.value === '' ? null : Number(e.target.value)

@@ -93,7 +93,7 @@ function IssueTable({ issues, columns, group, look, wide }: Props) {
         {open ? <ExpandMoreIcon fontSize="small" /> : <ChevronRightIcon fontSize="small" />}
         <Typography variant="subtitle2" noWrap sx={{ minWidth: 0 }}>{g.label}</Typography>
         <Typography variant="body2" noWrap sx={{ color: 'text.secondary', flexShrink: 0 }}>
-          {g.issues.length} issue{g.issues.length === 1 ? '' : 's'}{g.points > 0 ? ` · ${formatPoints(g.points)} point${g.points === 1 ? '' : 's'}` : ''}
+          {g.issues.length} issue{g.issues.length === 1 ? '' : 's'}{g.points > 0 ? ` · ${formatPoints(g.points)} effort` : ''}
         </Typography>
       </ButtonBase>
     )

@@ -120,7 +120,7 @@ function CycleBar({ cycle, cycles, issues, onPick, onEdit }: {
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1.5 }}>
           <CategoryBar counts={counts} />
           <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
-            {done.length} of {total} done{counts.in_progress ? ` · ${counts.in_progress} in progress` : ''}{points ? ` · ${formatPoints(sumPoints(done))} of ${formatPoints(points)} points` : ''}
+            {done.length} of {total} done{counts.in_progress ? ` · ${counts.in_progress} in progress` : ''}{points ? ` · ${formatPoints(sumPoints(done))} of ${formatPoints(points)} effort` : ''}
           </Typography>
         </Stack>
       )}
