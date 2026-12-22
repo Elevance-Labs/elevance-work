@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
 
   const admin = adminClient();
   const { data: rows, error } = await admin.from("notifications")
-    .select(`id, recipient_id, kind, detail, issue_id,
+    .select(`id, recipient_id, kind, detail, issue_id, list_id, todo_id,
       actor:profiles!notifications_actor_id_fkey(full_name),
       comment:comments(body),
       issue:issues(key, title)`)
@@ -85,8 +85,8 @@ Deno.serve(async (req) => {
     try {
       const status = await sendPush(d, pushMessage(n, unread.get(n.recipient_id) ?? 0), vapid, {
         // A mention or an assignment is somebody waiting on you.
-        urgency: n.kind === "mentioned" || n.kind === "assigned" ? "high" : "normal",
-        topic: n.issue_id?.replace(/-/g, ""),
+        urgency: ["mentioned", "assigned", "todo_assigned"].includes(n.kind) ? "high" : "normal",
+        topic: (n.issue_id ?? n.todo_id ?? n.list_id)?.replace(/-/g, ""),
       });
       if (status === 404 || status === 410) gone.push(d.id);
       else if (status >= 200 && status < 300) { sent++; used.push(d.id); }

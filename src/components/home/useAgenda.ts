@@ -1,6 +1,6 @@
 // Home's agenda, from today up to a day: your Google meetings, releases,
-// issues assigned to you that fall due, and your todos that do, with
-// anything overdue gathered apart. Also which meetings you've written notes
+// issues assigned to you that fall due, and your todos that do (not what a
+// shared list has assigned to someone else), with anything overdue gathered apart. Also which meetings you've written notes
 // on, and ticking a todo off. Reloads when issues, todos or notes change.
 import { useCallback, useEffect, useState } from 'react'
 import { useMe } from '../../auth/AuthProvider'
@@ -8,13 +8,12 @@ import { supabase } from '../../lib/supabase'
 import { PRIORITIES, addDays } from '../../lib/constants'
 import { ISSUE_COLUMNS } from '../../lib/issues'
 import { calendarItems, itemsOn, type CalendarItem } from '../../lib/calendar'
-import type { Issue, Release, Todo } from '../../lib/types'
+import { TODO_COLUMNS, isForMe, type TodoRow } from '../../lib/todos'
+import type { Issue, Release } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useIssueChanges } from '../../workspace/issueEvents'
 import { useItemChanges } from '../../workspace/itemEvents'
 import { useGoogleCalendar } from '../../workspace/useGoogleCalendar'
-
-export type TodoRow = Todo & { issue: { key: string; title: string } | null }
 
 /** One line of the agenda (AgendaRow). */
 export type Entry =
@@ -41,10 +40,10 @@ export function useAgenda(today: string, until: string) {
   const [todoVersion, setTodoVersion] = useState(0)
 
   const loadTodos = useCallback(async () => {
-    const { data } = await supabase.from('todos').select('*, issue:issues(key, title)')
+    const { data } = await supabase.from('todos').select(TODO_COLUMNS)
       .is('done_at', null).not('due_on', 'is', null).lte('due_on', until).order('position')
-    setTodos((data ?? []) as unknown as TodoRow[])
-  }, [until])
+    setTodos(((data ?? []) as unknown as TodoRow[]).filter((t) => isForMe(t, me.id)))
+  }, [me.id, until])
 
   const load = useCallback(async () => {
     const [upcoming, dueIssues] = await Promise.all([

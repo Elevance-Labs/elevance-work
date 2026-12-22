@@ -11,13 +11,13 @@ import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errorMessage } from '../lib/constants'
+import { isShared } from '../lib/todos'
 import type { Issue, NoteLabel } from '../lib/types'
-import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { emitItemChange } from '../workspace/itemEvents'
 import { FormDialog } from './common'
 import NoteDialog from './notes/NoteDialog'
-import { IssuePicker, PeoplePicker } from './pickers'
-import { TodoListSelect, TodoProjectSelect } from './TodoList'
+import { IssuePicker } from './pickers'
+import { TodoAssigneeSelect, TodoListSelect, TodoProjectSelect } from './TodoList'
 import { useTodoLists } from './todos/useTodoLists'
 
 export type CreateKind = 'issue' | 'todo' | 'note'
@@ -25,21 +25,20 @@ export type CreateKind = 'issue' | 'todo' | 'note'
 // In this order; each is picked by its number, 1 to 3.
 const CHOICES: { kind: CreateKind; label: string; hint: string; icon: ReactElement }[] = [
   { kind: 'issue', label: 'Issue', hint: 'A task, story or bug in a project', icon: <AssignmentOutlinedIcon /> },
-  { kind: 'todo', label: 'Todo', hint: 'For you, and anyone you add', icon: <ChecklistOutlinedIcon /> },
+  { kind: 'todo', label: 'Todo', hint: 'For you, or on a list you share', icon: <ChecklistOutlinedIcon /> },
   { kind: 'note', label: 'Note', hint: 'Private to you', icon: <StickyNote2OutlinedIcon /> },
 ]
 
-/** A new todo from anywhere: what, when, which issue or project, and who else is on it. */
+/** A new todo from anywhere: what, when, which issue or project, and which list (and who on it, if it's shared). */
 function TodoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const me = useMe()
-  const { profiles } = useWorkspace()
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
   const [issue, setIssue] = useState<Issue | null>(null)
   const [projectId, setProjectId] = useState('')
-  const [people, setPeople] = useState<string[]>([])
   const [listId, setListId] = useState('')
+  const [assigneeId, setAssigneeId] = useState('')
   const { lists } = useTodoLists()
+  const list = lists.find((l) => l.id === listId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -49,19 +48,10 @@ function TodoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
     setError(null)
     const { data, error: e } = await supabase.from('todos')
       .insert({ title: title.trim(), due_on: due || null, issue_id: issue?.id ?? null,
-        project_id: issue ? null : projectId || null, shared_with: people })
+        project_id: issue ? null : projectId || null, list_id: listId || null, assignee_id: assigneeId || null })
       .select('id').single()
-    if (e || !data) {
-      setBusy(false)
-      return setError(errorMessage(e))
-    }
-    // Filed in one of your lists; the Inbox needs nothing.
-    const moved = listId ? await supabase.rpc('todo_move', { p_todo: data.id, p_list: listId }) : null
     setBusy(false)
-    if (moved?.error) {
-      emitItemChange('todo')
-      return setError(`Added to your Inbox: ${errorMessage(moved.error)}`)
-    }
+    if (e || !data) return setError(errorMessage(e))
     emitItemChange('todo')
     onSaved()
   }
@@ -73,8 +63,8 @@ function TodoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       <TextField label="Due on" type="date" value={due} onChange={(e) => setDue(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       <IssuePicker label="Link to an issue (optional)" value={issue} onChange={setIssue} />
       {!issue && <TodoProjectSelect value={projectId} onChange={setProjectId} />}
-      <PeoplePicker label="Add people (optional)" value={people} options={profiles.filter((p) => p.active && p.id !== me.id)} onChange={setPeople} />
-      {lists.length > 0 && <TodoListSelect value={listId} lists={lists} onChange={setListId} />}
+      {lists.length > 0 && <TodoListSelect value={listId} lists={lists} onChange={(id) => { setListId(id); setAssigneeId('') }} />}
+      {list && isShared(list) && <TodoAssigneeSelect value={assigneeId} list={list} onChange={setAssigneeId} />}
     </FormDialog>
   )
 }

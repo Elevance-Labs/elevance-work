@@ -8,7 +8,8 @@ import type { NotificationKind } from './types'
 /**
  * The bell's line, and the start of a device notification's body. One save
  * tells a person one thing; `detail` is the status that save moved the issue
- * to, so an assignment or a mention made with it says that too.
+ * to, so an assignment or a mention made with it says that too; for a todo or
+ * its list, the name.
  */
 export function notificationSentence(kind: NotificationKind, detail: string | null, actor: string | null) {
   const who = actor || 'Someone'
@@ -22,6 +23,10 @@ export function notificationSentence(kind: NotificationKind, detail: string | nu
       return `${who} commented`
     case 'status_changed':
       return `${who} moved it to ${detail || 'a new status'}`
+    case 'list_shared':
+      return `${who} shared ${detail ? `the list “${detail}”` : 'a list'} with you`
+    case 'todo_assigned':
+      return `${who} assigned you ${detail ? `the todo “${detail}”` : 'a todo'}`
     case 'test':
       return 'Notifications are working on this device.'
     default:

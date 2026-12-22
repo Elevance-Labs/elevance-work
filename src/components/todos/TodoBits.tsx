@@ -1,18 +1,23 @@
 // Small parts shared by the todo add bar and a todo's row: the due-day menu,
-// the list menu, a list's colour dot, and the icon that becomes a chip once
-// it has a value.
+// the list menu, who on a shared list it's assigned to, a list's colour dot,
+// and the icon that becomes a chip once it has a value.
 import { type ReactElement, type ReactNode } from 'react'
 import { Box, Chip, Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, TextField, Tooltip, Typography } from '@mui/material'
 import CheckIcon from '@mui/icons-material/Check'
 import EventBusyOutlinedIcon from '@mui/icons-material/EventBusyOutlined'
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined'
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined'
 import NextWeekOutlinedIcon from '@mui/icons-material/NextWeekOutlined'
 import TodayOutlinedIcon from '@mui/icons-material/TodayOutlined'
+import PersonOffOutlinedIcon from '@mui/icons-material/PersonOffOutlined'
 import WbSunnyOutlinedIcon from '@mui/icons-material/WbSunnyOutlined'
 import WeekendOutlinedIcon from '@mui/icons-material/WeekendOutlined'
 import { todayIso } from '../../lib/constants'
-import { duePresets } from '../../lib/todos'
-import type { TodoList } from '../../lib/types'
+import { duePresets, isShared, peopleOn } from '../../lib/todos'
+import type { Profile, TodoList } from '../../lib/types'
+import { useMe } from '../../auth/AuthProvider'
+import { useWorkspace } from '../../workspace/WorkspaceProvider'
+import { PersonAvatar } from '../common'
 
 const PRESET_ICONS: Record<string, ReactElement> = {
   Today: <TodayOutlinedIcon fontSize="small" />,
@@ -65,7 +70,43 @@ export function ListDot({ color, size = 10 }: { color: string; size?: number }) 
   return <Box component="span" sx={{ width: size, height: size, borderRadius: '50%', bgcolor: color, flexShrink: 0, display: 'inline-block' }} />
 }
 
-/** Pick one of your lists, or the Inbox (null). */
+/** Beside a shared list's name. */
+export const SharedMark = () => <GroupOutlinedIcon titleAccess="Shared list" sx={{ fontSize: 16, color: 'text.secondary', ml: 1, flexShrink: 0 }} />
+
+/** Assign a shared list's todo to someone on the list, or (null) no one. */
+export function AssigneeMenu({ anchor, list, value, onPick, onClose }: {
+  anchor: HTMLElement | null
+  list: TodoList
+  value: string | null
+  onPick: (profileId: string | null) => void
+  onClose: () => void
+}) {
+  const me = useMe()
+  const { profileById } = useWorkspace()
+  const people = peopleOn(list).map((id) => profileById(id)).filter((p): p is Profile => !!p?.active)
+  const pick = (id: string | null) => {
+    onClose()
+    if (id !== value) onPick(id)
+  }
+  return (
+    <Menu anchorEl={anchor} open={!!anchor} onClose={onClose} slotProps={{ list: { dense: true, 'aria-label': 'Assign to' } }}>
+      {people.map((p) => (
+        <MenuItem key={p.id} selected={p.id === value} onClick={() => pick(p.id)}>
+          <ListItemIcon><PersonAvatar person={p} size={22} /></ListItemIcon>
+          <ListItemText>{p.full_name}{p.id === me.id ? ' (you)' : ''}</ListItemText>
+        </MenuItem>
+      ))}
+      {value && (
+        <MenuItem onClick={() => pick(null)}>
+          <ListItemIcon><PersonOffOutlinedIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>No one</ListItemText>
+        </MenuItem>
+      )}
+    </Menu>
+  )
+}
+
+/** Pick one of the lists you're on, or the Inbox (null). */
 export function ListMenu({ anchor, lists, value, onPick, onClose, title }: {
   anchor: HTMLElement | null
   lists: TodoList[]
@@ -91,6 +132,7 @@ export function ListMenu({ anchor, lists, value, onPick, onClose, title }: {
         <MenuItem key={l.id} onClick={() => pick(l.id)}>
           <ListItemIcon><ListDot color={l.color} /></ListItemIcon>
           <ListItemText>{l.name}</ListItemText>
+          {isShared(l) && <SharedMark />}
           {tick(value === l.id)}
         </MenuItem>
       ))}

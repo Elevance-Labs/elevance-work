@@ -150,7 +150,7 @@ check('…and is signed ES256 with the key browsers subscribe with', await subtl
 // ---------------------------------------------------------------------------
 // What a device shows
 // ---------------------------------------------------------------------------
-const kinds = ['assigned', 'mentioned', 'commented', 'status_changed', 'test'] as const
+const kinds = ['assigned', 'mentioned', 'commented', 'status_changed', 'test', 'list_shared', 'todo_assigned'] as const
 check('a device says what the bell says, for every kind', kinds.every((kind) =>
   message.sentence(kind, 'In Review', 'Amna Khan') === notificationSentence(kind, 'In Review', 'Amna Khan') &&
   message.sentence(kind, null, null) === notificationSentence(kind, null, null)))
@@ -164,7 +164,7 @@ check('…and quotes a comment the same way, as plain words', message.excerpt(ht
 check('a long comment is cut at a word', excerpt('word '.repeat(60), 40).endsWith('word…'))
 
 const mention = message.pushMessage({
-  id: 'n-9', kind: 'mentioned', detail: null, issue_id: 'i-web-2', actor: { full_name: 'Amna Khan' },
+  id: 'n-9', kind: 'mentioned', detail: null, issue_id: 'i-web-2', list_id: null, todo_id: null, actor: { full_name: 'Amna Khan' },
   comment: { body: '<p>Look at this</p>' }, issue: { key: 'WEB-2', title: 'Hero banner' },
 }, 3)
 check('a mention: the issue as its title, who and what they said as its body',
@@ -172,11 +172,16 @@ check('a mention: the issue as its title, who and what they said as its body',
 check('…one per issue on the device, opening the issue over the dashboard, with the unread count',
   mention.tag === 'i-web-2' && mention.path === '#/dashboard?issue=WEB-2' && mention.unread === 3)
 const status = message.pushMessage({
-  id: 'n-8', kind: 'status_changed', detail: 'Done', issue_id: 'i-web-2', actor: null, comment: null,
+  id: 'n-8', kind: 'status_changed', detail: 'Done', issue_id: 'i-web-2', list_id: null, todo_id: null, actor: null, comment: null,
   issue: { key: 'WEB-2', title: 'Hero banner' },
 }, 1)
 check('a status change quotes nothing', status.body === 'Someone moved it to Done')
-const test = message.pushMessage({ id: 'n-7', kind: 'test', detail: null, issue_id: null, actor: null, comment: null, issue: null }, 0)
+const test = message.pushMessage({ id: 'n-7', kind: 'test', detail: null, issue_id: null, list_id: null, todo_id: null, actor: null, comment: null, issue: null }, 0)
+const assigned = message.pushMessage({ id: 'n-6', kind: 'todo_assigned', detail: 'Order the banners', issue_id: null, list_id: 'tl-launch', todo_id: 'td-1',
+  actor: { full_name: 'Omar Farooq' }, comment: null, issue: null }, 1)
+check('a todo assigned to you says which, and opens its list',
+  assigned.body === 'Omar Farooq assigned you the todo “Order the banners”' && assigned.path === '#/todos?list=tl-launch' && assigned.tag === 'td-1')
+check('a list shared with you says which', message.sentence('list_shared', 'Launch', 'Omar Farooq') === 'Omar Farooq shared the list “Launch” with you')
 check('a test names the app and opens the dashboard', test.title === 'Elevance Work' && test.path === '#/dashboard' && test.tag === 'test-n-7')
 
 // ---------------------------------------------------------------------------

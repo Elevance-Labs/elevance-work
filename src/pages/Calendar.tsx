@@ -12,7 +12,7 @@ import type { Issue, Release, Todo } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PageHeader } from '../components/common'
 import CalendarView, { type Layer } from '../components/calendar/CalendarView'
-import { TODO_COLUMNS } from '../lib/todos'
+import { TODO_COLUMNS, isForMe } from '../lib/todos'
 
 const LAYERS: Layer[] = [
   { key: 'meeting', label: 'My meetings', on: true },
@@ -46,7 +46,7 @@ export default function Calendar() {
     return {
       issues: [...issues.values()],
       releases: (releases.data ?? []) as Release[],
-      todos: (todos.data ?? []) as unknown as Todo[],
+      todos: ((todos.data ?? []) as unknown as Todo[]).filter((x) => isForMe(x, me.id)),
     }
   }, [me.id, epicTypeIds])
 

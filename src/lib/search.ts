@@ -1,6 +1,6 @@
 // Search (Cmd/Ctrl+S) and its keyboard shortcuts. Issues are searched by the
 // database; your todos and notes are loaded once when search opens (they are
-// a person's own) and matched here.
+// a person's own, or on a list shared with them) and matched here.
 import { noteHeading } from './notes'
 import type { Note, Todo } from './types'
 

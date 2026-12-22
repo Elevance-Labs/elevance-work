@@ -34,9 +34,10 @@ behaviour).
   **issue lists and saved filters** (any field, custom ones too; grouping and columns saved along; private, for named people, or for the filtered projects' people; pinned to the navigation per person), **calendar** (meetings only from each
   person's own Google Calendar, read-only; beside them epics, issues,
   releases and todos; no app-made events; release dates pushed to the
-  company Google Calendar; also a project tab), **todos** (yours plus the
-  people you add; shown on their issue; optionally a project; filed per
-  person in an Inbox or private lists; Today / Tomorrow / This week views), **notes**
+  company Google Calendar; also a project tab), **todos** (an Inbox
+  and lists; a list can be shared with people, who work on all of it and can
+  be assigned its todos; shown on their issue; optionally a project;
+  Today / Tomorrow / This week views), **notes**
   (private; own labels; pinned to Home; linked to a project and/or
   one Google meeting), **search** (Cmd/Ctrl+S) and **create** (Cmd/Ctrl+K),
   **Home** (the meeting now with its note; agenda, todos, issues,
@@ -113,8 +114,8 @@ behaviour).
   roll open work over; clients only rename / set a goal, managers); status /
   column / field order only by `project_statuses_reorder` /
   `board_columns_reorder` / `fields_reorder`; leaving someone else's
-  todo only by `todo_leave`; where a todo sits in your lists only by
-  `todo_move` (`todo_places` has no client writes); ranks renumber via
+  todo list only by `todo_list_leave`, adding people to one by
+  `todo_list_add_people` (anyone on it); ranks renumber via
   `project_rerank` (test cases: `test_cases_rerank`); a release approver's decision only by `release_decide`,
   and back to pending by `release_request_approval` or an issue moving in or
   out of the release (`issues_release_changed`). `release_approvers_guard` and
@@ -204,12 +205,12 @@ behaviour).
 | `src/pages/home/` | Dashboard (Home: wide panels, or `PhoneHome` below `md`), Todos, Notes. |
 | `src/pages/project/` | `ProjectLayout` (header, tabs, project context) and its tabs: Summary, Worklog, Board, Cycles, Timeline, Calendar (`ProjectCalendar`), Tests, Releases, ReleaseDetail, Docs, Settings (incl. Features with the cycle length, Workflow with its moves builder, Board columns, and the test lists); a tab whose feature is off is hidden. The header is the project's name (no key, no role). `IssuesRedirect` (old `/issues` links → the workspace list filtered to the project). `NotesRedirect` (old `/notes` links). |
 | `src/pages/admin/` | `AdminLayout` (tabs) over People, issue types, workspace settings (workspace admins). |
-| `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `AssigneeFilter` (the avatar quick filter, board and worklog: you first, Unassigned last, a +N menu), `CreateProject`, `NotificationsBell` (feed; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project and list pickers), `ThemeModeSwitch` (account menu: light / dark / system), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
+| `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `AssigneeFilter` (the avatar quick filter, board and worklog: you first, Unassigned last, a +N menu), `CreateProject`, `NotificationsBell` (feed; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project, list and assignee pickers), `ThemeModeSwitch` (account menu: light / dark / system), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
 | `src/components/home/` | Home's parts: `useAgenda` (meetings, releases, issues and todos due, overdue, noted meetings, ticking), `AgendaRow`, `NowPanel` / `NowCard` (the meeting now, wide / phone), `PhoneHome` (date line, meeting card with its note in a sheet, seven-day strip `?date=`, the day's agenda). |
 | `src/components/calendar/` | `CalendarView` (week / day / month, layers, period in the URL; the Calendar page and the project tab), `ItemDialogs` (a meeting with its guests and note, a release, a todo), `useItemDialog` (what a click opens: always a dialog; an issue via `?issue=`). |
 | `src/components/issue/` | `Flag` (the reason dialog, the flag button beside the issue's title: lit when flagged, opens why, edit, remove) and `flagging` (saving a flag, a card menu's Flag group, `flaggedSx`: the tint every list gives a flagged issue; `FlagMark` in `IssueBits` is its icon). `MoveDialog` (⋯ → Move…: where admins and managers send it; the Place field only reads). `WaitingStatus` (the Status field in Triage / Worklog: where it waits, close, reopen) and `unplanning` (asks before started work moved back there loses its status). The issue view (empty sections fold into quick-add buttons under the title; two columns from `lg` in the dialog and side panel alike, else one column in reading order; on a phone or in the side panel then a fixed top bar and comments / history as a sheet pinned to the foot; an unsaved description is kept as a draft, `lib/drafts`) and its parts: comments (with their files and thumbs up / down), history, attachments (`AttachmentList`, shared with comments; `AttachmentViewer`: images, text, CSV, PDF, else download only), relations (children, links), test cases (the issue's own sheet; folded like the other sections while empty), development (GitHub links, read-only). |
 | `src/components/tests/` | `TestSheet` (the spreadsheet: selection, keys, copy / paste as TSV, undo, drag to reorder, statuses, group headers, the Automated column; rows keyed by group and id, since a case can be in several area groups; focus kept in a hidden textarea), `editors` (text, choice, areas over a cell), `TestBits` (status pill, counts bar, environment select, a case's history: results with their runs, and changes), `Runs` (the Tests tab's runs and a run's results), `useTestCases` (load, Realtime, optimistic writes with temporary ids), `useEnvironment` (per project, in localStorage). `components/ApiTokens` is the token manager: account menu → API tokens (yours), project settings → Tests (CI tokens). |
-| `src/components/todos/` | `TodoComposer` (the one-line add bar: icons for due day, issue, project, people, list that become chips; busy while saving, so Enter adds once), `TodoBits` (due-day and list menus), `useTodos` (load and write; filing through `todo_move`), `useTodoLists` (your lists). |
+| `src/components/todos/` | `TodoComposer` (the one-line add bar: icons for due day, issue, project, list, and on a shared list its assignee, that become chips; busy while saving, so Enter adds once), `TodoBits` (due-day, list and assignee menus), `ListPeople` (who is on a list; anyone on it adds people, its owner takes them off), `useTodos` (load and write), `useTodoLists` (the lists you're on; `useLiveTodos`: others' changes, on the Todos page). |
 | `src/components/board/` | `IssueBoard`: issues in the board's columns (the Board's, or one cycle's), or as a list (by status, assignee or epic; a cycle's default, the switch beside Group by): drag or a card's menu sets the column's status, lanes, filters, live; a manager's card menu sends it elsewhere. |
 | `src/components/issuelist/` | The Issues page's parts (`IssueSearch` puts them together and reads the issues; a grouped list reads them all, up to a cap): `FilterBar` (a chip per filter, More for the rest), `editors` (what a chip opens), `ViewControls` (group, sort, columns), `IssueTable` (table or cards, groups that fold; a column shows its own field only), `SavedFilters` (the menu, the open one by `?saved=`, who sees it), `useListData` (fields, cycles, releases, epics of every project you see; parents as mentioned), `useDraft` (typing that waits for a pause). |
 | `src/components/worklog/` | `Epics`: the worklog's Epics panel (filter by epic, open one, drop rows to move them there, create an epic), a row's epic chip, the menu that sets or removes it (one issue or a selection). |
@@ -265,12 +266,13 @@ behaviour).
 | `issueEvents` | `emitIssueChange` / `useIssueChanges`: pages reload after the dialogs write | Signed in |
 | `itemEvents` | `emitItemChange` / `useItemChanges` (todo, note, view): pages reload after Create, a meeting's note or a calendar todo writes; the navigation after a pin | Signed in |
 | `usePinnedViews` | your pinned saved filters (unreadable ones dropped); `setPinned` | Layout, Issues page |
-| `NotificationsProvider` | `useNotifications()`: your latest notifications (Realtime, a push arriving, back to the front), unread count + app-icon badge, `markRead` / `markIssueRead` (the issue view, on open) / `markAllRead`; no-ops outside a provider | Signed in |
+| `NotificationsProvider` | `useNotifications()`: your latest notifications (Realtime, a push arriving, back to the front), unread count + app-icon badge, `markRead` / `markIssueRead` (the issue view, on open) / `markListRead` (a todo list, on open) / `markAllRead`; no-ops outside a provider | Signed in |
 | `projectContext` | `useProject()` → project and your role | Project pages |
 | `layoutContext` | `useLayout().openCreate` | Inside `Layout` |
 
 - Other people's changes arrive by Supabase Realtime on the board
-  (`issues`), the test sheet (`test_cases`) and the bell (`notifications`).
+  (`issues`), the test sheet (`test_cases`), the Todos page (`todos`,
+  `todo_lists`) and the bell (`notifications`).
 
 ## 6. Modules (`src/lib/`)
 
@@ -352,7 +354,8 @@ behaviour).
 - `install.ts` — the device and browser (`detectDevice`), running installed
   or in a tab (`isStandalone`), the install steps for each (`installGuide`).
 - `todos.ts` — the todo views (Inbox, a list, Today / Tomorrow / This week:
-  `inView`, `groupOpen`, `weekEnd`), the select with your own place, due-day
+  `inView`, `groupOpen`, `weekEnd`), what's for you (`isForMe`: not assigned
+  to someone else; the smart views, Home and calendars), who is on a list, due-day
   words and quick picks, list colours, which smart views show (localStorage).
 - `notes.ts` — note colours, the notes filter (URL form) and `matchesNote`
   (notes are filtered client-side: a person loads only their own), pinned-first order, meeting labels.
@@ -424,14 +427,19 @@ Full detail in `supabase/schema.sql`.
   managers delete. `api_tokens` — a person's (optionally one project) or a
   project's CI token (its admins'); hash, prefix, scopes, expiry, revoked.
 - `calendar_connections` — per person, service role only,
-  dropped on deactivation; `todos` — the owner and `shared_with` people
-  read and edit, only the owner deletes, leaving is `todo_leave`; `todos_guard`
-  stamps the owner, keeps active people, ties only to visible issues / projects
-  (an issue's todo takes the issue's project); `todo_lists` — each person's
-  own, private even from admins (the Inbox is no row: unfiled todos);
-  `todo_places` — per person, which of their lists a todo they're on sits
-  in (a composite key keeps it to their own lists; deleting a list sends
-  its todos back to the Inbox); `saved_filters` —
+  dropped on deactivation; `todo_lists` — its owner's, and the
+  `shared_with` people's, who read it, work on all its todos (move and
+  delete them too) and add people (not admins); only the owner renames or
+  deletes it, or takes people off; `todos` — on one list
+  for everybody (`list_id`), or in its owner's Inbox (no row);
+  `assignee_id` only someone on its list; `todos_guard` stamps the owner
+  (whoever added it, always on its list: else it becomes the mover's or the
+  list owner's), ties only to visible issues / projects (an issue's todo takes the
+  issue's project); `todo_lists_people_changed` unassigns whoever is off a
+  list and tells whoever is new, `todos_tell_assignee` whoever is assigned
+  (both through `notify_todo_people`); a deleted list's todos go to their owners' Inboxes. Kept only for the
+  previous build, to be dropped: `todos.shared_with`, `todo_places`,
+  `todo_move`, `todo_leave`; `saved_filters` —
   the list as saved (`query`: filter, sort, group, columns); `visibility`
   private / people (`shared_with`) / projects (`project_ids`, taken from the
   query by `saved_filters_stamp`; `can_view_project` on any one of them);
@@ -445,8 +453,8 @@ Full detail in `supabase/schema.sql`.
   `updated_at` only on title / text, stamps `archived_at` (and unpins);
   `pinned`; deleted only once archived (the delete policy); a meeting link is a Google event
   id (one note per person per meeting) with its title and day copied in;
-  `notifications` — per recipient, only `read_at` writable; kinds include
-  `test`; `push_subscriptions` — a person's devices (endpoint, keys, label),
+  `notifications` — per recipient, only `read_at` writable; about an issue, or
+  a todo list / todo (`list_id`, `todo_id`); kinds include `test`; `push_subscriptions` — a person's devices (endpoint, keys, label),
   read and removed by their owner (never the keys), dropped on deactivation.
 
 ## 8. How things connect

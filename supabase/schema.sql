@@ -27,7 +27,7 @@ create type public.link_kind as enum ('blocks', 'relates', 'duplicates', 'clones
 create type public.doc_type as enum
   ('document', 'spreadsheet', 'presentation', 'form', 'drawing', 'folder', 'file');
 create type public.notification_kind as enum
-  ('assigned', 'mentioned', 'commented', 'status_changed', 'test');
+  ('assigned', 'mentioned', 'commented', 'status_changed', 'test', 'list_shared', 'todo_assigned');
 create type public.note_color as enum
   ('yellow', 'orange', 'red', 'pink', 'purple', 'blue', 'teal', 'green', 'gray', 'white');
 create type public.dev_link_kind as enum ('branch', 'commit', 'pull_request');
@@ -1516,9 +1516,27 @@ create index saved_filter_pins_filter_idx on public.saved_filter_pins (filter_id
 -- Todos and calendars
 -- ---------------------------------------------------------------------------
 
--- Seen and changed by its creator and the people they (or anyone on it)
--- add; deleted only by the creator. Tied to an issue, or just to a project
--- (an issue's todo is in the issue's project: todos_guard).
+-- Todo lists. A list is its owner's, and the people's they share it with:
+-- they see all of it, work on all of it and add people; only the owner
+-- renames or deletes it, or takes people off. The Inbox is not a row: it is every todo of
+-- yours on no list.
+create table public.todo_lists (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null references public.profiles (id) on delete cascade,
+  name        text not null check (length(trim(name)) between 1 and 60),
+  color       text not null default '#5c6bc0' check (color ~ '^#[0-9a-fA-F]{6}$'),
+  position    double precision not null default extract(epoch from now()),
+  created_at  timestamptz not null default now(),
+  -- Everyone else on it: active people, each once, never the owner
+  -- (todo_lists_stamp). They leave through todo_list_leave.
+  shared_with uuid[] not null default '{}',
+  unique (id, owner_id)
+);
+create unique index todo_lists_owner_name_key on public.todo_lists (owner_id, lower(name));
+
+-- On one list for everybody on it, or in its owner's Inbox. The owner is
+-- whoever added it, and always on its list (todos_guard). Tied to an issue,
+-- or just to a project (an issue's todo is in the issue's project).
 create table public.todos (
   id          uuid primary key default gen_random_uuid(),
   owner_id    uuid not null references public.profiles (id) on delete cascade,
@@ -1529,32 +1547,19 @@ create table public.todos (
   issue_id    uuid references public.issues (id) on delete set null,
   position    double precision not null default extract(epoch from now()),
   created_at  timestamptz not null default now(),
-  -- Everyone else on it: active people, each once, never the creator
-  -- (todos_guard). They leave through todo_leave.
+  -- Always empty: kept for the previous build. To be dropped.
   shared_with uuid[] not null default '{}',
-  project_id  uuid references public.projects (id) on delete set null
+  project_id  uuid references public.projects (id) on delete set null,
+  list_id     uuid references public.todo_lists (id) on delete set null,
+  -- Someone on its list.
+  assignee_id uuid references public.profiles (id) on delete set null
 );
 create index todos_owner_idx on public.todos (owner_id);
-create index todos_shared_with_idx on public.todos using gin (shared_with);
 create index todos_project_idx on public.todos (project_id);
+create index todos_list_idx on public.todos (list_id);
 
--- Each person's own todo lists, private even from admins. The Inbox is not a
--- row: it is every todo you haven't filed.
-create table public.todo_lists (
-  id         uuid primary key default gen_random_uuid(),
-  owner_id   uuid not null references public.profiles (id) on delete cascade,
-  name       text not null check (length(trim(name)) between 1 and 60),
-  color      text not null default '#5c6bc0' check (color ~ '^#[0-9a-fA-F]{6}$'),
-  position   double precision not null default extract(epoch from now()),
-  created_at timestamptz not null default now(),
-  unique (id, owner_id)
-);
-create unique index todo_lists_owner_name_key on public.todo_lists (owner_id, lower(name));
-
--- Which of your lists a todo you are on sits in (none: your Inbox). Per
--- person, since a todo is shared; always one of the person's own lists.
--- Written only by todo_move; a list's deletion puts its todos back in the
--- Inbox. Kept when you leave a todo, for if you are put back on it.
+-- A copy of todos.list_id (todos_copy_place), for the previous build, which
+-- reads where a todo sits from here. To be dropped.
 create table public.todo_places (
   todo_id    uuid not null references public.todos (id) on delete cascade,
   profile_id uuid not null references public.profiles (id) on delete cascade,
@@ -2130,10 +2135,13 @@ create table public.notifications (
   kind         public.notification_kind not null,
   issue_id     uuid references public.issues (id) on delete cascade,
   comment_id   uuid references public.comments (id) on delete cascade,
-  -- e.g. the new status's name.
+  -- e.g. the new status's name; the list's or todo's, for one about those.
   detail       text,
   read_at      timestamptz,
-  created_at   timestamptz not null default now()
+  created_at   timestamptz not null default now(),
+  -- A list shared with you, or the todo on it assigned to you.
+  list_id      uuid references public.todo_lists (id) on delete cascade,
+  todo_id      uuid references public.todos (id) on delete cascade
 );
 create index notifications_recipient_idx on public.notifications (recipient_id, created_at desc);
 
@@ -2183,6 +2191,24 @@ begin
      and t.k is not null
      and public.role_in_project(t.r, v_project) is not null
    order by t.r, case t.k when 'assigned' then 1 when 'mentioned' then 2 when 'status_changed' then 3 else 4 end;
+end;
+$$;
+
+-- The same for todos: a list shared with people, or a todo on it assigned.
+-- Skipped: whoever caused it, and someone inactive.
+create function public.notify_todo_people(
+  p_recipients uuid[], p_kind public.notification_kind, p_list uuid, p_todo uuid, p_detail text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_actor uuid := public.current_profile_id();
+begin
+  if public.importing() then
+    return;
+  end if;
+  insert into public.notifications (recipient_id, actor_id, kind, list_id, todo_id, detail)
+  select p.id, v_actor, p_kind, p_list, p_todo, p_detail
+    from public.profiles p
+   where p.id = any (p_recipients) and p.active and p.id is distinct from v_actor;
 end;
 $$;
 
@@ -2765,17 +2791,52 @@ language sql stable security invoker set search_path = '' as $$
    limit least(greatest(coalesce(p_limit, 50), 1), 200);
 $$;
 
--- Stamps the owner, ties a todo only to an issue or project you can see (an
--- issue's todo takes the issue's project), and keeps its people to active
--- ones, each once, never the creator.
+-- Whether someone is on a todo list: its owner, or a person they share it with.
+create function public.on_todo_list(p_list uuid, p_profile uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.todo_lists l
+                  where l.id = p_list and (l.owner_id = p_profile or l.shared_with @> array[p_profile]));
+$$;
+
+-- Stamps the owner, keeps them on the todo's list (taken off it, or moved to
+-- a list they're not on, it becomes the mover's), and assigns only people on
+-- the list. Ties a todo only to an issue or project you can see (an issue's
+-- todo takes the issue's project).
 create function public.todos_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_me uuid := public.current_profile_id();
+  v_moved boolean := tg_op = 'INSERT' or new.list_id is distinct from old.list_id;
 begin
   if tg_op = 'INSERT' then
-    new.owner_id := public.current_profile_id();
-  elsif new.owner_id <> old.owner_id then
+    new.owner_id := v_me;
+  elsif v_moved then
+    new.owner_id := old.owner_id;
+    -- Taken off a list, it goes to the mover's Inbox; when its list was
+    -- just deleted, to that of whoever added it.
+    if (new.list_id is null and exists (select 1 from public.todo_lists where id = old.list_id))
+       or (new.list_id is not null and not public.on_todo_list(new.list_id, new.owner_id)) then
+      new.owner_id := coalesce(v_me, new.owner_id);
+    end if;
+  elsif new.owner_id <> old.owner_id and (old.list_id is null or public.on_todo_list(old.list_id, old.owner_id)) then
     raise exception 'A todo keeps its owner.' using errcode = '42501';
   end if;
+  if v_moved and new.list_id is not null and v_me is not null and not public.on_todo_list(new.list_id, v_me) then
+    raise exception 'You''re not on that list.' using errcode = '42501';
+  end if;
+
+  if new.list_id is null then
+    new.assignee_id := null;
+  elsif new.assignee_id is not null and (v_moved or new.assignee_id is distinct from old.assignee_id)
+     and not public.on_todo_list(new.list_id, new.assignee_id) then
+    -- Moved to a list they're not on, it's nobody's; assigning them is refused.
+    if tg_op = 'UPDATE' and new.assignee_id is not distinct from old.assignee_id then
+      new.assignee_id := null;
+    else
+      raise exception 'Only people on the list can be assigned its todos.' using errcode = '23514';
+    end if;
+  end if;
+
   if new.issue_id is not null and (tg_op = 'INSERT' or new.issue_id is distinct from old.issue_id)
      and auth.uid() is not null and not public.can_view_issue(new.issue_id) then
     raise exception 'You can''t tie a todo to that issue.' using errcode = '42501';
@@ -2786,10 +2847,10 @@ begin
      and auth.uid() is not null and not public.can_view_project(new.project_id) then
     raise exception 'You can''t tie a todo to that project.' using errcode = '42501';
   end if;
-  select coalesce(array_agg(distinct a), '{}') into new.shared_with
-    from unnest(new.shared_with) a
-   where a <> new.owner_id
-     and exists (select 1 from public.profiles p where p.id = a and p.active);
+  -- The previous build's people on a todo.
+  if new.shared_with <> '{}' then
+    raise exception 'Todos are now shared through lists. Reload to update the app, then share a list.' using errcode = '22023';
+  end if;
   return new;
 end;
 $$;
@@ -2798,14 +2859,46 @@ create trigger todos_guard
   before insert or update on public.todos
   for each row execute function public.todos_guard();
 
--- Taking yourself off a todo someone else made (after which you can't see
--- it, so a plain update can't do it).
-create function public.todo_leave(p_todo uuid)
-returns void language sql security definer set search_path = '' as $$
-  update public.todos set shared_with = array_remove(shared_with, public.current_profile_id())
-   where id = p_todo and shared_with @> array[public.current_profile_id()];
+-- Tells someone a todo was assigned to them.
+create function public.todos_tell_assignee()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.assignee_id is not null and (tg_op = 'INSERT' or new.assignee_id is distinct from old.assignee_id) then
+    perform public.notify_todo_people(array[new.assignee_id], 'todo_assigned', new.list_id, new.id, new.title);
+  end if;
+  return null;
+end;
 $$;
 
+create trigger todos_tell_assignee
+  after insert or update on public.todos
+  for each row execute function public.todos_tell_assignee();
+
+-- The previous build reads where a todo sits from todo_places.
+create function public.todos_copy_place()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.todo_places where todo_id = new.id;
+  insert into public.todo_places (todo_id, profile_id, list_id)
+    select new.id, l.owner_id, l.id from public.todo_lists l where l.id = new.list_id;
+  return null;
+end;
+$$;
+
+create trigger todos_copy_place
+  after insert or update of list_id on public.todos
+  for each row execute function public.todos_copy_place();
+
+-- For the previous build. To be dropped.
+create function public.todo_leave(p_todo uuid)
+returns void language plpgsql set search_path = '' as $$
+begin
+  raise exception 'Todos are now shared through lists. Reload to update the app, then leave the list.' using errcode = '22023';
+end;
+$$;
+
+-- Stamps the owner, and keeps a list's people to active ones, each once,
+-- never the owner.
 create function public.todo_lists_stamp()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -2815,6 +2908,9 @@ begin
     raise exception 'A list keeps its owner.' using errcode = '42501';
   end if;
   new.name := trim(new.name);
+  new.shared_with := array(
+    select p.id from public.profiles p
+     where p.id = any (new.shared_with) and p.id <> new.owner_id and p.active order by p.id);
   return new;
 end;
 $$;
@@ -2823,26 +2919,63 @@ create trigger todo_lists_stamp
   before insert or update on public.todo_lists
   for each row execute function public.todo_lists_stamp();
 
--- Files a todo you are on into one of your lists, or (null) back into your Inbox.
-create function public.todo_move(p_todo uuid, p_list uuid)
-returns void language plpgsql security definer set search_path = '' as $$
+-- Someone off a list is unassigned from its todos; the ones they added stay,
+-- as the list owner's. Someone new on it is told.
+create function public.todo_lists_people_changed()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_was uuid[] := case when tg_op = 'UPDATE' then old.shared_with else '{}' end;
+  v_off uuid[] := array(select unnest(v_was) except select unnest(new.shared_with));
+  v_on  uuid[] := array(select unnest(new.shared_with) except select unnest(v_was));
+begin
+  if v_off <> '{}' then
+    update public.todos
+       set assignee_id = case when assignee_id = any (v_off) then null else assignee_id end,
+           owner_id = case when owner_id = any (v_off) then new.owner_id else owner_id end
+     where list_id = new.id and (assignee_id = any (v_off) or owner_id = any (v_off));
+  end if;
+  if v_on <> '{}' then
+    perform public.notify_todo_people(v_on, 'list_shared', new.id, null, new.name);
+  end if;
+  return null;
+end;
+$$;
+
+create trigger todo_lists_people_changed
+  after insert or update on public.todo_lists
+  for each row execute function public.todo_lists_people_changed();
+
+-- Anyone on a list adds people to it (the list itself is its owner's to write).
+create function public.todo_list_add_people(p_list uuid, p_people uuid[])
+returns public.todo_lists language plpgsql security definer set search_path = '' as $$
 declare
   v_me uuid := public.current_profile_id();
+  v_list public.todo_lists;
 begin
-  if v_me is null or not exists (
-    select 1 from public.todos t
-     where t.id = p_todo and (t.owner_id = v_me or t.shared_with @> array[v_me])) then
+  if v_me is null or not public.on_todo_list(p_list, v_me) then
+    raise exception 'You''re not on that list.' using errcode = '42501';
+  end if;
+  update public.todo_lists set shared_with = shared_with || p_people where id = p_list returning * into v_list;
+  return v_list;
+end;
+$$;
+
+-- Taking yourself off a list someone shared with you (after which you can't
+-- see it, so a plain update can't do it).
+create function public.todo_list_leave(p_list uuid)
+returns void language sql security definer set search_path = '' as $$
+  update public.todo_lists set shared_with = array_remove(shared_with, public.current_profile_id())
+   where id = p_list and shared_with @> array[public.current_profile_id()];
+$$;
+
+-- For the previous build: the app sets list_id. To be dropped.
+create function public.todo_move(p_todo uuid, p_list uuid)
+returns void language plpgsql set search_path = '' as $$
+begin
+  update public.todos set list_id = p_list where id = p_todo;
+  if not found then
     raise exception 'You can''t move that todo.' using errcode = '42501';
   end if;
-  if p_list is null then
-    delete from public.todo_places where todo_id = p_todo and profile_id = v_me;
-    return;
-  end if;
-  if not exists (select 1 from public.todo_lists l where l.id = p_list and l.owner_id = v_me) then
-    raise exception 'That list isn''t yours.' using errcode = '42501';
-  end if;
-  insert into public.todo_places (todo_id, profile_id, list_id) values (p_todo, v_me, p_list)
-  on conflict (todo_id, profile_id) do update set list_id = excluded.list_id;
 end;
 $$;
 
@@ -3189,13 +3322,15 @@ grant insert (filter_id, position) on public.saved_filter_pins to authenticated;
 grant update (position) on public.saved_filter_pins to authenticated;
 
 grant select, delete on public.todos to authenticated;
-grant insert (title, notes, due_on, done_at, issue_id, project_id, position, shared_with) on public.todos to authenticated;
-grant update (title, notes, due_on, done_at, issue_id, project_id, position, shared_with) on public.todos to authenticated;
+grant insert (title, notes, due_on, done_at, issue_id, project_id, position, shared_with, list_id, assignee_id)
+  on public.todos to authenticated;
+grant update (title, notes, due_on, done_at, issue_id, project_id, position, shared_with, list_id, assignee_id)
+  on public.todos to authenticated;
 
 grant select, delete on public.todo_lists to authenticated;
-grant insert (name, color, position) on public.todo_lists to authenticated;
-grant update (name, color, position) on public.todo_lists to authenticated;
--- Written only by todo_move.
+grant insert (name, color, position, shared_with) on public.todo_lists to authenticated;
+grant update (name, color, position, shared_with) on public.todo_lists to authenticated;
+-- Written only by todos_copy_place.
 grant select on public.todo_places to authenticated;
 
 grant select, delete on public.note_labels to authenticated;
@@ -3239,7 +3374,7 @@ grant execute on function
   public.project_statuses_reorder(uuid, uuid[]), public.board_columns_reorder(uuid, uuid[]),
   public.project_workflow_save(uuid, boolean, jsonb),
   public.fields_reorder(uuid, uuid[]), public.project_rerank(uuid), public.cycles_sync(uuid),
-  public.cycles_sync_all(), public.todo_leave(uuid), public.todo_move(uuid, uuid),
+  public.cycles_sync_all(), public.todo_leave(uuid), public.todo_move(uuid, uuid), public.todo_list_leave(uuid), public.todo_list_add_people(uuid, uuid[]),
   public.save_push_subscription(text, text, text, text, boolean), public.send_test_notification(),
   public.watched_activity(integer), public.release_decide(uuid, public.release_decision, text),
   public.release_request_approval(uuid), public.test_cases_rerank(uuid),
@@ -3497,24 +3632,11 @@ create policy saved_filter_pins_update on public.saved_filter_pins for update to
 create policy saved_filter_pins_delete on public.saved_filter_pins for delete to authenticated
   using (profile_id = (select public.current_profile_id()));
 
--- Todos: the creator and everyone on one see and change it (todos_guard
--- keeps the owner); only the creator deletes it.
-create policy todos_select on public.todos for select to authenticated
+-- Todo lists: read by their owner and the people on them, not by admins;
+-- written by their owner.
+create policy todo_lists_select on public.todo_lists for select to authenticated
   using (owner_id = (select public.current_profile_id())
          or shared_with @> array[(select public.current_profile_id())]);
-create policy todos_insert on public.todos for insert to authenticated
-  with check ((select public.current_profile_id()) is not null);
-create policy todos_update on public.todos for update to authenticated
-  using (owner_id = (select public.current_profile_id())
-         or shared_with @> array[(select public.current_profile_id())])
-  with check (owner_id = (select public.current_profile_id())
-              or shared_with @> array[(select public.current_profile_id())]);
-create policy todos_delete on public.todos for delete to authenticated
-  using (owner_id = (select public.current_profile_id()));
-
--- Todo lists and where your todos sit: private to their owner, even from admins.
-create policy todo_lists_select on public.todo_lists for select to authenticated
-  using (owner_id = (select public.current_profile_id()));
 create policy todo_lists_insert on public.todo_lists for insert to authenticated
   with check (owner_id = (select public.current_profile_id()));
 create policy todo_lists_update on public.todo_lists for update to authenticated
@@ -3523,8 +3645,25 @@ create policy todo_lists_update on public.todo_lists for update to authenticated
 create policy todo_lists_delete on public.todo_lists for delete to authenticated
   using (owner_id = (select public.current_profile_id()));
 
+-- Todos: read, changed and deleted by whoever is on their list, or in the
+-- Inbox by their owner alone. The lists you can
+-- read are the ones you're on, so these ask todo_lists rather than repeat its
+-- rule.
+create policy todos_select on public.todos for select to authenticated
+  using ((list_id is null and owner_id = (select public.current_profile_id()))
+         or list_id in (select l.id from public.todo_lists l));
+create policy todos_insert on public.todos for insert to authenticated
+  with check ((select public.current_profile_id()) is not null);
+create policy todos_update on public.todos for update to authenticated
+  using ((list_id is null and owner_id = (select public.current_profile_id()))
+         or list_id in (select l.id from public.todo_lists l))
+  with check ((list_id is null and owner_id = (select public.current_profile_id()))
+              or list_id in (select l.id from public.todo_lists l));
+create policy todos_delete on public.todos for delete to authenticated
+  using ((list_id is null and owner_id = (select public.current_profile_id()))
+         or list_id in (select l.id from public.todo_lists l));
 create policy todo_places_select on public.todo_places for select to authenticated
-  using (profile_id = (select public.current_profile_id()));
+  using (list_id in (select l.id from public.todo_lists l));
 
 -- Notes and their labels: private to their owner, even from admins.
 create policy note_labels_select on public.note_labels for select to authenticated
@@ -3592,6 +3731,7 @@ create policy test_case_events_select on public.test_case_events for select to a
   using (public.can_view_project(project_id));
 
 -- ---------------------------------------------------------------------------
--- Realtime: the bell, the boards and the test sheet update live (RLS still applies).
+-- Realtime: the bell, the boards, the test sheet and todos update live (RLS still applies).
 -- ---------------------------------------------------------------------------
-alter publication supabase_realtime add table public.notifications, public.issues, public.test_cases;
+alter publication supabase_realtime add table public.notifications, public.issues, public.test_cases,
+  public.todos, public.todo_lists;

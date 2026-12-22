@@ -16,7 +16,7 @@ export type ReleaseStatus = 'unreleased' | 'released' | 'archived'
 export type ReleaseDecision = 'approved' | 'rejected'
 export type LinkKind = 'blocks' | 'relates' | 'duplicates' | 'clones'
 export type DocType = 'document' | 'spreadsheet' | 'presentation' | 'form' | 'drawing' | 'folder' | 'file'
-export type NotificationKind = 'assigned' | 'mentioned' | 'commented' | 'status_changed' | 'test'
+export type NotificationKind = 'assigned' | 'mentioned' | 'commented' | 'status_changed' | 'test' | 'list_shared' | 'todo_assigned'
 export type NoteColor = 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'blue' | 'teal' | 'green' | 'gray' | 'white'
 /** Who sees a saved filter: its owner, people it names, or the people of the projects it filters by. */
 export type FilterVisibility = 'private' | 'people' | 'projects'
@@ -371,6 +371,7 @@ export interface GoogleCalendarEvent {
 
 export interface Todo {
   id: string
+  // Whoever added it; always on its list.
   owner_id: string
   title: string
   notes: string
@@ -381,11 +382,13 @@ export interface Todo {
   project_id: string | null
   position: number
   created_at: string
-  // Everyone on it besides its creator; they see, edit and tick it off too.
-  shared_with: string[]
+  // The list it is on, for everyone on that list; null: its owner's Inbox.
+  list_id: string | null
+  // Someone on its list.
+  assignee_id: string | null
 }
 
-/** One of a person's own todo lists (private). The Inbox is not one: it is every todo not filed in a list. */
+/** A todo list: its owner's, and the people's they share it with. The Inbox is not one: it is every todo of yours on no list. */
 export interface TodoList {
   id: string
   owner_id: string
@@ -393,13 +396,8 @@ export interface TodoList {
   color: string
   position: number
   created_at: string
-}
-
-/** Which of your lists a todo sits in; per person (written only by todo_move). */
-export interface TodoPlace {
-  todo_id: string
-  profile_id: string
-  list_id: string
+  // Everyone on it besides its owner; they see all of it, add to it and change what's on it.
+  shared_with: string[]
 }
 
 export interface NoteLabel {
@@ -437,6 +435,9 @@ export interface Notification {
   kind: NotificationKind
   issue_id: string | null
   comment_id: string | null
+  // The list shared with you, or the one the todo assigned to you is on.
+  list_id: string | null
+  todo_id: string | null
   detail: string | null
   read_at: string | null
   created_at: string

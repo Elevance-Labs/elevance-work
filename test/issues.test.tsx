@@ -148,7 +148,7 @@ check('a button opens its section, ready to add', headings().includes('Linked is
 check('…and Attach opens the file picker (a label for the issue’s file input)',
   button('Attach', dialog()!)?.tagName === 'LABEL' && button('Attach', dialog()!)?.getAttribute('for') === labelled('Attach files to the issue', dialog()!)?.id)
 check('…and its comment', dialog()?.textContent?.includes('Use the new photo'))
-check('…your todos on it, and the ones you were put on', await waitFor(() => !!document.querySelector('[data-todo="td-2"]')) &&
+check('…your todos on it, and your shared lists’', await waitFor(() => !!document.querySelector('[data-todo="td-2"]')) &&
   dialog()?.textContent?.includes('Show 1 done') && !dialog()?.textContent?.includes('Omar private todo'))
 await typeInto('New todo', 'Call the studio', dialog()!)
 await submit(labelled('New todo', dialog()!))

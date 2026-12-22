@@ -1,7 +1,7 @@
 // Search (Cmd/Ctrl+S, or the box in the header): one box, results grouped as
 // Issues, Todos and Notes, a few of each. Issues come from the database as
-// you type; todos and notes are only your own (and todos you're on). Arrow
-// keys move, Enter opens.
+// you type; notes are only your own, todos yours and your shared lists'.
+// Arrow keys move, Enter opens.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {

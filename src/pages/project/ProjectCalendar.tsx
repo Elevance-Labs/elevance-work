@@ -3,13 +3,14 @@
 // Clicking anything opens it in a dialog.
 import { useCallback } from 'react'
 import { Typography } from '@mui/material'
+import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { ISSUE_COLUMNS } from '../../lib/issues'
 import { datedWithin, type ItemKind } from '../../lib/calendar'
 import type { Issue, Release, Todo } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import CalendarView, { type Layer } from '../../components/calendar/CalendarView'
-import { TODO_COLUMNS } from '../../lib/todos'
+import { TODO_COLUMNS, isForMe } from '../../lib/todos'
 import { featureOn } from '../../lib/projectFeatures'
 import { useProject } from './projectContext'
 
@@ -22,6 +23,7 @@ const LAYERS: Layer[] = [
 ]
 
 export default function ProjectCalendar() {
+  const me = useMe()
   const { project } = useProject()
   const { issueTypes } = useWorkspace()
   const epicTypeIds = issueTypes.filter((t) => t.level === 'epic').map((t) => t.id).join(',')
@@ -48,9 +50,9 @@ export default function ProjectCalendar() {
     return {
       issues: (i.data ?? []) as unknown as Issue[],
       releases: (r.data ?? []) as Release[],
-      todos: (t.data ?? []) as unknown as Todo[],
+      todos: ((t.data ?? []) as unknown as Todo[]).filter((x) => isForMe(x, me.id)),
     }
-  }, [project.id, epicTypeIds, releasesOn])
+  }, [me.id, project.id, epicTypeIds, releasesOn])
 
   return (
     <>

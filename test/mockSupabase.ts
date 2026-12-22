@@ -187,27 +187,26 @@ const COMMENT_REACTIONS: Row[] = [
   { comment_id: 'c-1', issue_id: 'i-web-2', profile_id: 'p-amna', kind: 'up', created_at: at('2026-10-15', '11:05') },
 ]
 
-// Sara's own two, one Omar shared with her (on WEB-2, done), and one of
-// Omar's she must never see.
+// Sara's own two, two of Omar's on the list he shares with her (one on WEB-2,
+// done; one assigned to him, due today), and one of his she must never see.
 const TODOS: Row[] = [
   { id: 'td-1', owner_id: 'p-sara', title: 'Write the brief', notes: '', due_on: TODAY, done_at: null, issue_id: null, project_id: null,
-    position: 1, shared_with: [], created_at: at('2026-10-20') },
+    position: 1, list_id: null, assignee_id: null, created_at: at('2026-10-20') },
   { id: 'td-2', owner_id: 'p-sara', title: 'Book the photographer', notes: '', due_on: '2026-10-19', done_at: null, issue_id: 'i-web-2',
-    project_id: 'pr-web', position: 2, shared_with: [], created_at: at('2026-10-18') },
+    project_id: 'pr-web', position: 2, list_id: 'tl-work', assignee_id: null, created_at: at('2026-10-18') },
   { id: 'td-omar-shared', owner_id: 'p-omar', title: 'Choose the hero photo', notes: '', due_on: null, done_at: at('2026-10-19'),
-    issue_id: 'i-web-2', project_id: 'pr-web', position: 3, shared_with: ['p-sara'], created_at: at('2026-10-17') },
+    issue_id: 'i-web-2', project_id: 'pr-web', position: 3, list_id: 'tl-launch', assignee_id: null, created_at: at('2026-10-17') },
+  { id: 'td-omar-banners', owner_id: 'p-omar', title: 'Order the banners', notes: '', due_on: TODAY, done_at: null,
+    issue_id: null, project_id: 'pr-web', position: 5, list_id: 'tl-launch', assignee_id: 'p-omar', created_at: at('2026-10-17') },
   { id: 'td-omar', owner_id: 'p-omar', title: 'Omar private todo', notes: '', due_on: null, done_at: null, issue_id: 'i-web-2',
-    project_id: 'pr-web', position: 4, shared_with: [], created_at: at('2026-10-17') },
+    project_id: 'pr-web', position: 4, list_id: null, assignee_id: null, created_at: at('2026-10-17') },
 ]
 
-// Sara's list (Book the photographer is filed in it) and one of Omar's.
+// Sara's list (Book the photographer is on it), and two of Omar's: his own, and one shared with Sara.
 const TODO_LISTS: Row[] = [
-  { id: 'tl-work', owner_id: 'p-sara', name: 'Work', color: '#26a69a', position: 1, created_at: at('2026-10-01') },
-  { id: 'tl-omar', owner_id: 'p-omar', name: 'Omar list', color: '#5c6bc0', position: 1, created_at: at('2026-10-01') },
-]
-const TODO_PLACES: Row[] = [
-  { todo_id: 'td-2', profile_id: 'p-sara', list_id: 'tl-work' },
-  { todo_id: 'td-omar-shared', profile_id: 'p-omar', list_id: 'tl-omar' },
+  { id: 'tl-work', owner_id: 'p-sara', name: 'Work', color: '#26a69a', position: 1, shared_with: [], created_at: at('2026-10-01') },
+  { id: 'tl-omar', owner_id: 'p-omar', name: 'Omar list', color: '#5c6bc0', position: 1, shared_with: [], created_at: at('2026-10-01') },
+  { id: 'tl-launch', owner_id: 'p-omar', name: 'Launch', color: '#ffa726', position: 2, shared_with: ['p-sara'], created_at: at('2026-10-02') },
 ]
 
 // Sara's labels and notes (one on WEB, pinned; one on Monday's standup, a
@@ -310,7 +309,7 @@ function latestResult(caseId: unknown) {
 
 const NOTIFICATIONS: Row[] = [
   { id: 'n-1', recipient_id: 'p-sara', actor_id: 'p-amna', kind: 'commented', issue_id: 'i-web-2', comment_id: 'c-1',
-    detail: null, read_at: null, created_at: at('2026-10-15', '11:00') },
+    list_id: null, todo_id: null, detail: null, read_at: null, created_at: at('2026-10-15', '11:00') },
 ]
 
 // ---------------------------------------------------------------------------
@@ -350,23 +349,33 @@ function withEmbeds(table: string, row: Row): Row {
     }
     case 'todos': {
       const i = find('issues', row.issue_id)
-      // Only your own place (todo_places_select).
-      const place = rowsIn('todo_places').filter((p) => p.todo_id === row.id && p.profile_id === me()?.id).map((p) => ({ list_id: p.list_id }))
-      return { ...row, issue: i ? { key: i.key, title: i.title } : null, place }
+      return { ...row, issue: i ? { key: i.key, title: i.title } : null }
     }
     default:
       return row
   }
 }
 
+/** on_todo_list: its owner, or someone it's shared with. */
+function onList(listId: unknown, profileId: unknown) {
+  const l = find('todo_lists', listId)
+  return !!l && (l.owner_id === profileId || (l.shared_with as unknown[]).includes(profileId))
+}
+
+/** todo_lists_people_changed: whoever is off a list is unassigned, and what they added is its owner's. */
+function offList(list: Row) {
+  for (const t of rowsIn('todos').filter((x) => x.list_id === list.id)) {
+    if (!onList(list.id, t.assignee_id)) t.assignee_id = null
+    if (!onList(list.id, t.owner_id)) t.owner_id = list.owner_id
+  }
+}
+
 function rowsOf(table: string): Row[] {
   if (authState.service) return rowsIn(table)
   if (table === 'projects') return rowsIn('projects').filter((p) => roleIn(p.id) !== null)
-  // Mirror of todos_select: yours, and those you're on.
-  if (table === 'todos') return rowsIn('todos').filter((t) => t.owner_id === me()?.id || (t.shared_with as string[]).includes(me()?.id ?? ''))
-  // Your own lists and places only.
-  if (table === 'todo_lists') return rowsIn(table).filter((l) => l.owner_id === me()?.id)
-  if (table === 'todo_places') return rowsIn(table).filter((p) => p.profile_id === me()?.id)
+  // Mirror of todos_select and todo_lists_select: your Inbox, and the lists you're on with all that's on them.
+  if (table === 'todos') return rowsIn('todos').filter((t) => (t.list_id ? onList(t.list_id, me()?.id) : t.owner_id === me()?.id))
+  if (table === 'todo_lists') return rowsIn(table).filter((l) => onList(l.id, me()?.id))
   // saved_filters_select: yours, those naming you, and those of a project you see; your own pins.
   if (table === 'saved_filters') {
     return rowsIn(table).filter((f) => f.owner_id === me()?.id ||
@@ -445,7 +454,7 @@ function insertDefaults(table: string, row: Row): Row {
       return { ...row, profile_id: me()?.id, issue_id: find('comments', row.comment_id)?.issue_id, created_at: now }
     case 'todos':
       return { notes: '', due_on: null, done_at: null, issue_id: null, project_id: null, position: Date.now(), ...row, owner_id: me()?.id,
-        shared_with: ((row.shared_with ?? []) as string[]).filter((id) => id !== me()?.id),
+        list_id: row.list_id ?? null, assignee_id: row.assignee_id ?? null,
         // todos_guard: an issue's todo is in the issue's project.
         ...(row.issue_id ? { project_id: find('issues', row.issue_id)?.project_id ?? null } : {}) }
     case 'saved_filters':
@@ -455,7 +464,7 @@ function insertDefaults(table: string, row: Row): Row {
     case 'note_labels':
       return { ...row, owner_id: me()?.id }
     case 'todo_lists':
-      return { color: '#5c6bc0', position: Date.now(), created_at: now, ...row, name: String(row.name).trim(), owner_id: me()?.id }
+      return { color: '#5c6bc0', position: Date.now(), shared_with: [], created_at: now, ...row, name: String(row.name).trim(), owner_id: me()?.id }
     case 'notes':
       return { title: '', body: '', color: 'yellow', label_ids: [], project_id: null, pinned: false, meeting_id: null, meeting_title: null,
         meeting_on: null, ...row, owner_id: me()?.id, updated_at: now, archived_at: null }
@@ -557,6 +566,12 @@ function updateEffects(table: string, row: Row, values: Row, before: Row) {
   // notes_guard: an archived note is never pinned.
   if (table === 'notes' && row.archived_at) row.pinned = false
   if (table === 'todos' && values.issue_id) row.project_id = find('issues', values.issue_id)?.project_id ?? null
+  // todos_guard: off its list it's the mover's, and nobody's to do; on another, only for people there.
+  if (table === 'todos' && 'list_id' in values && values.list_id !== before.list_id) {
+    if (!values.list_id || !onList(values.list_id, row.owner_id)) row.owner_id = me()?.id
+    if (!onList(values.list_id, row.assignee_id)) row.assignee_id = null
+  }
+  if (table === 'todo_lists' && 'shared_with' in values) offList(row)
   // releases_guard: stamped on going out, cleared on coming back; archiving keeps it.
   if (table === 'releases' && values.status === 'released') row.released_at = new Date().toISOString()
   if (table === 'releases' && values.status === 'unreleased') row.released_at = null
@@ -684,7 +699,6 @@ export function reset() {
     saved_filter_pins: [],
     todos: copy(TODOS),
     todo_lists: copy(TODO_LISTS),
-    todo_places: copy(TODO_PLACES),
     note_labels: copy(NOTE_LABELS),
     notes: copy(NOTES),
     notifications: copy(NOTIFICATIONS),
@@ -928,9 +942,9 @@ class Query implements PromiseLike<Result> {
       case 'delete':
         rows = rowsIn(this.name).filter(this.matches)
         db[this.name] = rowsIn(this.name).filter((r) => !this.matches(r))
-        // A list's places cascade: its todos are back in the Inbox.
         if (this.name === 'comments') db.comment_reactions = rowsIn('comment_reactions').filter((r) => !rows.some((c) => c.id === r.comment_id))
-        if (this.name === 'todo_lists') db.todo_places = rowsIn('todo_places').filter((p) => !rows.some((l) => l.id === p.list_id))
+        // Its todos go back to the Inbox of whoever added them.
+        if (this.name === 'todo_lists') for (const t of rowsIn('todos').filter((x) => rows.some((l) => l.id === x.list_id))) Object.assign(t, { list_id: null, assignee_id: null })
         // A case's results go with it; the case shows its latest result.
         if (this.name === 'test_results') for (const r of rows) {
           latestResult(r.case_id)
@@ -1095,14 +1109,6 @@ const RPCS: Record<string, (args: Row) => unknown> = {
       comment_id: null, detail: null, read_at: null, created_at: new Date().toISOString() })
     return null
   },
-  // Mirror of todo_move: file a todo you're on in one of your lists, or (null) the Inbox.
-  todo_move: ({ p_todo, p_list }) => {
-    const places = rowsIn('todo_places')
-    const at = places.findIndex((p) => p.todo_id === p_todo && p.profile_id === me()?.id)
-    if (at >= 0) places.splice(at, 1)
-    if (p_list) places.push({ todo_id: p_todo, profile_id: me()?.id, list_id: p_list })
-    return null
-  },
   // Mirror of watched_activity: per issue you watch (and can see), its latest change or comment.
   watched_activity: ({ p_limit }) => {
     const mine = rowsIn('issue_watchers').filter((w) => w.profile_id === me()?.id).map((w) => w.issue_id)
@@ -1115,9 +1121,18 @@ const RPCS: Record<string, (args: Row) => unknown> = {
     for (const a of activity) if (!latest.has(a.issue_id) || String(a.at) > String(latest.get(a.issue_id)!.at)) latest.set(a.issue_id, a)
     return [...latest.values()].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, Number(p_limit ?? 50))
   },
-  todo_leave: ({ p_todo }) => {
-    const t = find('todos', p_todo)
-    if (t) t.shared_with = (t.shared_with as string[]).filter((id) => id !== me()?.id)
+  // Mirror of todo_list_add_people: anyone on the list; each once, never its owner.
+  todo_list_add_people: ({ p_list, p_people }) => {
+    const l = find('todo_lists', p_list)!
+    l.shared_with = [...new Set([...(l.shared_with as string[]), ...(p_people as string[])])].filter((id) => id !== l.owner_id)
+    return structuredClone(l)
+  },
+  todo_list_leave: ({ p_list }) => {
+    const l = find('todo_lists', p_list)
+    if (l) {
+      l.shared_with = (l.shared_with as string[]).filter((id) => id !== me()?.id)
+      offList(l)
+    }
     return null
   },
 }

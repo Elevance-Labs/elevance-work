@@ -11,7 +11,8 @@ import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { FlagMark, IssueStatus, PriorityIcon, TypeIcon } from '../IssueBits'
 import { flaggedSx } from '../issue/flagging'
 import { useIssueHref } from '../useIssueHref'
-import type { Entry, TodoRow } from './useAgenda'
+import type { TodoRow } from '../../lib/todos'
+import type { Entry } from './useAgenda'
 
 export default function AgendaRow({ entry, today, noted, onTick, onOpen }: {
   entry: Entry

@@ -4,7 +4,7 @@ import { setupDom, choose, reporter, text, button, click, typeInto, labelled, su
 setupDom()
 
 const { mountApp, location } = await import('./app')
-const { reset, signInAs, captured, table, googleCalendar, latency, PEOPLE, TODAY } = await import('./mockSupabase')
+const { reset, signInAs, captured, table, googleCalendar, latency, emitRealtime, PEOPLE, TODAY } = await import('./mockSupabase')
 
 const { check, done } = reporter()
 freezeToday(TODAY)
@@ -123,8 +123,8 @@ async function openView(id: string, title: string) {
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/todos')
-check('the Todos page opens on your Inbox: todos not filed in a list', !!todoRow('Write the brief') && !todoRow('Book the photographer'))
-check('…beside Today, Tomorrow, This week and your own lists', await waitFor(() => views().join() === 'inbox,today,tomorrow,week,tl-work', 5000), views().join())
+check('the Todos page opens on your Inbox: todos on no list', !!todoRow('Write the brief') && !todoRow('Book the photographer'))
+check('…beside Today, Tomorrow, This week and your lists, those shared with you among them', await waitFor(() => views().join() === 'inbox,today,tomorrow,week,tl-work,tl-launch', 5000), views().join())
 
 await typeInto('New todo', 'Send the invoice')
 await click(button('Due date'))
@@ -133,7 +133,7 @@ check('the add bar is one line, with icons that become chips: the due day', labe
 await submit(labelled('New todo'))
 const todo = captured.inserts.find((i) => i.table === 'todos')?.rows[0]
 check('a todo is added with its due day', todo?.title === 'Send the invoice' && todo.due_on === '2026-10-22' && todo.issue_id === null, JSON.stringify(todo))
-check('…into the Inbox, nothing to file', !captured.rpcs.some((r) => r.name === 'todo_move'))
+check('…into the Inbox, assigned to nobody: there’s nobody to assign', todo?.list_id === null && todo.assignee_id === null && !button('Assign to') && !button('Add people'))
 check('…and the bar is cleared for the next', labelled<HTMLInputElement>('New todo')?.value === '' && !!button('Due date') && labelled('Due date')?.tagName === 'BUTTON')
 
 // Enter pressed again while the first is saving adds nothing more.
@@ -157,48 +157,30 @@ check('a todo can be about a project, without an issue', projectTodo?.project_id
   JSON.stringify(projectTodo))
 check('…and shows its project', await waitFor(() => !!document.querySelector('[data-todo] a[href$="/projects/WEB/calendar"]')))
 
-await typeInto('New todo', 'Draft the FAQ')
-await click(button('Add people'))
-await choose('People', 'Omar Farooq')
-await submit(labelled('New todo'))
-const sharedTodo = captured.inserts.filter((i) => i.table === 'todos').at(-1)?.rows[0]
-check('people can be put on a new todo', sharedTodo?.title === 'Draft the FAQ' && JSON.stringify(sharedTodo.shared_with) === '["p-omar"]',
-  JSON.stringify(sharedTodo))
-
 await click(labelled('Done: Write the brief'))
 const doneUpdate = captured.updates.find((u) => u.table === 'todos')
 check('ticking a todo marks it done', typeof doneUpdate?.values.done_at === 'string' && JSON.stringify(doneUpdate.filters) === '[["id","eq","td-1"]]',
   JSON.stringify(doneUpdate))
-check('…and it moves to done', text().includes('Show 2 done'), text().match(/Show \d+ done/)?.[0])
-
-// Shared todos: Omar put Sara on one of his; his other one stays his.
-check('a todo someone put you on is in your Inbox, their others are not', !text().includes('Omar private todo'))
-await click(button('Show 2 done'))
-await click(button('More for Choose the hero photo'))
-check('…you can tick it and edit it, but not delete it', !!labelled('Done: Choose the hero photo') && !labelled('Delete Choose the hero photo') &&
-  !!menuStarting('Leave this todo'))
-await click(menuStarting('Move to'))
-await click(menuStarting('Work'))
-check('…and file it in a list of your own', captured.rpcs.some((r) => r.name === 'todo_move' && r.args?.p_todo === 'td-omar-shared' && r.args?.p_list === 'tl-work') &&
-  await waitFor(() => !todoRow('Choose the hero photo')))
+check('…and it moves to done', text().includes('Show 1 done'), text().match(/Show \d+ done/)?.[0])
 
 // A list: what's filed there, and new todos go there.
 check('a list shows the todos filed in it', await openView('tl-work', 'Work') && location.search === '?list=tl-work' && !!todoRow('Book the photographer') &&
   !todoRow('Send the invoice'))
 await typeInto('New todo', 'Hire a florist')
 await submit(labelled('New todo'))
-const filed = captured.rpcs.filter((r) => r.name === 'todo_move').at(-1)
-check('…and a todo added there is filed in it', filed?.args?.p_list === 'tl-work' && !!todoRow('Hire a florist'), JSON.stringify(filed))
+const filed = captured.inserts.filter((i) => i.table === 'todos').at(-1)?.rows[0]
+check('…and a todo added there is on it', filed?.list_id === 'tl-work' && !!todoRow('Hire a florist'), JSON.stringify(filed))
 await click(button('More for Book the photographer'))
 await click(menuStarting('Move to'))
 await click(menuStarting('Inbox'))
-check('a todo moves back to the Inbox', captured.rpcs.some((r) => r.name === 'todo_move' && r.args?.p_todo === 'td-2' && r.args?.p_list === null) &&
+check('a todo moves back to the Inbox', captured.updates.some((u) => u.table === 'todos' && u.values.list_id === null && JSON.stringify(u.filters) === '[["id","eq","td-2"]]') &&
   await waitFor(() => !todoRow('Book the photographer')))
 
 // Smart views, across lists.
 await openView('today', 'Today')
 check('Today: what is due today and overdue, from every list', await waitFor(() => !!todoRow('Book the photographer')) &&
   text().includes('Overdue (1)') && !todoRow('Send the invoice'))
+check('…but not what a shared list has assigned to someone else', !todoRow('Order the banners'))
 await openView('tomorrow', 'Tomorrow')
 check('Tomorrow: what is due tomorrow', await waitFor(() => !!todoRow('Send the invoice')) && !todoRow('Book the photographer'))
 await typeInto('New todo', 'Call the caterer')
@@ -214,13 +196,13 @@ check('a todo can be deleted', captured.deletes.some((d) => d.table === 'todos' 
 await click(button('Smart views'))
 await click(menuStarting('Tomorrow'))
 await click(document.querySelector('.MuiBackdrop-root'))
-check('the smart views shown are yours to choose', await waitFor(() => views().join() === 'inbox,today,week,tl-work', 5000), views().join())
+check('the smart views shown are yours to choose', await waitFor(() => views().join() === 'inbox,today,week,tl-work,tl-launch', 5000), views().join())
 
 await click(button('New list'))
 await typeInto('New list name', 'Home')
 await submit(labelled('New list name'))
 const newList = captured.inserts.find((i) => i.table === 'todo_lists')?.rows[0]
-check('a list is made in place, and opened', newList?.name === 'Home' && await waitFor(() => views().length === 5 &&
+check('a list is made in place, and opened', newList?.name === 'Home' && await waitFor(() => views().length === 6 &&
   heading() === 'Home', 5000), heading())
 await click(button('List options for Home'))
 await click(menuStarting('Delete list'))
@@ -228,27 +210,94 @@ check('deleting a list says its todos stay', !!dialog()?.textContent?.includes('
 await click(button('Delete list', dialog()!))
 check('…and it goes', captured.deletes.some((d) => d.table === 'todo_lists') && await waitFor(() => heading() === 'Inbox' && !views().includes(String(newList?.id)), 5000))
 
+// A shared list. Omar's Launch: Sara sees all of it and works on it, but it isn't hers.
+const lastUpdate = (table: string) => captured.updates.filter((u) => u.table === table).at(-1)
+await openView('tl-launch', 'Launch')
+check('a list shared with you shows everything on it', await waitFor(() => !!todoRow('Order the banners')) && !!button('Show 1 done') &&
+  !text().includes('Omar private todo'))
+check('…who it’s assigned to', !!labelled('Order the banners is assigned to Omar Farooq'))
+await click(button('More for Order the banners'))
+check('…and someone else’s todo there is yours to move or delete too', !!menuStarting('Move to') && !!labelled('Delete Order the banners'))
+await click(document.querySelector('.MuiBackdrop-root'))
+await click(labelled('Order the banners is assigned to Omar Farooq'))
+check('…only people on the list can be assigned', [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.replace(/^[A-Z]{2}(?=[A-Z][a-z])/, '')).join() ===
+  'Omar Farooq,Sara Iqbal (you),No one', [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent).join())
+await click(menuStarting('Sara Iqbal'))
+check('…and you can assign it', lastUpdate('todos')?.values.assignee_id === 'p-sara' && await waitFor(() => !!labelled('Order the banners is assigned to Sara Iqbal')))
+await typeInto('New todo', 'Draft the FAQ')
+await click(button('Assign to'))
+await click(menuStarting('Omar Farooq'))
+await submit(labelled('New todo'))
+const sharedTodo = captured.inserts.filter((i) => i.table === 'todos').at(-1)?.rows[0]
+check('…add to it, for someone on it', sharedTodo?.title === 'Draft the FAQ' && sharedTodo.list_id === 'tl-launch' && sharedTodo.assignee_id === 'p-omar',
+  JSON.stringify(sharedTodo))
+await waitFor(() => !!todoRow('Draft the FAQ'))
+await typeInto('New todo', 'Unsent')
+await click(button('Assign to'))
+await click(menuStarting('Omar Farooq'))
+await click(labelled('List'))
+await click(menuStarting('Work'))
+await submit(labelled('New todo'))
+check('a todo put on a list of your own instead is nobody’s', captured.inserts.filter((i) => i.table === 'todos').at(-1)?.rows[0].assignee_id === null)
+
+// Live: Omar renames one while Sara has the list open.
+table('todos').find((t) => t.id === 'td-omar-banners')!.title = 'Order the big banners'
+emitRealtime('todos:p-sara')
+check('what others change shows up by itself', await waitFor(() => !!todoRow('Order the big banners'), 3000))
+
+await click(labelled('People on Launch'))
+check('you see who is on it, and who shares it, but take nobody off', text().includes('Omar Farooq shares this list') && !labelled('People'))
+await choose('Add people', 'Amna Khan')
+check('…and add people', captured.rpcs.some((r) => r.name === 'todo_list_add_people' && r.args?.p_list === 'tl-launch' && String(r.args?.p_people) === 'p-amna') &&
+  await waitFor(() => (table('todo_lists').find((l) => l.id === 'tl-launch')!.shared_with as string[]).includes('p-amna')))
+await click(document.querySelector('.MuiBackdrop-root'))
+await click(button('List options for Launch'))
+check('…nor rename or delete it', !menuStarting('Rename') && !menuStarting('Delete list'))
+await click(menuStarting('Leave list'))
+await click(button('Leave list', dialog()!))
+check('…but you can leave it', captured.rpcs.some((r) => r.name === 'todo_list_leave' && r.args?.p_list === 'tl-launch') &&
+  await waitFor(() => heading() === 'Inbox' && !views().includes('tl-launch'), 5000))
+
+// Sharing a list of your own.
 await openView('tl-work', 'Work')
-await waitFor(() => !!button('Show 1 done'), 5000)
-await click(button('Show 1 done'))
-await click(labelled('People on Choose the hero photo'))
-check('…the people on a todo show who made it', text().includes('Omar Farooq made this todo'))
-await click(button('Leave this todo'))
-check('…and you can leave one you were put on', captured.rpcs.some((r) => r.name === 'todo_leave' && r.args?.p_todo === 'td-omar-shared') &&
-  await waitFor(() => !document.querySelector('[data-todo="td-omar-shared"]')))
+await click(button('Share Work'))
+await choose('People', 'Omar Farooq')
+check('you share a list by adding people', captured.rpcs.some((r) => r.name === 'todo_list_add_people' && r.args?.p_list === 'tl-work' && String(r.args?.p_people) === 'p-omar') &&
+  await waitFor(() => !!labelled('People on Work')))
+await click(document.querySelector('.MuiPopover-paper .MuiChip-deleteIcon'))
+check('…and take them off', lastUpdate('todo_lists')?.values.shared_with?.toString() === '' && await waitFor(() => !!button('Share Work') || !labelled('People on Work')))
+await choose('People', 'Omar Farooq')
+await waitFor(() => !!labelled('People on Work'))
+await click(document.querySelector('.MuiBackdrop-root'))
+await click(button('List options for Work'))
+await click(menuStarting('Delete list'))
+check('deleting a shared list says where its todos go', !!dialog()?.textContent?.includes('whoever added it'))
+await click(button('Cancel', dialog()!))
 
 reset()
 signInAs(PEOPLE.viewer)
 await mountApp('/todos')
-check('lists are your own: someone else sees theirs, not yours', await waitFor(() => views().join() === 'inbox,today,tomorrow,week,tl-omar', 5000), views().join())
-await click(button('More for Omar private todo'))
-check('whoever made a todo can delete it', !!labelled('Delete Omar private todo'))
-await click(document.querySelector('.MuiBackdrop-root'))
-await mountApp('/todos?list=tl-omar')
-await waitFor(() => heading() === 'Omar list' && !!button('Show 1 done'), 5000)
-await click(button('Show 1 done'))
-await click(labelled('People on Choose the hero photo'))
-check('…and sees the people on it, filed in their own list', text().includes('People you add see this todo'))
+check('someone else sees their lists, not yours', await waitFor(() => views().join() === 'inbox,today,tomorrow,week,tl-omar,tl-launch', 5000), views().join())
+await openView('tl-launch', 'Launch')
+await waitFor(() => !!button('Show 1 done'), 5000)
+await click(button('More for Order the banners'))
+check('whoever is on a list can delete its todos', !!labelled('Delete Order the banners'))
+
+// Being told: a list shared, a todo assigned.
+reset()
+signInAs(PEOPLE.member)
+table('notifications').splice(0, 99,
+  { id: 'n-list', recipient_id: 'p-sara', actor_id: 'p-omar', kind: 'list_shared', issue_id: null, comment_id: null, list_id: 'tl-launch', todo_id: null,
+    detail: 'Launch', read_at: null, created_at: '2026-10-20T10:00:00Z' },
+  { id: 'n-todo', recipient_id: 'p-sara', actor_id: 'p-omar', kind: 'todo_assigned', issue_id: null, comment_id: null, list_id: 'tl-launch', todo_id: 'td-omar-banners',
+    detail: 'Order the banners', read_at: null, created_at: '2026-10-20T11:00:00Z' })
+await mountApp('/dashboard')
+await click(button('Notifications (2 unread)'))
+check('the bell says a list was shared with you, and a todo assigned to you', text().includes('Omar Farooq shared the list “Launch” with you') &&
+  text().includes('Omar Farooq assigned you the todo “Order the banners”'))
+await click([...document.querySelectorAll('.MuiPopover-paper .MuiListItemButton-root')].find((b) => b.textContent?.includes('assigned you')))
+check('…opening its list', await waitFor(() => location.pathname === '/todos' && location.search === '?list=tl-launch' && heading() === 'Launch', 5000))
+check('…which reads everything about that list', await waitFor(() => !!button('Notifications')))
 
 // ---------------- notifications ----------------
 reset()

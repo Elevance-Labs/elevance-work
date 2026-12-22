@@ -846,7 +846,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
             onChange={(docs) => setData((d) => d && { ...d, docs })} />
         </Section>
       )}
-      {/* Yours and the ones you're on: todos are not the issue's, so
+      {/* Yours and your shared lists': todos are not the issue's, so
           anyone who can see the issue may keep them here. Mounted while
           folded away, to know whether there are any. */}
       <Box hidden={!show('todos')}>

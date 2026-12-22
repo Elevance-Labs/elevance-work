@@ -39,8 +39,8 @@ const readSnooze = () => {
 
 /**
  * The header's bell: your latest notifications, newest first, unread ones
- * marked, live. Opening one shows its issue and marks it read; so does
- * opening the issue any other way. "Clear read" deletes the read ones for good.
+ * marked, live. Opening one shows its issue (or todo list) and marks it read;
+ * so does opening that any other way. "Clear read" deletes the read ones for good.
  *
  * While this device does not get notifications, the top of the list says so:
  * off (with Turn on), blocked (and how to allow them), or install first on an
@@ -62,6 +62,7 @@ export default function NotificationsBell() {
     setAnchor(null)
     if (!n.read_at) markRead([n.id])
     if (n.issue) navigate({ search: `?issue=${n.issue.key}` })
+    else if (n.list_id) navigate(`/todos?list=${n.list_id}`)
   }
 
   function snooze() {
@@ -134,7 +135,7 @@ export default function NotificationsBell() {
 
         {!items.length && (
           <Typography variant="body2" sx={{ color: 'text.secondary', p: 3, textAlign: 'center' }}>
-            Nothing yet. You'll hear about issues you're assigned, mentioned on or watching.
+            Nothing yet. You'll hear about issues you're assigned, mentioned on or watching, and todo lists shared with you.
           </Typography>
         )}
         <List disablePadding aria-label="Notification list">

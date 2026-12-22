@@ -24,6 +24,7 @@ interface NotificationsState {
   reload: () => Promise<void>
   markRead: (ids: string[]) => Promise<void>
   markIssueRead: (issueId: string) => Promise<void>
+  markListRead: (listId: string) => Promise<void>
   markAllRead: () => Promise<void>
   clearRead: () => Promise<void>
 }
@@ -32,7 +33,7 @@ const noop = async () => {}
 // Outside a provider (a component rendered on its own in a test) everything
 // is a harmless no-op.
 const NotificationsContext = createContext<NotificationsState>({
-  items: [], unread: 0, reload: noop, markRead: noop, markIssueRead: noop, markAllRead: noop, clearRead: noop,
+  items: [], unread: 0, reload: noop, markRead: noop, markIssueRead: noop, markListRead: noop, markAllRead: noop, clearRead: noop,
 })
 export function useNotifications() {
   return useContext(NotificationsContext)
@@ -48,7 +49,8 @@ export function useNotifications() {
  * the badge on an installed app's icon.
  *
  * Opening an issue marks its notifications read (`markIssueRead`, called by
- * the issue view): having looked is what reading one means.
+ * the issue view): having looked is what reading one means. So does opening a
+ * todo list, for those about it or its todos (`markListRead`).
  *
  * Clearing (`clearRead`) deletes every read one for good — the recipient may
  * delete their own (RLS); unread ones are never cleared.
@@ -105,18 +107,20 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     await supabase.from('notifications').update({ read_at: now }).in('id', list)
   }, [])
 
-  // By issue rather than by the ids on screen: older unread ones about it,
+  // By issue (or list) rather than by the ids on screen: older unread ones about it,
   // past the end of the feed, are just as read. Writes only when the feed
-  // holds something unread about it, so opening an issue costs nothing else.
-  // New ones arriving while the issue is open are read as well: it is on
+  // holds something unread about it, so opening one costs nothing else.
+  // New ones arriving while it is open are read as well: it is on
   // screen.
-  const markIssueRead = useCallback(async (issueId: string) => {
-    if (!items.some((r) => r.issue_id === issueId && !r.read_at)) return
+  const markAboutRead = useCallback(async (column: 'issue_id' | 'list_id', id: string) => {
+    if (!items.some((r) => r[column] === id && !r.read_at)) return
     const now = nowIso()
-    setItems((rows) => rows.map((r) => (r.issue_id === issueId && !r.read_at ? { ...r, read_at: now } : r)))
+    setItems((rows) => rows.map((r) => (r[column] === id && !r.read_at ? { ...r, read_at: now } : r)))
     await supabase.from('notifications').update({ read_at: now })
-      .eq('recipient_id', me.id).eq('issue_id', issueId).is('read_at', null)
+      .eq('recipient_id', me.id).eq(column, id).is('read_at', null)
   }, [items, me.id])
+  const markIssueRead = useCallback((issueId: string) => markAboutRead('issue_id', issueId), [markAboutRead])
+  const markListRead = useCallback((listId: string) => markAboutRead('list_id', listId), [markAboutRead])
 
   const markAllRead = useCallback(async () => {
     const now = nowIso()
@@ -132,8 +136,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, [me.id])
 
   const value = useMemo(
-    () => ({ items, unread, reload, markRead, markIssueRead, markAllRead, clearRead }),
-    [items, unread, reload, markRead, markIssueRead, markAllRead, clearRead],
+    () => ({ items, unread, reload, markRead, markIssueRead, markListRead, markAllRead, clearRead }),
+    [items, unread, reload, markRead, markIssueRead, markListRead, markAllRead, clearRead],
   )
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>
 }

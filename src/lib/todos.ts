@@ -1,10 +1,11 @@
-// Todos: the views of the Todos page and what they hold. A person's todos sit
-// in their Inbox (every todo not filed in a list) or in one of their own
-// lists; where a todo sits is per person (todo_places), since a todo is
-// shared. Today, Tomorrow and This week are smart views across every list,
-// each shown or hidden by the person (in this browser).
+// Todos: the views of the Todos page and what they hold. A todo sits in its
+// owner's Inbox or on one list, the same one for everybody. A list is its
+// owner's alone until they share it; then everyone on it works on all of it,
+// and a todo there can be assigned to one of them. Today, Tomorrow and This
+// week are smart views across every list, leaving out what's assigned to
+// someone else, each shown or hidden by the person (in this browser).
 import { addDays, formatDate } from './constants'
-import type { Todo } from './types'
+import type { Todo, TodoList } from './types'
 
 export type SmartView = 'today' | 'tomorrow' | 'week'
 /** 'inbox', a smart view, or a list's id. */
@@ -21,12 +22,16 @@ export const isSmartView = (v: string): v is SmartView => SMART_VIEWS.some((s) =
 export const LIST_COLORS = ['#5c6bc0', '#26a69a', '#66bb6a', '#ffa726', '#ef5350', '#ab47bc', '#29b6f6', '#8d6e63', '#78909c']
 export const DEFAULT_LIST_COLOR = LIST_COLORS[0]
 
-/** A todo as the pages load it: its issue, and where you filed it (RLS returns only your own place). */
-export type TodoRow = Todo & { issue: { key: string; title: string } | null; place?: { list_id: string }[] | null }
-export const TODO_COLUMNS = '*, issue:issues(key, title), place:todo_places(list_id)'
+/** A todo as the pages load it, with its issue (null too when it's one you can't see). */
+export type TodoRow = Todo & { issue: { key: string; title: string } | null }
+export const TODO_COLUMNS = '*, issue:issues(key, title)'
 
-/** The list you filed a todo in, or null for your Inbox. */
-export const listOf = (t: Pick<TodoRow, 'place'>) => t.place?.[0]?.list_id ?? null
+/** Everyone on a list, its owner first. */
+export const peopleOn = (l: Pick<TodoList, 'owner_id' | 'shared_with'>) => [l.owner_id, ...l.shared_with]
+export const isShared = (l: Pick<TodoList, 'shared_with'> | undefined) => !!l?.shared_with.length
+
+/** Yours to do, or anyone's: not assigned to someone else. What the smart views, Home and the calendars show. */
+export const isForMe = (t: Pick<Todo, 'assignee_id'>, me: string) => !t.assignee_id || t.assignee_id === me
 
 /** The last day (Sunday) of the week `today` is in; weeks start on Monday, as in the calendar. */
 export function weekEnd(today: string) {
@@ -34,11 +39,12 @@ export function weekEnd(today: string) {
   return addDays(today, (7 - day) % 7)
 }
 
-/** Whether an open or done todo belongs in a view. Smart views show only dated todos, overdue ones in Today and This week. */
-export function inView(t: TodoRow, view: TodoView, today: string) {
+/** Whether an open or done todo belongs in a view. Smart views show only dated todos for you, overdue ones in Today and This week. */
+export function inView(t: TodoRow, view: TodoView, today: string, me: string) {
+  if (isSmartView(view) && !isForMe(t, me)) return false
   switch (view) {
     case 'inbox':
-      return listOf(t) === null
+      return t.list_id === null
     case 'today':
       return !!t.due_on && (t.due_on === today || (!t.done_at && t.due_on < today))
     case 'tomorrow':
@@ -46,13 +52,13 @@ export function inView(t: TodoRow, view: TodoView, today: string) {
     case 'week':
       return !!t.due_on && t.due_on <= weekEnd(today) && (t.due_on >= today || !t.done_at)
     default:
-      return listOf(t) === view
+      return t.list_id === view
   }
 }
 
 /** Open todos in a view, for its count. */
-export const openCount = (todos: TodoRow[], view: TodoView, today: string) =>
-  todos.filter((t) => !t.done_at && inView(t, view, today)).length
+export const openCount = (todos: TodoRow[], view: TodoView, today: string, me: string) =>
+  todos.filter((t) => !t.done_at && inView(t, view, today, me)).length
 
 /** The day a new todo gets in a view: today in Today and This week, tomorrow in Tomorrow. */
 export function defaultDue(view: TodoView, today: string) {

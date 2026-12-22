@@ -125,7 +125,7 @@ await typeInto(SEARCH, 'pricing')
 check('notes are found by their text', await waitFor(() => result('note:nt-launch') && result('issue:i-web-5')) && groups() === 'Issues,Notes', groups())
 await typeInto(SEARCH, 'private')
 await waitFor(() => !result('note:nt-launch'))
-check('…only your own notes, and only todos you’re on', !text().includes('Omar private') && !text().includes('Not for Sara'))
+check('…only your own notes, and only todos of yours or your lists', !text().includes('Omar private') && !text().includes('Not for Sara'))
 check('archived notes aren’t searched', captured.selects.some((s) => s.table === 'notes' &&
   JSON.stringify(s.filters) === '[["owner_id","eq","p-sara"],["archived_at","is",null]]'))
 await typeInto(SEARCH, 'retro')
@@ -172,7 +172,7 @@ check('…each by its number: 2, a todo', dialog()?.textContent?.includes('New t
 await type('Todo', 'Order the banners', dialog()!)
 await submit(dialog()?.querySelector('input'))
 const created = captured.inserts.filter((i) => i.table === 'todos').at(-1)?.rows[0]
-check('…added', created?.title === 'Order the banners' && JSON.stringify(created.shared_with) === '[]', JSON.stringify(created))
+check('…added', created?.title === 'Order the banners' && created.list_id === null && created.assignee_id === null, JSON.stringify(created))
 check('…and the page underneath shows it', await waitFor(() => !!document.querySelector('input[value="Order the banners"]')))
 
 await shortcut('k')
@@ -188,11 +188,14 @@ await settleLazy()
 check('a todo, by clicking it, which can be about a project', !!dialog()?.textContent?.includes('New todo') && !!field('Project (optional)', dialog()!))
 await type('Todo', 'Plan the offsite', dialog()!)
 await choose('Project (optional)', 'Operations', dialog()!)
+await choose('List', 'Launch', dialog()!)
+check('…or on a shared list, assigned to someone on it', !!field('Assign to (optional)', dialog()!))
 await choose('List', 'Work', dialog()!)
+check('…not on one of your own', !field('Assign to (optional)', dialog()!))
 await click(button('Add', dialog()!))
 const projectTodo = captured.inserts.filter((i) => i.table === 'todos').at(-1)?.rows[0]
 check('…saved with its project', projectTodo?.title === 'Plan the offsite' && projectTodo.project_id === 'pr-ops', JSON.stringify(projectTodo))
-check('…and filed in one of your lists', captured.rpcs.some((r) => r.name === 'todo_move' && r.args?.p_list === 'tl-work'))
+check('…and on one of your lists', projectTodo?.list_id === 'tl-work')
 
 await shortcut('k')
 await letter('1')

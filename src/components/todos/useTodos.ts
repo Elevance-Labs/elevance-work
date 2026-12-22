@@ -6,7 +6,7 @@ import type { Todo } from '../../lib/types'
 import { useItemChanges } from '../../workspace/itemEvents'
 import type { NewTodo } from './TodoComposer'
 
-/** Your todos (or one issue's) and the writes on them. onChange: after any write, for views showing the same todos. */
+/** The todos you can see, yours and your shared lists' (or one issue's), and the writes on them. onChange: after any write, for views showing the same todos. */
 export function useTodos(issueId?: string, onChange?: () => void) {
   const [todos, setTodos] = useState<TodoRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,20 +31,14 @@ export function useTodos(issueId?: string, onChange?: () => void) {
     onChange?.()
   }
 
-  async function add(values: NewTodo, listId: string | null) {
+  async function add(values: NewTodo) {
     setError(null)
     const { data, error: e } = await supabase.from('todos').insert(values).select(TODO_COLUMNS).single()
     if (e || !data) {
       setError(errorMessage(e))
       return false
     }
-    let row = data as unknown as TodoRow
-    if (listId) {
-      const { error: me } = await supabase.rpc('todo_move', { p_todo: row.id, p_list: listId })
-      if (me) setError(`Added to your Inbox: ${errorMessage(me)}`)
-      else row = { ...row, place: [{ list_id: listId }] }
-    }
-    setTodos((ts) => [...(ts ?? []), row])
+    setTodos((ts) => [...(ts ?? []), data as unknown as TodoRow])
     onChange?.()
     return true
   }
@@ -61,21 +55,13 @@ export function useTodos(issueId?: string, onChange?: () => void) {
     after(e)
   }
 
-  // Off someone else's todo: it leaves your list.
-  async function leave(t: TodoRow) {
-    setTodos((ts) => ts && ts.filter((x) => x.id !== t.id))
-    const { error: e } = await supabase.rpc('todo_leave', { p_todo: t.id })
-    after(e)
-  }
-
-  // Into one of your lists, or back to the Inbox (null); only where you see it.
+  // To another list, or your Inbox (null). Read again: whose it is, and who it's assigned to, may change with the list.
   async function move(t: TodoRow, listId: string | null) {
-    setTodos((ts) => ts && ts.map((x) => (x.id === t.id ? { ...x, place: listId ? [{ list_id: listId }] : [] } : x)))
-    const { error: e } = await supabase.rpc('todo_move', { p_todo: t.id, p_list: listId })
-    after(e)
+    await update(t, { list_id: listId })
+    load()
   }
 
-  return { todos, error, setError, load, add, update, remove, leave, move }
+  return { todos, error, setError, load, add, update, remove, move }
 }
 
 export type TodoStore = ReturnType<typeof useTodos>

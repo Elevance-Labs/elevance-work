@@ -1,34 +1,34 @@
 // The todo add bar: one line to type in, and a row of icons below it (due
-// day, issue, project, people, list) that turn into chips once set. Enter
-// adds; while a todo is being saved the bar shows a spinner and ignores
+// day, issue, project, list, and on a shared list who it's assigned to) that
+// turn into chips once set. Enter adds; while a todo is being saved the bar shows a spinner and ignores
 // Enter, so one todo is added however often it is pressed.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { AvatarGroup, Box, Button, CircularProgress, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Stack } from '@mui/material'
+import { Box, Button, CircularProgress, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Stack } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined'
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined'
 import LinkIcon from '@mui/icons-material/Link'
 import PersonAddAltOutlinedIcon from '@mui/icons-material/PersonAddAltOutlined'
-import { useMe } from '../../auth/AuthProvider'
 import { todayIso } from '../../lib/constants'
-import { dueLabel } from '../../lib/todos'
+import { dueLabel, isShared, peopleOn } from '../../lib/todos'
 import type { Issue, TodoList } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { PersonAvatar } from '../common'
 import { ProjectAvatar } from '../IssueBits'
-import { IssuePicker, PeoplePicker } from '../pickers'
-import { AttrButton, DueMenu, ListDot, ListMenu } from './TodoBits'
+import { IssuePicker } from '../pickers'
+import { AssigneeMenu, AttrButton, DueMenu, ListDot, ListMenu } from './TodoBits'
 
 export interface NewTodo {
   title: string
   due_on: string | null
   issue_id: string | null
   project_id: string | null
-  shared_with: string[]
+  list_id: string | null
+  assignee_id: string | null
 }
 
-type Open = 'due' | 'issue' | 'project' | 'people' | 'list'
+type Open = 'due' | 'issue' | 'project' | 'assignee' | 'list'
 
 /**
  * issue: new todos are tied to it (no issue or project to pick).
@@ -42,15 +42,14 @@ export default function TodoComposer({ issue, lists, defaultDue = '', defaultLis
   defaultList?: string | null
   dense?: boolean
   autoFocus?: boolean
-  onAdd: (todo: NewTodo, listId: string | null) => Promise<boolean>
+  onAdd: (todo: NewTodo) => Promise<boolean>
 }) {
-  const me = useMe()
-  const { profiles, profileById, projects, projectById } = useWorkspace()
+  const { profileById, projects, projectById } = useWorkspace()
   const [title, setTitle] = useState('')
   const [due, setDue] = useState(defaultDue)
   const [linked, setLinked] = useState<Issue | null>(null)
   const [projectId, setProjectId] = useState('')
-  const [people, setPeople] = useState<string[]>([])
+  const [assigneeId, setAssigneeId] = useState<string | null>(null)
   const [listId, setListId] = useState<string | null>(defaultList)
   const [open, setOpen] = useState<{ what: Open; el: HTMLElement } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -75,8 +74,9 @@ export default function TodoComposer({ issue, lists, defaultDue = '', defaultLis
       due_on: due || null,
       issue_id: issue?.id ?? linked?.id ?? null,
       project_id: issue || linked ? null : projectId || null,
-      shared_with: people,
-    }, listId)
+      list_id: listId,
+      assignee_id: assigneeId,
+    })
     saving.current = false
     setBusy(false)
     if (!ok) return
@@ -84,14 +84,20 @@ export default function TodoComposer({ issue, lists, defaultDue = '', defaultLis
     setDue(defaultDue)
     setLinked(null)
     setProjectId('')
-    setPeople([])
+    setAssigneeId(null)
     setListId(defaultList)
     input.current?.focus()
   }
 
   const project = projectById(projectId)
   const list = lists.find((l) => l.id === listId)
-  const chosen = people.map((id) => profileById(id)).filter((p) => !!p)
+  const assignee = profileById(assigneeId)
+  // Someone who isn't on the list picked can't be assigned there.
+  const pickList = (id: string | null) => {
+    setListId(id)
+    const next = lists.find((l) => l.id === id)
+    if (assigneeId && !(isShared(next) && peopleOn(next!).includes(assigneeId))) setAssigneeId(null)
+  }
 
   return (
     <Paper component="form" variant="outlined" onSubmit={submit} aria-busy={busy}
@@ -116,19 +122,13 @@ export default function TodoComposer({ issue, lists, defaultDue = '', defaultLis
           <AttrButton label="Project" icon={<FolderOutlinedIcon fontSize="small" />} value={project?.key}
             avatar={project && <ProjectAvatar project={project} size={18} />} onOpen={opener('project')} onClear={() => setProjectId('')} />
         )}
-        {chosen.length ? (
-          <Box component="button" type="button" aria-label="Add people" onClick={(e) => setOpen({ what: 'people', el: e.currentTarget })}
-            sx={{ border: 0, p: 0.25, bgcolor: 'transparent', cursor: 'pointer', display: 'inline-flex' }}>
-            <AvatarGroup max={4} sx={{ '& .MuiAvatar-root': { width: 22, height: 22, fontSize: 10 } }}>
-              {chosen.map((p) => <PersonAvatar key={p.id} person={p} size={22} />)}
-            </AvatarGroup>
-          </Box>
-        ) : (
-          <AttrButton label="Add people" icon={<PersonAddAltOutlinedIcon fontSize="small" />} onOpen={opener('people')} />
-        )}
         <AttrButton label="List" icon={<InboxOutlinedIcon fontSize="small" />} value={list?.name}
           chipIcon={list && <ListDot color={list.color} />}
-          onOpen={opener('list')} onClear={() => setListId(null)} />
+          onOpen={opener('list')} onClear={() => pickList(null)} />
+        {isShared(list) && (
+          <AttrButton label="Assign to" icon={<PersonAddAltOutlinedIcon fontSize="small" />} value={assignee?.full_name}
+            avatar={assignee && <PersonAvatar person={assignee} size={18} />} onOpen={opener('assignee')} onClear={() => setAssigneeId(null)} />
+        )}
         <Box sx={{ flexGrow: 1 }} />
         <Button type="submit" size="small" variant="contained" disabled={!title.trim() || busy} disableElevation sx={{ minWidth: 0, px: 1.5 }}>
           Add
@@ -136,7 +136,10 @@ export default function TodoComposer({ issue, lists, defaultDue = '', defaultLis
       </Stack>
 
       <DueMenu anchor={open?.what === 'due' ? open.el : null} value={due} onPick={setDue} onClose={close} />
-      <ListMenu anchor={open?.what === 'list' ? open.el : null} lists={lists} value={listId} onPick={setListId} onClose={close} />
+      <ListMenu anchor={open?.what === 'list' ? open.el : null} lists={lists} value={listId} onPick={pickList} onClose={close} />
+      {list && (
+        <AssigneeMenu anchor={open?.what === 'assignee' ? open.el : null} list={list} value={assigneeId} onPick={setAssigneeId} onClose={close} />
+      )}
       <Menu anchorEl={open?.what === 'project' ? open.el : null} open={open?.what === 'project'} onClose={close}
         slotProps={{ list: { dense: true, 'aria-label': 'Project' } }}>
         {projectId && <MenuItem onClick={() => { setProjectId(''); close() }}><ListItemText>No project</ListItemText></MenuItem>}
@@ -147,14 +150,10 @@ export default function TodoComposer({ issue, lists, defaultDue = '', defaultLis
           </MenuItem>
         ))}
       </Menu>
-      <Popover open={open?.what === 'issue' || open?.what === 'people'} anchorEl={open?.el} onClose={close}
+      <Popover open={open?.what === 'issue'} anchorEl={open?.el} onClose={close}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
         <Box sx={{ p: 1.5, width: 360, maxWidth: '90vw' }}>
-          {open?.what === 'issue' ? (
-            <IssuePicker label="Issue" autoFocus value={linked} onChange={(i) => { setLinked(i); if (i) close() }} />
-          ) : (
-            <PeoplePicker label="People" value={people} options={profiles.filter((p) => p.active && p.id !== me.id)} onChange={setPeople} />
-          )}
+          <IssuePicker label="Issue" autoFocus value={linked} onChange={(i) => { setLinked(i); if (i) close() }} />
         </Box>
       </Popover>
     </Paper>

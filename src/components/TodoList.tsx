@@ -1,15 +1,13 @@
-// Todos: your own, and the ones people put you on. Everyone on a todo sees,
-// edits and ticks it off, and adds people; only whoever made it deletes it
-// (RLS). A todo may be due on a day and tied to an issue or just to a
-// project (an issue's todo is in its project), and sits in your Inbox or one
-// of your lists (each person files a shared todo in their own). The Todos
+// Todos: your own, and everything on the lists shared with you. Everyone on a
+// shared list adds to it, and edits, ticks off, assigns (to someone on it),
+// moves and deletes its todos (RLS, todos_guard). A todo may be due on a day and tied to an
+// issue or just to a project (an issue's todo is in its project). The Todos
 // page shows one view (the Inbox, a list, Today, Tomorrow, This week); the
 // dashboard, what's due; an issue, the ones tied to it.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Alert,
-  AvatarGroup,
   Box,
   Button,
   Checkbox,
@@ -20,7 +18,6 @@ import {
   ListItemText,
   Menu,
   MenuItem,
-  Popover,
   Stack,
   TextField,
   Tooltip,
@@ -30,13 +27,12 @@ import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined'
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined'
-import LogoutIcon from '@mui/icons-material/Logout'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import PersonAddAltOutlinedIcon from '@mui/icons-material/PersonAddAltOutlined'
 import { useMe } from '../auth/AuthProvider'
 import { todayIso } from '../lib/constants'
 import {
-  defaultDue, dueLabel, groupOpen, inView, isSmartView, listOf, sortDone,
+  defaultDue, dueLabel, groupOpen, inView, isForMe, isShared, isSmartView, peopleOn, sortDone,
   type TodoRow, type TodoView,
 } from '../lib/todos'
 import type { Profile, Todo, TodoList as TodoListRow } from '../lib/types'
@@ -44,62 +40,10 @@ import { projectTabHref } from '../lib/projectFeatures'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PersonAvatar } from './common'
 import { ProjectAvatar } from './IssueBits'
-import { PeoplePicker } from './pickers'
-import { DueMenu, ListDot, ListMenu } from './todos/TodoBits'
+import { AssigneeMenu, DueMenu, ListDot, ListMenu } from './todos/TodoBits'
 import TodoComposer from './todos/TodoComposer'
 import { useTodoLists } from './todos/useTodoLists'
 import { useTodos, type TodoStore } from './todos/useTodos'
-
-/** Who is on a todo and who may be added: its creator and people, for the creator or anyone on it. */
-function TodoPeople({ todo, onChange, onLeave }: { todo: TodoRow; onChange: (sharedWith: string[]) => void; onLeave: () => void }) {
-  const me = useMe()
-  const { profiles, profileById } = useWorkspace()
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  const mine = todo.owner_id === me.id
-  // Everyone on it but you: the creator (if not you) and the rest.
-  const others = [todo.owner_id, ...todo.shared_with].filter((id) => id !== me.id)
-    .map((id) => profileById(id)).filter((p): p is Profile => !!p)
-  // You take yourself off with Leave, not here: the list you edit leaves you on it.
-  const editable = todo.shared_with.filter((id) => id !== me.id)
-  const options = profiles.filter((p) => p.active && p.id !== todo.owner_id && p.id !== me.id)
-  const owner = profileById(todo.owner_id)
-  const label = others.length ? `People on ${todo.title}` : `Add people to ${todo.title}`
-
-  return (
-    <>
-      <Tooltip title={others.length ? others.map((p) => p.full_name).join(', ') : 'Add people'}>
-        {others.length ? (
-          <Box component="button" type="button" aria-label={label} onClick={(e) => setAnchor(e.currentTarget)}
-            sx={{ border: 0, p: 0, bgcolor: 'transparent', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>
-            <AvatarGroup max={3} sx={{ '& .MuiAvatar-root': { width: 22, height: 22, fontSize: 10 } }}>
-              {others.map((p) => <PersonAvatar key={p.id} person={p} size={22} />)}
-            </AvatarGroup>
-          </Box>
-        ) : (
-          <IconButton size="small" aria-label={label} className="todo-reveal" onClick={(e) => setAnchor(e.currentTarget)}>
-            <PersonAddAltOutlinedIcon fontSize="small" />
-          </IconButton>
-        )}
-      </Tooltip>
-      <Popover open={!!anchor} anchorEl={anchor} onClose={() => setAnchor(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        <Stack spacing={1.5} sx={{ p: 2, width: 340, maxWidth: '90vw' }}>
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            {mine ? 'People you add see this todo, edit it and tick it off. Only you can delete it.'
-              : `${owner?.full_name ?? 'Someone'} made this todo. Everyone on it can see, edit and tick it off.`}
-          </Typography>
-          <PeoplePicker label="People" value={editable} options={options}
-            onChange={(ids) => onChange(mine ? ids : [...ids, me.id])} />
-          {!mine && (
-            <Box>
-              <Button size="small" color="error" onClick={() => { setAnchor(null); onLeave() }}>Leave this todo</Button>
-            </Box>
-          )}
-        </Stack>
-      </Popover>
-    </>
-  )
-}
 
 /** Which project a new todo is about (none, or one you can see that isn't archived). */
 export function TodoProjectSelect({ value, onChange, size }: { value: string; onChange: (id: string) => void; size?: 'small' | 'medium' }) {
@@ -112,12 +56,24 @@ export function TodoProjectSelect({ value, onChange, size }: { value: string; on
   )
 }
 
-/** Which of your lists a new todo goes in (the Inbox, or one of yours). */
+/** Which list a new todo goes on (your Inbox, or a list you're on). */
 export function TodoListSelect({ value, lists, onChange }: { value: string; lists: TodoListRow[]; onChange: (id: string) => void }) {
   return (
     <TextField select fullWidth label="List" value={value} onChange={(e) => onChange(e.target.value)}>
       <MenuItem value="">Inbox</MenuItem>
       {lists.map((l) => <MenuItem key={l.id} value={l.id}>{l.name}</MenuItem>)}
+    </TextField>
+  )
+}
+
+/** Who on a shared list a new todo is assigned to (optional). */
+export function TodoAssigneeSelect({ value, list, onChange }: { value: string; list: TodoListRow; onChange: (id: string) => void }) {
+  const { profileById } = useWorkspace()
+  const people = peopleOn(list).map((id) => profileById(id)).filter((p): p is Profile => !!p?.active)
+  return (
+    <TextField select fullWidth label="Assign to (optional)" value={value} onChange={(e) => onChange(e.target.value)}>
+      <MenuItem value="">No one</MenuItem>
+      {people.map((p) => <MenuItem key={p.id} value={p.id}>{p.full_name}</MenuItem>)}
     </TextField>
   )
 }
@@ -130,24 +86,23 @@ function dueColor(due: string, today: string, done: boolean) {
   return 'text.secondary'
 }
 
-function TodoItem({ todo, showContext, lists, showList, onChange, onDelete, onLeave, onMove }: {
+function TodoItem({ todo, showContext, lists, showList, onChange, onDelete, onMove }: {
   todo: TodoRow
   showContext: boolean
   lists: TodoListRow[]
   showList: boolean
   onChange: (t: Partial<Todo>) => void
   onDelete: () => void
-  onLeave: () => void
   onMove: (listId: string | null) => void
 }) {
-  const me = useMe()
-  const { projectById } = useWorkspace()
-  const [title, setTitle] = useState(todo.title)
-  const [menu, setMenu] = useState<{ what: 'more' | 'move' | 'due'; el: HTMLElement } | null>(null)
+  const { profileById, projectById } = useWorkspace()
+  // Only while it's being typed: someone else on the list may rename it meanwhile.
+  const [draft, setDraft] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ what: 'more' | 'move' | 'due' | 'assignee'; el: HTMLElement } | null>(null)
   const today = todayIso()
   const project = !todo.issue ? projectById(todo.project_id) : undefined
-  const list = lists.find((l) => l.id === listOf(todo))
-  const mine = todo.owner_id === me.id
+  const list = lists.find((l) => l.id === todo.list_id)
+  const assignee = profileById(todo.assignee_id)
   const done = !!todo.done_at
   const meta = [
     todo.due_on && (
@@ -187,8 +142,12 @@ function TodoItem({ todo, showContext, lists, showList, onChange, onDelete, onLe
       <Checkbox checked={done} size="small" slotProps={{ input: { 'aria-label': `Done: ${todo.title}` } }} sx={{ mt: 0.25 }}
         onChange={(e) => onChange({ done_at: e.target.checked ? new Date().toISOString() : null })} />
       <Box sx={{ flex: 1, minWidth: 0, py: 0.5 }}>
-        <TextField variant="standard" fullWidth value={title} onChange={(e) => setTitle(e.target.value)}
-          onBlur={() => title.trim() && title !== todo.title && onChange({ title: title.trim() })}
+        <TextField variant="standard" fullWidth value={draft ?? todo.title} onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            const title = draft?.trim()
+            if (title && title !== todo.title) onChange({ title })
+            setDraft(null)
+          }}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           slotProps={{ input: { disableUnderline: true, sx: { py: 0, textDecoration: done ? 'line-through' : 'none', color: done ? 'text.secondary' : undefined } },
             htmlInput: { 'aria-label': 'Todo', sx: { py: 0.25 } } }} />
@@ -204,7 +163,15 @@ function TodoItem({ todo, showContext, lists, showList, onChange, onDelete, onLe
             </IconButton>
           </Tooltip>
         )}
-        <TodoPeople todo={todo} onChange={(shared_with) => onChange({ shared_with })} onLeave={onLeave} />
+        {isShared(list) && (
+          <Tooltip title={assignee ? `Assigned to ${assignee.full_name}` : 'Assign'}>
+            <IconButton size="small" className={assignee ? undefined : 'todo-reveal'} sx={{ p: assignee ? 0.5 : undefined }}
+              aria-label={assignee ? `${todo.title} is assigned to ${assignee.full_name}` : `Assign ${todo.title}`}
+              onClick={(e) => setMenu({ what: 'assignee', el: e.currentTarget })}>
+              {assignee ? <PersonAvatar person={assignee} size={22} /> : <PersonAddAltOutlinedIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+        )}
         <IconButton size="small" className="todo-reveal" aria-label={`More for ${todo.title}`} onClick={(e) => setMenu({ what: 'more', el: e.currentTarget })}>
           <MoreHorizIcon fontSize="small" />
         </IconButton>
@@ -212,8 +179,12 @@ function TodoItem({ todo, showContext, lists, showList, onChange, onDelete, onLe
 
       <DueMenu anchor={menu?.what === 'due' ? menu.el : null} value={todo.due_on ?? ''}
         onPick={(d) => onChange({ due_on: d || null })} onClose={() => setMenu(null)} />
-      <ListMenu anchor={menu?.what === 'move' ? menu.el : null} title="Move to" lists={lists} value={listOf(todo)}
+      <ListMenu anchor={menu?.what === 'move' ? menu.el : null} title="Move to" lists={lists} value={todo.list_id}
         onPick={onMove} onClose={() => setMenu(null)} />
+      {list && (
+        <AssigneeMenu anchor={menu?.what === 'assignee' ? menu.el : null} list={list} value={todo.assignee_id}
+          onPick={(assignee_id) => onChange({ assignee_id })} onClose={() => setMenu(null)} />
+      )}
       <Menu anchorEl={menu?.what === 'more' ? menu.el : null} open={menu?.what === 'more'} onClose={() => setMenu(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ list: { dense: true } }}>
@@ -222,17 +193,10 @@ function TodoItem({ todo, showContext, lists, showList, onChange, onDelete, onLe
           <ListItemText>Move to…</ListItemText>
         </MenuItem>
         <Divider />
-        {mine ? (
-          <MenuItem aria-label={`Delete ${todo.title}`} onClick={() => { setMenu(null); onDelete() }} sx={{ color: 'error.main' }}>
-            <ListItemIcon><DeleteOutlineIcon fontSize="small" color="error" /></ListItemIcon>
-            <ListItemText>Delete</ListItemText>
-          </MenuItem>
-        ) : (
-          <MenuItem onClick={() => { setMenu(null); onLeave() }} sx={{ color: 'error.main' }}>
-            <ListItemIcon><LogoutIcon fontSize="small" color="error" /></ListItemIcon>
-            <ListItemText>Leave this todo</ListItemText>
-          </MenuItem>
-        )}
+        <MenuItem aria-label={`Delete ${todo.title}`} onClick={() => { setMenu(null); onDelete() }} sx={{ color: 'error.main' }}>
+          <ListItemIcon><DeleteOutlineIcon fontSize="small" color="error" /></ListItemIcon>
+          <ListItemText>Delete</ListItemText>
+        </MenuItem>
       </Menu>
     </Stack>
   )
@@ -248,7 +212,7 @@ const EMPTY: Record<string, string> = {
 /**
  * One view of the todos in a store.
  * view: the Inbox, a smart view or a list (the Todos page); none for an issue's or the dashboard's.
- * compact: the dashboard's: what's overdue or due today, and a link to the rest.
+ * compact: the dashboard's: what's overdue or due today for you, and a link to the rest.
  * issue: the store holds that issue's todos, and new ones are tied to it.
  */
 export function TodoListView({ store, lists, view, compact, issue, autoFocus }: {
@@ -259,13 +223,14 @@ export function TodoListView({ store, lists, view, compact, issue, autoFocus }: 
   issue?: { id: string; key: string }
   autoFocus?: boolean
 }) {
+  const me = useMe()
   const [showDone, setShowDone] = useState(false)
   const [showMore, setShowMore] = useState(false)
   const today = todayIso()
   const { todos, error, setError } = store
   if (!todos) return null
 
-  const inThis = view ? todos.filter((t) => inView(t, view, today)) : todos
+  const inThis = todos.filter((t) => (view ? inView(t, view, today, me.id) : !compact || isForMe(t, me.id)))
   const open = inThis.filter((t) => !t.done_at)
   let groups = groupOpen(open, view ?? 'inbox', today)
   // Within a list or the Inbox, the days are the groups; in Today or Tomorrow there's one.
@@ -279,7 +244,7 @@ export function TodoListView({ store, lists, view, compact, issue, autoFocus }: 
 
   const row = (t: TodoRow) => (
     <TodoItem key={t.id} todo={t} showContext={!issue} lists={lists} showList={showList && lists.length > 0}
-      onChange={(p) => store.update(t, p)} onDelete={() => store.remove(t)} onLeave={() => store.leave(t)}
+      onChange={(p) => store.update(t, p)} onDelete={() => store.remove(t)}
       onMove={(id) => store.move(t, id)} />
   )
   const section = (key: string, label: string, rows: TodoRow[], tone?: 'error') => (
