@@ -311,7 +311,9 @@ await click(button('Download', preview('none')!))
 check('…which saves it under its own name', await waitFor(() => downloaded === 'all.zip'), downloaded)
 window.HTMLAnchorElement.prototype.click = anchorClick
 dialog()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-check('Esc closes the viewer, not the issue', await waitFor(() => !preview('none')) && !!dialog()?.textContent?.includes('all.zip'))
+// The viewer empties a moment before its dialog goes: wait for the dialog.
+check('Esc closes the viewer, not the issue', await waitFor(() => !preview('none') && document.querySelectorAll('[role="dialog"]').length === 1) &&
+  !!dialog()?.textContent?.includes('all.zip'))
 
 // Removing one: the row, then its stored file
 await click(button('Remove mock (1).png', dialog()!))

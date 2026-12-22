@@ -4,7 +4,7 @@ import { setupDom, reporter, text, button, click, dialog, type, typeInto, labell
 setupDom()
 
 const { mountApp, location } = await import('./app')
-const { reset, signInAs, captured, PEOPLE, TODAY } = await import('./mockSupabase')
+const { reset, signInAs, captured, table, PEOPLE, TODAY } = await import('./mockSupabase')
 
 const { check, done } = reporter()
 freezeToday(TODAY)
@@ -215,5 +215,21 @@ document.createElement = ((tag: string) => {
 await click(button('Download as CSV'))
 document.createElement = realCreate
 check('the list downloads as a CSV', /^issues-\d{4}-\d{2}-\d{2}\.csv$/.test(downloaded), downloaded)
+
+// A custom field named like a built-in column keeps a column of its own.
+reset()
+table('fields').push({ id: 'f-eff', project_id: 'pr-web', name: 'Effort', kind: 'number', options: [], issue_type_ids: null, required: false, position: 0 })
+Object.assign(table('issues').find((i) => i.id === 'i-web-5')!, { custom: { 'f-eff': 8 } })
+signInAs(PEOPLE.member)
+await mountApp('/issues?columns=status,cf.f-eff')
+let file: Blob | null = null
+const realUrl = URL.createObjectURL
+URL.createObjectURL = (b) => { file = b as Blob; return 'blob:mock' }
+await click(button('Download as CSV'))
+URL.createObjectURL = realUrl
+const [head, ...lines] = (await file!.text()).split('\r\n').map((l) => l.slice(1, -1).split('","'))
+const pricing = lines.find((l) => l[0] === 'WEB-5')
+check('a custom Effort field doesn’t replace the built-in one', pricing?.[head.indexOf('Effort')] === '3' && pricing?.[head.indexOf('Effort (custom)')] === '8',
+  `${head.join()} / ${pricing?.join()}`)
 
 done()
