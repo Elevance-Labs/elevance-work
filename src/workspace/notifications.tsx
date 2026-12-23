@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { nowIso } from '../lib/constants'
-import { badgeCount, unreadCount } from '../lib/notifications'
+import { badgeCount, notificationTab, unreadCount, type NotificationTab } from '../lib/notifications'
 import type { Notification } from '../lib/types'
 import { onWorkerMessage, setAppBadge } from '../pwa'
 
@@ -11,7 +11,7 @@ export type NotificationRow = Notification & {
   comment: { body: string } | null
 }
 
-/** How many of the latest the bell holds. Older ones stay in the table. */
+/** How many of the latest each of the bell's tabs holds. Older ones stay in the table. */
 const FEED_SIZE = 40
 
 // The issue and comment come along so the bell can name the issue and quote
@@ -25,8 +25,8 @@ interface NotificationsState {
   markRead: (ids: string[]) => Promise<void>
   markIssueRead: (issueId: string) => Promise<void>
   markListRead: (listId: string) => Promise<void>
-  markAllRead: () => Promise<void>
-  clearRead: () => Promise<void>
+  markAllRead: (tab: NotificationTab) => Promise<void>
+  clearRead: (tab: NotificationTab) => Promise<void>
 }
 
 const noop = async () => {}
@@ -52,6 +52,10 @@ export function useNotifications() {
  * the issue view): having looked is what reading one means. So does opening a
  * todo list, for those about it or its todos (`markListRead`).
  *
+ * The bell has two tabs, Activity and Mentions, each read on its own so a busy
+ * day's activity never pushes a mention out. Marking all read and clearing act
+ * on one tab.
+ *
  * Clearing (`clearRead`) deletes every read one for good — the recipient may
  * delete their own (RLS); unread ones are never cleared.
  */
@@ -61,9 +65,12 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const reload = useCallback(async () => {
-    const { data } = await supabase.from('notifications').select(SELECT)
-      .eq('recipient_id', me.id).order('created_at', { ascending: false }).limit(FEED_SIZE)
-    setItems((data ?? []) as unknown as NotificationRow[])
+    const mine = () => supabase.from('notifications').select(SELECT).eq('recipient_id', me.id)
+    const [activity, mentions] = await Promise.all(
+      [mine().neq('kind', 'mentioned'), mine().eq('kind', 'mentioned')]
+        .map((q) => q.order('created_at', { ascending: false }).limit(FEED_SIZE)),
+    )
+    setItems([...(activity.data ?? []), ...(mentions.data ?? [])] as unknown as NotificationRow[])
   }, [me.id])
 
   // A burst of rows (a comment reaching five watchers) is one reload.
@@ -122,17 +129,19 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const markIssueRead = useCallback((issueId: string) => markAboutRead('issue_id', issueId), [markAboutRead])
   const markListRead = useCallback((listId: string) => markAboutRead('list_id', listId), [markAboutRead])
 
-  const markAllRead = useCallback(async () => {
+  const markAllRead = useCallback(async (tab: NotificationTab) => {
     const now = nowIso()
-    setItems((rows) => rows.map((r) => (r.read_at ? r : { ...r, read_at: now })))
-    await supabase.from('notifications').update({ read_at: now }).eq('recipient_id', me.id).is('read_at', null)
+    setItems((rows) => rows.map((r) => (r.read_at || notificationTab(r.kind) !== tab ? r : { ...r, read_at: now })))
+    const mine = supabase.from('notifications').update({ read_at: now }).eq('recipient_id', me.id)
+    await (tab === 'mentions' ? mine.eq('kind', 'mentioned') : mine.neq('kind', 'mentioned')).is('read_at', null)
   }, [me.id])
 
-  // Every read one, including those past the end of the feed: on screen at
+  // Every read one of the tab's, including those past the end of the feed: on screen at
   // once, then gone from the table.
-  const clearRead = useCallback(async () => {
-    setItems((rows) => rows.filter((r) => !r.read_at))
-    await supabase.from('notifications').delete().eq('recipient_id', me.id).not('read_at', 'is', null)
+  const clearRead = useCallback(async (tab: NotificationTab) => {
+    setItems((rows) => rows.filter((r) => !r.read_at || notificationTab(r.kind) !== tab))
+    const mine = supabase.from('notifications').delete().eq('recipient_id', me.id)
+    await (tab === 'mentions' ? mine.eq('kind', 'mentioned') : mine.neq('kind', 'mentioned')).not('read_at', 'is', null)
   }, [me.id])
 
   const value = useMemo(

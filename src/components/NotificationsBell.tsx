@@ -12,6 +12,8 @@ import {
   ListItemButton,
   Popover,
   Stack,
+  Tab,
+  Tabs,
   Tooltip,
   Typography,
 } from '@mui/material'
@@ -20,7 +22,7 @@ import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsAc
 import NotificationsOffOutlinedIcon from '@mui/icons-material/NotificationsOffOutlined'
 import { useMe } from '../auth/AuthProvider'
 import { timeAgo } from '../lib/constants'
-import { excerpt, notificationSentence, quotesComment } from '../lib/notifications'
+import { excerpt, notificationSentence, notificationTab, quotesComment, unreadCount, type NotificationTab } from '../lib/notifications'
 import { pushPrompt, SNOOZE_MS } from '../lib/push'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { useNotifications, type NotificationRow } from '../workspace/notifications'
@@ -37,10 +39,18 @@ const readSnooze = () => {
   }
 }
 
+const TABS: { value: NotificationTab; label: string; empty: string }[] = [
+  { value: 'activity', label: 'Activity',
+    empty: "No activity yet. You'll hear about issues you're assigned or watching, and todo lists shared with you." },
+  { value: 'mentions', label: 'Mentions', empty: 'No mentions yet. When someone @mentions you, it shows here.' },
+]
+
 /**
  * The header's bell: your latest notifications, newest first, unread ones
- * marked, live. Opening one shows its issue (or todo list) and marks it read;
- * so does opening that any other way. "Clear read" deletes the read ones for good.
+ * marked, live, in two tabs: Mentions, and Activity for the rest. The bell
+ * counts both. Opening one shows its issue (or todo list) and marks it read;
+ * so does opening that any other way. "Mark all read" and "Clear read" (which
+ * deletes the read ones for good) act on the tab shown.
  *
  * While this device does not get notifications, the top of the list says so:
  * off (with Turn on), blocked (and how to allow them), or install first on an
@@ -52,7 +62,9 @@ export default function NotificationsBell() {
   const me = useMe()
   const { profileById } = useWorkspace()
   const { items, unread, markRead, markAllRead, clearRead } = useNotifications()
-  const anyRead = items.some((n) => n.read_at)
+  const [tab, setTab] = useState<NotificationTab>('activity')
+  const inTab = (t: NotificationTab) => items.filter((n) => notificationTab(n.kind) === t)
+  const shown = inTab(tab)
   const push = usePushDevice(me.id)
   const navigate = useNavigate()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
@@ -109,9 +121,16 @@ export default function NotificationsBell() {
       >
         <Stack direction="row" sx={{ alignItems: 'center', px: 2, py: 1.25 }}>
           <Typography variant="subtitle1" sx={{ flexGrow: 1, fontWeight: 600 }}>Notifications</Typography>
-          <Button size="small" disabled={!unread} onClick={markAllRead}>Mark all read</Button>
-          <Button size="small" color="inherit" disabled={!anyRead} onClick={clearRead}>Clear read</Button>
+          <Button size="small" disabled={!unreadCount(shown)} onClick={() => markAllRead(tab)}>Mark all read</Button>
+          <Button size="small" color="inherit" disabled={!shown.some((n) => n.read_at)} onClick={() => clearRead(tab)}>Clear read</Button>
         </Stack>
+        <Tabs value={tab} onChange={(_, v: NotificationTab) => setTab(v)} variant="fullWidth" aria-label="Notifications"
+          sx={{ minHeight: 40, '& .MuiTab-root': { minHeight: 40 } }}>
+          {TABS.map((t) => {
+            const count = unreadCount(inTab(t.value))
+            return <Tab key={t.value} value={t.value} label={count ? `${t.label} (${count})` : t.label} />
+          })}
+        </Tabs>
         <Divider />
 
         {prompt && (
@@ -133,13 +152,13 @@ export default function NotificationsBell() {
           <Alert severity="warning" onClose={push.clearError} sx={{ m: 1.5, mb: 0.5 }}>{push.error}</Alert>
         )}
 
-        {!items.length && (
+        {!shown.length && (
           <Typography variant="body2" sx={{ color: 'text.secondary', p: 3, textAlign: 'center' }}>
-            Nothing yet. You'll hear about issues you're assigned, mentioned on or watching, and todo lists shared with you.
+            {TABS.find((t) => t.value === tab)?.empty}
           </Typography>
         )}
         <List disablePadding aria-label="Notification list">
-          {items.map((n) => {
+          {shown.map((n) => {
             const actor = profileById(n.actor_id)
             const quote = quotesComment(n.kind) ? excerpt(n.comment?.body, 120) : ''
             return (

@@ -317,19 +317,42 @@ await settleLazy()
 check('…in the dialog', await waitFor(() => dialog()?.textContent?.includes('Hero banner')))
 
 reset()
-table('notifications').push({ ...table('notifications')[0], id: 'n-2', kind: 'assigned', issue_id: 'i-web-5' })
+table('notifications').push({ ...table('notifications')[0], id: 'n-2', kind: 'assigned', issue_id: 'i-web-5' },
+  { ...table('notifications')[0], id: 'n-3', kind: 'mentioned', issue_id: 'i-web-5' })
+// More activity than a tab holds, all newer than the mention.
+for (let i = 0; i < 45; i++) {
+  table('notifications').push({ ...table('notifications')[0], id: `n-old-${i}`, kind: 'status_changed', detail: 'Done',
+    read_at: '2026-10-16T12:00:00Z', created_at: '2026-10-15T09:00:00Z' })
+}
+table('notifications').find((n) => n.id === 'n-3')!.created_at = '2026-10-01T09:00:00Z'
 signInAs(PEOPLE.member)
 await mountApp('/dashboard')
-await click(button('Notifications (2 unread)'))
+const bellTab = (name: string) => [...document.querySelectorAll('.MuiPopover-paper [role="tab"]')].find((t) => t.textContent === name)
+const bellRows = () => [...document.querySelectorAll('.MuiPopover-paper .MuiListItemButton-root')].map((r) => r.textContent ?? '')
+await click(button('Notifications (3 unread)'))
+check('the bell counts both tabs, and each tab its own', !!bellTab('Activity (2)') && !!bellTab('Mentions (1)'))
+check('Activity comes first, without mentions', bellTab('Activity (2)')?.getAttribute('aria-selected') === 'true' &&
+  bellRows().length === 40 && !bellRows().some((r) => r.includes('mentioned you')))
+await click(bellTab('Mentions (1)'))
+check('Mentions has only mentions, however much activity is newer', bellRows().length === 1 && bellRows()[0].includes('Amna Khan mentioned you'))
+check('…with nothing read to clear', (button('Clear read') as HTMLButtonElement).disabled)
+await click(bellTab('Activity (2)'))
 await click(button('Mark all read'))
-check('mark all read updates only your unread ones', captured.updates.some((u) => u.table === 'notifications' &&
-  JSON.stringify(u.filters) === '[["recipient_id","eq","p-sara"],["read_at","is",null]]'))
-check('…and the count clears', !!button('Notifications'))
-await click(button('Notifications'))
+check('mark all read updates only your unread ones, in the tab shown', captured.updates.some((u) => u.table === 'notifications' &&
+  JSON.stringify(u.filters) === '[["recipient_id","eq","p-sara"],["kind","neq","mentioned"],["read_at","is",null]]'))
+check('…leaving the mention unread', !!button('Notifications (1 unread)') && !!bellTab('Activity') && !!bellTab('Mentions (1)'))
 await click(button('Clear read'))
-check('clear read deletes every read one of yours, for good', captured.deletes.some((d) => d.table === 'notifications' &&
-  JSON.stringify(d.filters) === '[["recipient_id","eq","p-sara"],["read_at","not",["is",null]]]'),
+check('clear read deletes every read one of yours in that tab, for good', captured.deletes.some((d) => d.table === 'notifications' &&
+  JSON.stringify(d.filters) === '[["recipient_id","eq","p-sara"],["kind","neq","mentioned"],["read_at","not",["is",null]]]'),
   JSON.stringify(captured.deletes))
-check('…and they leave the list at once', !document.querySelector('.MuiPopover-paper .MuiListItemButton-root'))
+check('…and they leave the list at once', !bellRows().length && text().includes('No activity yet'))
+await click(bellTab('Mentions (1)'))
+await click(button('Mark all read'))
+check('mentions are marked read on their own', captured.updates.some((u) => u.table === 'notifications' &&
+  JSON.stringify(u.filters) === '[["recipient_id","eq","p-sara"],["kind","eq","mentioned"],["read_at","is",null]]') && !!button('Notifications'))
+await click(button('Clear read'))
+check('…and cleared on their own', captured.deletes.some((d) => d.table === 'notifications' &&
+  JSON.stringify(d.filters) === '[["recipient_id","eq","p-sara"],["kind","eq","mentioned"],["read_at","not",["is",null]]]') &&
+  !table('notifications').some((n) => n.recipient_id === 'p-sara') && text().includes('No mentions yet'))
 
 done()

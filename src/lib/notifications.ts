@@ -50,6 +50,10 @@ export function excerpt(html: string | null | undefined, max = 140) {
 /** Whether a notification quotes its comment. */
 export const quotesComment = (kind: NotificationKind) => kind === 'mentioned' || kind === 'commented'
 
+/** The bell's tabs: what mentions you, and everything else. */
+export type NotificationTab = 'activity' | 'mentions'
+export const notificationTab = (kind: NotificationKind): NotificationTab => (kind === 'mentioned' ? 'mentions' : 'activity')
+
 export const unreadCount = (rows: { read_at: string | null }[]) => rows.filter((r) => !r.read_at).length
 
 /** The number an installed app's icon wears: none at zero, and capped. */

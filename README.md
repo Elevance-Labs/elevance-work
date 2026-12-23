@@ -39,7 +39,7 @@ People** (`el-people`), on the same stack.
 | **Create** | The **Create** button or **Cmd/Ctrl+K** asks what to make: **1** an issue, **2** a todo, **3** a note. Press the number, or click or use the arrow keys, to open that form. (Meetings are made in Google Calendar.) |
 | **Work** | Your projects as cards (all of them for a workspace admin; **All projects** adds the open ones, **Archived** the archived), each with its current cycle's progress; side by side, to scroll, on a phone. Under them, **My issues** (your open issues) and **Recent activity**: the issues you watch (you watch what you report, are assigned or comment on), most recently active first, each saying who last did what. Admins create projects here. |
 | **Home** | Up front, **the meeting you're in** (or the next one today, or the one that just ended), from your Google Calendar: how long it has left, a Join button, its guests, what's later today, and **your notes on it, open to type into**. Then four panels: an **agenda** for **Today** or **This week** (by day: your meetings, releases, your issues due and your todos, each marked differently, meetings you've taken notes on flagged, anything overdue pinned on top in red; click a meeting or release to open it); your **todos**; the **issues assigned to you**; your **pinned notes**. **On a phone** Home is one compact view: the date (with what's overdue), the meeting now as one card with **Join** and **Note** (your note on it opens in a sheet), a strip of the next seven days (a dot where something's on), and the day you pick; the full calendar is one tap away. |
-| **Notifications** | In the app (live): assigned, mentioned, a comment or status change on something you watch, a todo list shared with you, a todo assigned to you. **On your devices** (push), even with the app closed, once you turn them on. Opening an issue marks its notifications read. In **Google Chat**: per project, the events it picks, each issue in its own thread; plus a company space for releases. |
+| **Notifications** | In the app (live): assigned, mentioned, a comment or status change on something you watch, a todo list shared with you, a todo assigned to you. **On your devices** (push), even with the app closed, once you turn them on. The bell has two tabs, **Activity** and **Mentions** (only what @mentions you), each with its unread count; *Mark all read* and *Clear read* act on the tab shown. Opening an issue marks its notifications read. In **Google Chat**: per project, the events it picks, each issue in its own thread; plus a company space for releases. |
 | **Admin** | People (add by company email, roles, deactivate), issue types, the company Chat space. Workspace admins reach it from the **Admin** button in the header, beside their avatar. |
 
 Everything works on desktop, tablet and phone: boards scroll sideways,
@@ -406,7 +406,8 @@ A database change is a new migration **and** the same end state in
   deleting a field drops its values the next time each issue is saved.
 - **Notifications** never go to the person who caused them, or to someone
   who can't see the issue. One save tells each person one thing, the most
-  direct: assigned, then mentioned, then a status change, then a comment.
+  direct: assigned, then mentioned, then a status change, then a comment
+  (so an assignment that also mentions you is under Activity in the bell).
   An assignment made with a status change says both (*"Amna assigned you
   and moved it to In Progress"*). Device notifications are sent by the database after the
   write (like Chat), so a push service being down never fails a save; one
