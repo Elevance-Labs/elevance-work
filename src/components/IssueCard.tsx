@@ -14,7 +14,7 @@ import type { PickMode } from '../lib/worklog'
 import type { Issue } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PersonAvatar } from './common'
-import { FlagMark, Labels, Points, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
+import { AgeMark, FlagMark, Labels, Points, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
 import { flaggedSx } from './issue/flagging'
 import { useIssueHref } from './useIssueHref'
 
@@ -127,6 +127,7 @@ export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: 
           {issue.key}
         </Typography>
         <FlagMark issue={issue} size={16} />
+        <AgeMark issue={issue} />
         <Points value={issue.story_points} />
         <PriorityIcon priority={issue.priority} size={18} />
         <PersonAvatar person={profileById(issue.assignee_id)} size={22} tooltip />
@@ -214,6 +215,7 @@ export function WorklogRow({
         <Labels labels={issue.labels} max={1} />
         {/* In Triage and the Worklog the list already says so. */}
         {!isWaiting(issue, status) && <StatusLozenge status={status} />}
+        <AgeMark issue={issue} />
       </Box>
       <Points value={issue.story_points} />
       <PriorityIcon priority={issue.priority} size={18} />

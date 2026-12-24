@@ -904,6 +904,12 @@ create table public.issues (
   -- with their parent. A cycle's issues name the cycle.
   place        public.issue_place not null,
   cycle_id     uuid references public.cycles (id),
+  -- How old it is (issues_guard stamps both). Since when it has been on the
+  -- Board or in a cycle that had begun: kept through rollovers, cleared when
+  -- it's sent back to Triage or the Worklog.
+  active_since timestamptz,
+  -- Since when it has the status it shows (in Triage or the Worklog: since it waits there).
+  status_since timestamptz not null default now(),
   unique (project_id, number),
   check (due_date >= start_date),
   constraint issues_place_cycle_check check ((place = 'cycle') = (cycle_id is not null))
@@ -1108,9 +1114,10 @@ begin
     raise exception 'A sub-task needs a parent.' using errcode = '23514';
   end if;
 
-  -- Where it sits. A sub-task goes where its parent goes. Otherwise admins
-  -- and managers decide: what anyone else adds waits in Triage, and only
-  -- they move an issue between Triage, the Worklog, the Board and cycles.
+  -- Where it sits. A sub-task goes where its parent goes. Otherwise anyone
+  -- who edits the project adds to Triage (unless they say) or the Worklog;
+  -- only admins and managers add to the Board or a cycle, or move an issue
+  -- between any of these.
   if v_level = 'subtask' then
     new.place := v_parent.place;
     new.cycle_id := v_parent.cycle_id;
@@ -1140,7 +1147,7 @@ begin
       raise exception 'An epic stays in the worklog; plan its issues instead.' using errcode = '23514';
     end if;
     if not v_system and not v_reopened
-       and ((tg_op = 'INSERT' and new.place <> 'triage')
+       and ((tg_op = 'INSERT' and new.place not in ('triage', 'worklog'))
             or (tg_op = 'UPDATE' and (new.place, new.cycle_id) is distinct from (old.place, old.cycle_id)))
        and not public.can_manage_project(new.project_id) then
       raise exception 'Only the project''s admins and managers move issues out of Triage or plan them.'
@@ -1244,6 +1251,30 @@ begin
                             else now() end;
   else
     new.resolved_at := null;
+  end if;
+
+  -- How long it has had the status it shows: its own, or the place where it
+  -- waits without one. An import brings its own (issue_ages_from_history).
+  if not v_import then
+    if tg_op = 'INSERT' then
+      new.status_since := now();
+      new.active_since := null;
+    else
+      new.status_since := case
+        when case when v_waits and v_category <> 'done' then new.place::text else new.status_id::text end
+           = case when v_waited and v_old_category <> 'done' then old.place::text else old.status_id::text end
+        then old.status_since else now() end;
+      new.active_since := old.active_since;
+    end if;
+  end if;
+  -- Its age counts from when it's on the Board or in a cycle that has begun
+  -- (cycles_sync touches what waited in an upcoming one), and is gone once
+  -- it's sent back to Triage or the Worklog.
+  if v_waits then
+    new.active_since := null;
+  elsif new.active_since is null
+     and (new.place = 'board' or exists (select 1 from public.cycles where id = new.cycle_id and state <> 'upcoming')) then
+    new.active_since := now();
   end if;
 
   -- Reordering alone isn't an update anyone needs to hear about.
@@ -2383,6 +2414,94 @@ returns text language sql stable security definer set search_path = '' as $$
     from public.project_statuses where id = p_status;
 $$;
 
+-- Works out issues' ages (active_since, status_since) from their history,
+-- for issues that came with one: run once for those older than the columns,
+-- and after an import. One project's, or everyone's.
+create function public.issue_ages_from_history(p_project uuid default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_importing text := coalesce(current_setting('app.importing', true), '');
+begin
+  -- Import mode: issues_guard takes the dates given, and nobody is told.
+  perform set_config('app.importing', 'on', true);
+  with mine as (
+    select i.*, s.category from public.issues i join public.project_statuses s on s.id = i.status_id
+     where p_project is null or i.project_id = p_project
+  ), cycle_moves as (
+    select e.issue_id, e.from_id, e.to_id, e.created_at,
+           row_number() over w as n, lead(e.created_at) over w as next_at
+      from public.issue_events e join mine i on i.id = e.issue_id
+     where e.field = 'cycle'
+    window w as (partition by e.issue_id order by e.created_at, e.id)
+  ), cycle_stays as (
+    select issue_id, to_id as cycle_id, created_at as came, next_at as went from cycle_moves
+    union all
+    -- The one it was made in: what its first move left, or where it still is.
+    select i.id, case when m.issue_id is null then i.cycle_id else m.from_id end, i.created_at, m.created_at
+      from mine i left join cycle_moves m on m.issue_id = i.id and m.n = 1
+  ), active as (
+    -- In a cycle once it had begun (the company's day, as in cycles_sync).
+    select t.issue_id, t.came, greatest(t.came, c.start_date::timestamp at time zone 'Asia/Karachi') as at
+      from cycle_stays t join public.cycles c on c.id = t.cycle_id
+     where c.state <> 'upcoming'
+       and (t.went is null or t.went > c.start_date::timestamp at time zone 'Asia/Karachi')
+    union all
+    select e.issue_id, e.created_at, e.created_at from public.issue_events e join mine i on i.id = e.issue_id
+     where e.field = 'place' and e.to_value = 'Board'
+    union all
+    -- Made on the Board.
+    select i.id, i.created_at, i.created_at
+      from mine i left join lateral (
+        select e.from_value from public.issue_events e
+         where e.issue_id = i.id and e.field = 'place' order by e.created_at, e.id limit 1) f on true
+     where coalesce(f.from_value, public.issue_place_label(i.place)) = 'Board'
+  ), backs as (
+    -- Last sent back to wait. (An import's history says so only by the cycle it left.)
+    select i.id as issue_id, max(e.created_at) as at
+      from mine i join public.issue_events e on e.issue_id = i.id
+     where (e.field = 'place' and e.to_value in ('Triage', 'Worklog'))
+        or (e.field = 'cycle' and e.to_id is null and not exists (
+              select 1 from public.issue_events b
+               where b.issue_id = i.id and b.field = 'place' and b.created_at = e.created_at and b.to_value = 'Board'))
+     group by i.id
+  ), firsts as (
+    -- What came before that doesn't count.
+    select a.issue_id, min(a.at) as at
+      from active a left join backs b on b.issue_id = a.issue_id
+     where b.at is null or a.came > b.at
+     group by a.issue_id
+  ), since as (
+    select i.id, max(e.created_at) as at
+      from mine i join public.issue_events e on e.issue_id = i.id
+     where case
+       -- Waiting: since it came to where it waits.
+       when i.place in ('triage', 'worklog') and i.category <> 'done' then
+         (e.field in ('status', 'place') and e.to_value = public.issue_place_label(i.place))
+         or (e.field = 'cycle' and e.to_id is null)
+       when e.field = 'status' then true
+       when i.category = 'done' then false
+       -- Planned: it got its status then. (From the Board to a cycle it kept it.)
+       when e.field = 'place' then e.from_value in ('Triage', 'Worklog')
+       when e.field = 'cycle' then e.from_id is null and i.place = 'cycle' and not exists (
+         select 1 from public.issue_events b
+          where b.issue_id = i.id and b.field = 'place' and b.created_at = e.created_at and b.from_value = 'Board')
+       else false end
+     group by i.id
+  )
+  update public.issues i
+     set active_since = case
+           when m.place in ('triage', 'worklog') then null
+           else coalesce(f.at, case
+             when m.place = 'board' or exists (select 1 from public.cycles c where c.id = m.cycle_id and c.state <> 'upcoming')
+             then coalesce(b.at, m.created_at) end) end,
+         status_since = coalesce(s.at, m.created_at)
+    from mine m left join firsts f on f.issue_id = m.id left join backs b on b.issue_id = m.id
+         left join since s on s.id = m.id
+   where i.id = m.id;
+  perform set_config('app.importing', v_importing, true);
+end;
+$$;
+
 create function public.issues_after_write()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -3125,6 +3244,8 @@ begin
       insert into public.cycle_issues (cycle_id, issue_id, committed, points_at_start)
       select v_cur.id, i.id, true, i.story_points from public.issues i where i.cycle_id = v_cur.id
       on conflict (cycle_id, issue_id) do nothing;
+      -- What was planned into it starts ageing now (issues_guard).
+      update public.issues set active_since = now() where cycle_id = v_cur.id and active_since is null;
       perform public.chat_notify(p_project, 'cycle_started', jsonb_build_object('cycle_id', v_cur.id));
     end if;
     exit when v_cur.end_date >= v_today;
@@ -3276,7 +3397,7 @@ grant update (name, description, start_date, release_date, status, notes) on pub
 grant select, delete on public.release_approvers to authenticated;
 grant insert (release_id, profile_id) on public.release_approvers to authenticated;
 
--- number, key, resolved_at, created_by are set by issues_guard; so is the
+-- number, key, resolved_at, created_by and its ages are set by issues_guard; so is the
 -- place when not given, which only admins and managers change.
 grant select, delete on public.issues to authenticated;
 grant insert (project_id, type_id, status_id, title, description, priority, assignee_id, reporter_id, parent_id,

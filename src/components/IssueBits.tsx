@@ -12,13 +12,14 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import KeyboardDoubleArrowDownIcon from '@mui/icons-material/KeyboardDoubleArrowDown'
 import KeyboardDoubleArrowUpIcon from '@mui/icons-material/KeyboardDoubleArrowUp'
+import ScheduleIcon from '@mui/icons-material/Schedule'
 import RemoveIcon from '@mui/icons-material/Remove'
 import ScienceIcon from '@mui/icons-material/Science'
 import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import StarIcon from '@mui/icons-material/Star'
-import { CATEGORY_LABELS, PLACE_LABELS, PRIORITY_HEX, PRIORITY_LABELS, formatPoints } from '../lib/constants'
-import { isWaiting } from '../lib/issues'
+import { CATEGORY_LABELS, PLACE_LABELS, PRIORITY_HEX, PRIORITY_LABELS, formatDayTime, formatPoints } from '../lib/constants'
+import { formatAge, isWaiting, issueAge, statusAge, statusLabel } from '../lib/issues'
 import type { Issue, IssueIcon, IssuePlace, IssuePriority, IssueType, ProjectStatus } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { useIssueHref } from './useIssueHref'
@@ -123,6 +124,43 @@ export function WaitingLozenge({ place }: { place: IssuePlace }) {
 export function IssueStatus({ issue }: { issue: Pick<Issue, 'place' | 'status_id'> }) {
   const status = useWorkspace().statusById(issue.status_id)
   return isWaiting(issue, status) ? <WaitingLozenge place={issue.place} /> : <StatusLozenge status={status} />
+}
+
+type Aged = Pick<Issue, 'place' | 'status_id' | 'status_since' | 'active_since' | 'resolved_at'>
+
+/** How old open work is, in words: in its status (or where it waits), and on the Board or in cycles. */
+export function IssueAges({ issue }: { issue: Aged }) {
+  const status = useWorkspace().statusById(issue.status_id)
+  const inStatus = statusAge(issue)
+  const age = issueAge(issue)
+  if (inStatus === null) return null
+  return (
+    <Stack direction="row" data-ages sx={{ flexWrap: 'wrap', columnGap: 2, mt: 0.75, typography: 'caption', color: 'text.secondary' }}>
+      <span title={`Since ${formatDayTime(issue.status_since)}`}>
+        In {isWaiting(issue, status) ? statusLabel(issue, status) : 'this status'}: <strong>{formatAge(inStatus)}</strong>
+      </span>
+      {age !== null && (
+        <span title={`On the Board or in a cycle since ${formatDayTime(issue.active_since!)}`}>Age: <strong>{formatAge(age)}</strong></span>
+      )}
+    </Stack>
+  )
+}
+
+/** The same on a card or a row: the days in its status, both on hover. Nothing on its first day, or once done. */
+export function AgeMark({ issue }: { issue: Aged }) {
+  const status = useWorkspace().statusById(issue.status_id)
+  const inStatus = statusAge(issue)
+  const age = issueAge(issue)
+  if (!inStatus) return null
+  const words = `${formatAge(inStatus)} in ${statusLabel(issue, status)}${age === null ? '' : ` · Age: ${formatAge(age)}`}`
+  return (
+    <Tooltip title={words}>
+      <Stack component="span" direction="row" data-age
+        sx={{ alignItems: 'center', gap: 0.25, color: 'text.secondary', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
+        <ScheduleIcon sx={{ fontSize: 14 }} />{inStatus}d
+      </Stack>
+    </Tooltip>
+  )
 }
 
 export function IssueKey({ issueKey, done, sx }: { issueKey: string; done?: boolean; sx?: SxProps<Theme> }) {

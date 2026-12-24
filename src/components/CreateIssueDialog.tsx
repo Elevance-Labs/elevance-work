@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Alert, Checkbox, FormControlLabel, Grid, MenuItem, TextField, Typography } from '@mui/material'
+import { Alert, Checkbox, FormControlLabel, Grid, MenuItem, TextField } from '@mui/material'
 import { supabase } from '../lib/supabase'
 import { can, assignable } from '../lib/permissions'
 import { errorMessage } from '../lib/constants'
@@ -21,7 +21,7 @@ export interface CreateDefaults {
   projectId?: string
   typeId?: string
   parent?: Issue
-  // Where it goes (admins and managers; anyone else's goes to Triage).
+  // Where it goes; Triage for a member who can't add there (the Board, a cycle).
   place?: IssuePlace
   cycleId?: string | null
   statusId?: string
@@ -60,8 +60,9 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
   const [labels, setLabels] = useState<string[]>([])
   const [points, setPoints] = useState('')
   const [due, setDue] = useState('')
-  // The place's key (lib/cycles placeKey): where the caller asked, else the worklog.
-  const askedPlace = defaults.place === 'cycle' && defaults.cycleId ? `cycle:${defaults.cycleId}` : defaults.place ?? 'worklog'
+  // The place's key (lib/cycles placeKey): where the caller asked, or whoever is
+  // adding chose. Else '': the worklog for admins and managers, Triage for members.
+  const askedPlace = defaults.place === 'cycle' && defaults.cycleId ? `cycle:${defaults.cycleId}` : defaults.place ?? ''
   const [placeKey, setPlaceKey] = useState(askedPlace)
   const [releaseId, setReleaseId] = useState('')
   const [parent, setParent] = useState<Issue | null>(defaults.parent ?? null)
@@ -76,15 +77,15 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
   const parentLevel = parentLevelFor(level)
   const parentTypeIds = issueTypes.filter((t) => t.level === parentLevel).map((t) => t.id)
   const releasesOn = featureOn(project, 'releases')
-  // Only admins and managers choose where it goes; a sub-task goes with its parent.
+  // Only admins and managers add to the Board or a cycle; a sub-task goes with its parent.
   const plans = can.planIssues(roleOf(projectId))
-  const targets = project && meta && plans ? placeTargets(project, meta.cycles, level) : []
-  const target = targets.find((t) => t.key === placeKey) ?? targets.find((t) => t.key === 'worklog')
+  const targets = project && meta ? placeTargets(project, meta.cycles, level).filter((t) => plans || waitsIn(t.place)) : []
+  const target = targets.find((t) => t.key === placeKey) ?? targets.find((t) => t.key === (plans ? 'worklog' : 'triage'))
 
   function switchProject(id: string) {
     setProjectId(id)
     setParent(null)
-    setPlaceKey('worklog')
+    setPlaceKey('')
     setReleaseId('')
     setAssignee(null)
     setCustom({})
@@ -190,16 +191,11 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
         )}
         {targets.length > 0 && (
           <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField select label="Goes to" value={target?.key ?? 'worklog'} fullWidth onChange={(e) => setPlaceKey(e.target.value)}>
+            <TextField select label="Goes to" value={target?.key ?? ''} fullWidth
+              helperText={!plans && target?.place === 'triage' ? 'For the project’s admins and managers to accept' : undefined}
+              onChange={(e) => setPlaceKey(e.target.value)}>
               {targets.map((t) => <MenuItem key={t.key} value={t.key}>{t.label}</MenuItem>)}
             </TextField>
-          </Grid>
-        )}
-        {project && !plans && level !== 'subtask' && (
-          <Grid size={12}>
-            <Typography variant="body2" sx={{ color: 'text.secondary' }} data-testid="goes-to-triage">
-              It goes to Triage, for the project’s admins and managers to accept.
-            </Typography>
           </Grid>
         )}
         <Grid size={{ xs: 6, sm: 3 }}>

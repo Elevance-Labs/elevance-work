@@ -208,6 +208,10 @@ export interface Issue {
   flag_reason: string | null
   flagged_by: string | null
   flagged_at: string | null
+  // Since when it has been on the Board or in cycles that had begun (null: not
+  // yet, or sent back), and since when it has its status, or waits where it does. Stamped.
+  active_since: string | null
+  status_since: string
 }
 
 // The Issues page's rows: with the epic each is under (epic_id in the schema).

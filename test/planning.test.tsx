@@ -179,6 +179,8 @@ signInAs(PEOPLE.member)
 await mountApp('/projects/OPS/board')
 check('the Board shows what was pushed to it, in its own columns', await waitFor(() => text().includes('Laptop for Hina')) &&
   columns() === 'Open,Done', columns())
+const cardAge = () => document.querySelector('[data-issue="OPS-1"] [data-age]')
+check('a card says how many days it has been in its status', cardAge()?.textContent === '6d', cardAge()?.textContent ?? 'none')
 check('…a column holding two statuses shows both', !!column('Open')?.textContent?.includes('Laptop for Hina') &&
   !!column('Open')?.textContent?.includes('Renew the domain'))
 check('…asking only for the board\'s unresolved or recently resolved work',
@@ -190,9 +192,10 @@ await click(button('Move OPS-1'))
 check('a card\'s menu names each status in a shared column', menuItems().includes('Open: Doing') && menuItems().includes('Done'), menuItems())
 await click(menuItem('Open: Doing'))
 check('…and moves it to that status', lastUpdate('issues')?.values.status_id === 'st-ops-doing', JSON.stringify(lastUpdate('issues')))
+check('…where its days start again', await waitFor(() => !cardAge()) && !('status_since' in lastUpdate('issues')!.values))
 await click(button('Create issue'))
 check('“Create issue” in the first column opens the create dialog there', await waitFor(() => dialog()?.textContent?.includes('Create issue')))
-check('…which tells a member it goes to Triage', !!dialog()?.querySelector('[data-testid="goes-to-triage"]'))
+check('…which tells a member it goes to Triage', await waitFor(() => !!field('Goes to', dialog()!)?.textContent?.includes('Triage')), field('Goes to', dialog()!)?.textContent ?? 'no field')
 
 reset()
 table('project_statuses').find((s) => s.id === 'st-ops-doing')!.column_id = null
@@ -210,12 +213,11 @@ check('…accepted work in the Worklog', !!list('Worklog')?.textContent?.include
   !!list('Worklog')?.textContent?.includes('Contact form'))
 check('…but not epics, sub-tasks, or what\'s planned', !list('Worklog')?.textContent?.includes('Launch the new site') &&
   !text().includes('Headline copy') && !list('Worklog')?.textContent?.includes('Hero banner'))
-check('…and Triage says what it is for', !!list('Triage')?.textContent?.includes('What members add lands here'))
+check('…and Triage says what it is for', !!list('Triage')?.textContent?.includes('What members propose lands here'))
 await click(button('Move WEB-5'))
 check('a member\'s row menu doesn\'t move it', !menuItems().includes('Board') && !menuItems().includes('Triage') && menuItems().includes('Add to epic…'),
   menuItems())
 await closeMenu()
-check('…nor offers Create issue in the Worklog', !button('Create issue', list('Worklog')!))
 await click(button('Propose an issue', list('Triage')!))
 await typeInto('New issue summary', 'Dark mode', list('Triage')!)
 await submit(labelled('New issue summary', list('Triage')!))
@@ -223,6 +225,12 @@ const proposed = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.ro
 check('a member proposes an issue to Triage', proposed?.title === 'Dark mode' && proposed.place === 'triage' && proposed.type_id === 't-story',
   JSON.stringify(proposed))
 check('…and it\'s listed there', !!list('Triage')?.textContent?.includes('Dark mode'))
+await click(button('Create issue', list('Worklog')!))
+await typeInto('New issue summary', 'Light mode', list('Worklog')!)
+await submit(labelled('New issue summary', list('Worklog')!))
+const added = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.rows[0]
+check('…or adds one straight to the Worklog', added?.title === 'Light mode' && added.place === 'worklog' &&
+  await waitFor(() => !!list('Worklog')?.textContent?.includes('Light mode')), JSON.stringify(added))
 
 // ---------------- the worklog, as an admin or manager ----------------
 reset()

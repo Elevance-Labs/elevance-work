@@ -158,6 +158,8 @@ function issue(n: number, project: 'WEB' | 'OPS', title: string, extra: Row = {}
     flag_reason: null,
     flagged_by: null,
     flagged_at: null,
+    active_since: null,
+    status_since: at('2026-10-15'),
     created_by: 'p-sara',
     created_at: at('2026-10-10'),
     updated_at: at('2026-10-15'),
@@ -417,6 +419,16 @@ function waitingStatus(row: Row, before: Row | null) {
   if (waits(row.place) || planned) row.status_id = firstTodo(row.project_id)
 }
 
+// issues_guard: on the Board, or in a cycle that has begun; and what its status age counts for.
+const isActive = (row: Row) => row.place === 'board' || (!!row.cycle_id && find('cycles', row.cycle_id)?.state !== 'upcoming')
+const statusShown = (row: Row) => (waits(row.place) && categoryOf(row.status_id) !== 'done' ? row.place : row.status_id)
+function stampAges(row: Row, before: Row) {
+  const now = new Date().toISOString()
+  if (statusShown(row) !== statusShown(before)) row.status_since = now
+  if (waits(row.place)) row.active_since = null
+  else if (!row.active_since && isActive(row)) row.active_since = now
+}
+
 // What the database's triggers fill in on insert.
 function insertDefaults(table: string, row: Row): Row {
   const now = new Date().toISOString()
@@ -445,6 +457,7 @@ function insertDefaults(table: string, row: Row): Row {
         ...(level === 'subtask' && parent ? { place: parent.place, cycle_id: parent.cycle_id } : {}),
       }
       waitingStatus(made, null)
+      Object.assign(made, { status_since: now, active_since: isActive(made) ? now : null })
       return made
     }
     case 'comments':
@@ -549,9 +562,13 @@ function updateEffects(table: string, row: Row, values: Row, before: Row) {
         const was = { ...c }
         Object.assign(c, { place: row.place, cycle_id: row.cycle_id })
         waitingStatus(c, was)
+        stampAges(c, was)
       }
     }
-    if ('place' in values || 'cycle_id' in values || 'status_id' in values) waitingStatus(row, before)
+    if ('place' in values || 'cycle_id' in values || 'status_id' in values) {
+      waitingStatus(row, before)
+      stampAges(row, before)
+    }
     row.updated_at = new Date().toISOString()
     // issues_guard: a flag stamps who and when; a new reason keeps them; removing it clears them.
     if ('flag_reason' in values) {

@@ -16,7 +16,7 @@ behaviour).
   and/or Cycles as features), **issues** (types by level, custom
   fields, links, watchers, history, flags: held up, with a reason, tinted
   everywhere listed; each in one **place**: triage, worklog, board or a
-  cycle, moved only by admins and managers; members propose to Triage),
+  cycle, moved only by admins and managers; members add to Triage or the Worklog),
   **worklog** (Triage above the Worklog, the open cycles between them; no status in either: where it waits is its status; accept / decline; quick filters; an Epics panel, E; rows selected and moved together),
   **board** (custom columns, each holding one or more statuses),
   **cycles** (Linear-style: back to back, a length per project, made and
@@ -66,12 +66,12 @@ behaviour).
 - **Project access is one function.** `role_in_project` (workspace admin → admin
   everywhere; else membership; open project → viewer; archived → viewer at
   most). Roles: admin (settings) › manager (releases; triage and placing
-  issues; naming cycles; removing others' work) › member (edits; proposes
-  to Triage) › viewer (reads, comments). Policies use `can_view_project` /
+  issues; naming cycles; removing others' work) › member (edits; adds
+  to Triage or the Worklog) › viewer (reads, comments). Policies use `can_view_project` /
   `can_edit_project` / `can_manage_project` / `can_admin_project` /
   `can_view_issue` / `can_edit_issue`. Never inline a new rule in a policy.
 - **Business rules live in triggers.** `issues_guard` numbers issues, fills
-  defaults, enforces the hierarchy, place (members add to Triage; only
+  defaults, enforces the hierarchy, place (members add to Triage, the default, or the Worklog; only
   managers move between places; sub-tasks follow; epics stay in Triage /
   Worklog; no pushing into a Board or Cycles that are off; reopening from a
   past cycle → worklog), status by place (open work in Triage / Worklog has
@@ -80,7 +80,9 @@ behaviour).
   done stays done; history says "Worklog" for it, `issue_status_label`),
   cycle, release and assignee rules, checks
   custom values (`issue_custom_clean`), stamps `resolved_at` and a flag's
-  who / when (a flag always has a reason).
+  who / when (a flag always has a reason), and an issue's ages
+  (`active_since`: on the Board or in a begun cycle, cleared when sent back;
+  `status_since`: its status, or where it waits).
   `issues_after_write` writes history, watchers, notifications and Chat calls,
   and posts a flag's change as a comment by the actor (whose own trigger
   notifies).
@@ -99,7 +101,8 @@ behaviour).
   own numbers, dates and people, may sit in a past cycle, and the
   after-write triggers write no history or watchers; `notify_people`,
   `chat_notify`, `workspace_chat_notify` and `call_function` send nothing.
-  Every other rule still applies.
+  Every other rule still applies. Afterwards an import runs
+  `issue_ages_from_history` (its issues' ages, from their history).
 - **A project feature turned off only hides it.** `disabled_features` hides
   a tab and its UI (Releases off: the issue's Release field, release widgets,
   release dates on calendars; Tests off: an issue's test cases); no data
@@ -286,11 +289,12 @@ behaviour).
 - `issues.ts` — select column lists, the client write shape, key parsing, ranks
   (`rankBetween` / `rankForIndex`; null → rerank), level and category helpers,
   label normalising, work that waits with no status (`isWaiting`, `statusLabel`;
-  show a status through `IssueBits`' `IssueStatus`), history in words (`HISTORY_FIELD_LABELS`,
+  show a status through `IssueBits`' `IssueStatus`), ages in days (`issueAge`, `statusAge`: open
+  work only; shown by `IssueBits`' `IssueAges` / `AgeMark`), history in words (`HISTORY_FIELD_LABELS`,
   `historyValue`, `activityLine`).
 - `filters.ts` — the filter model with its sort, group and columns, URL /
   saved-filter forms (custom fields as `cf.<id>`), `viewSearch` (a pinned
-  view's normalised address), date and number ranges, `applyFilter`
+  view's normalised address), date, number and age ranges, `applyFilter`
   (PostgREST query), CSV.
 - `issueList.ts` — the Issues page's columns, a value in words, grouping
   (`groupIssues`), what a filter keeps when its projects change (`withProjects`).
@@ -402,6 +406,7 @@ Full detail in `supabase/schema.sql`.
   `epic_id` (a computed column, a function: its epic, through a sub-task's parent); `place`
   (triage / worklog / board / cycle) and `cycle_id` (set iff in a cycle);
   `flag_reason` (null: not flagged; `flagged_by` / `flagged_at` stamped);
+  `active_since` / `status_since` (its ages; stamped, never client-writable);
   `issue_events` — field-by-field history (names copied in);
   `issue_links`, `issue_watchers`, `comments`, `comment_reactions` (thumbs
   up / down, one per person per comment; anyone who reads the issue; only

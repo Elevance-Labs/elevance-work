@@ -1,4 +1,4 @@
-import { PLACE_LABELS, PRIORITY_LABELS, formatDate } from './constants'
+import { PLACE_LABELS, PRIORITY_LABELS, daysBetween, formatDate, isoDate, todayIso } from './constants'
 import type { Issue, IssueLevel, IssuePlace, IssuePriority, IssueType, ProjectStatus, StatusCategory } from './types'
 
 // What lists, boards and the worklog select. The description is only read by
@@ -6,7 +6,7 @@ import type { Issue, IssueLevel, IssuePlace, IssuePriority, IssueType, ProjectSt
 export const ISSUE_COLUMNS =
   'id, project_id, number, key, type_id, status_id, title, priority, assignee_id, reporter_id, parent_id, ' +
   'place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom, resolved_at, created_at, updated_at, ' +
-  'flag_reason, flagged_by, flagged_at'
+  'flag_reason, flagged_by, flagged_at, active_since, status_since'
 export const ISSUE_DETAIL_COLUMNS = `${ISSUE_COLUMNS}, description, created_by`
 
 // The columns a client may write (the grant lists in the schema).
@@ -88,6 +88,22 @@ export const isWaiting = (issue: Pick<Issue, 'place'>, status: Pick<ProjectStatu
 /** An issue's status in words: its own, or where it waits. */
 export const statusLabel = (issue: Pick<Issue, 'place'>, status: ProjectStatus | undefined) =>
   isWaiting(issue, status) ? PLACE_LABELS[issue.place] : status?.name ?? ''
+
+const daysSince = (at: string, today: string) => Math.max(0, daysBetween(isoDate(new Date(at)), today))
+
+/**
+ * How many days the issue has been on the Board or in cycles that had begun,
+ * by the viewer's own days. Null before that, when sent back to wait, and once it's done.
+ */
+export const issueAge = (i: Pick<Issue, 'active_since' | 'resolved_at'>, today = todayIso()) =>
+  i.active_since && !i.resolved_at ? daysSince(i.active_since, today) : null
+
+/** How many days it has had its status, or waited in Triage or the Worklog. Null once it's done. */
+export const statusAge = (i: Pick<Issue, 'status_since' | 'resolved_at'>, today = todayIso()) =>
+  i.resolved_at ? null : daysSince(i.status_since, today)
+
+/** An age in words: "Today", "1 day", "12 days"; '' for none. */
+export const formatAge = (days: number | null) => (days === null ? '' : days === 0 ? 'Today' : `${days} day${days === 1 ? '' : 's'}`)
 
 /** Which issues may be the parent of an issue of this level (mirror of issues_guard). */
 export function parentLevelFor(level: IssueLevel): IssueLevel | null {

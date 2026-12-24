@@ -35,8 +35,8 @@ select t.eq('a project with cycles off has none', (select count(*) from public.c
 select t.login('sara');
 select t.new_issue('WEB', 'Proposed', 'Story', '{"story_points": 3}');                -- WEB-1
 select t.eq('what a member adds waits in Triage', (select place from public.issues where key = 'WEB-1'), 'triage'::public.issue_place);
-select t.throws('a member can''t add to the worklog',
-  $$select t.new_issue('WEB', 'x', 'Task', '{"place": "worklog"}')$$, '42501');
+select t.throws('a member can''t add to the Board',
+  $$select t.new_issue('WEB', 'x', 'Task', '{"place": "board"}')$$, '42501');
 select t.throws('…nor straight into a cycle',
   $$select t.new_issue('WEB', 'x', 'Task', jsonb_build_object('cycle_id', t.cycle('WEB', 'current')))$$, '42501');
 select t.throws('…nor take it out of Triage',
@@ -222,3 +222,17 @@ select t.ok('a member still sets an issue''s release',
   t.rows($$update public.issues set release_id = null where key = 'WEB-2'$$) = 1);
 select t.eq('a member can''t delete a release',
   t.rows($$delete from public.releases where name = 'v1.0'$$), 0::bigint);
+
+-- ---------------- members add to the Worklog too ----------------
+select t.login('sara');
+select t.new_issue('WEB', 'Straight in', 'Task', '{"place": "worklog"}');
+select t.eq('a member adds to the Worklog when they say so',
+  (select place::text from public.issues where title = 'Straight in'), 'worklog');
+select t.throws('…but doesn''t plan it from there',
+  $$update public.issues set place = 'board' where title = 'Straight in'$$, '42501');
+select t.throws('…nor send it back to Triage',
+  $$update public.issues set place = 'triage' where title = 'Straight in'$$, '42501');
+select t.throws('…nor add it there closed',
+  $$select t.new_issue('WEB', 'x', 'Task', jsonb_build_object('place', 'worklog', 'status_id', t.status('WEB', 'Done')))$$, '42501');
+select t.login('omar');
+select t.throws('a viewer adds nothing', $$select t.new_issue('WEB', 'x', 'Task', '{"place": "worklog"}')$$, '42501');

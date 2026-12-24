@@ -24,7 +24,7 @@ export const can = {
   comment: (role: ProjectRole | null) => role !== null,
   /** A thumbs up or down on a comment: whoever may comment. */
   react: (role: ProjectRole | null) => role !== null,
-  /** Move issues between Triage, the Worklog, the Board and cycles; add them outside Triage (issues_guard). */
+  /** Move issues between Triage, the Worklog, the Board and cycles; add them to the Board or a cycle (issues_guard). */
   planIssues: manages,
   /** Name a cycle and set its goal. */
   editCycles: manages,

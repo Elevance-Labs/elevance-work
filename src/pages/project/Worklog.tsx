@@ -3,8 +3,8 @@
 // when Cycles are on (their open issues), each in rank order. Admins and managers accept or
 // decline what's in Triage, order the worklog, and push issues on to the
 // Board or a cycle, by dragging, each row's menu, or a selection's bar;
-// everyone who edits proposes issues to Triage (issues_guard puts them
-// there). Quick filters narrow every list; the Epics panel (as Jira's)
+// everyone who edits proposes issues to Triage or adds them to the Worklog
+// (issues_guard). Quick filters narrow every list; the Epics panel (as Jira's)
 // filters by epic, and a row joins an epic by its chip, its menu, or being
 // dropped on the epic in the panel. A click opens a row; rows can be
 // selected (checkbox, Cmd/Ctrl or Shift-click) and moved together.
@@ -520,7 +520,7 @@ export default function Worklog() {
     const empty = rows.length
       ? visible.length ? '' : 'No issues here match the filters.'
       : triage
-        ? 'Nothing waiting. What members add lands here for an admin or manager to accept.'
+        ? 'Nothing waiting. What members propose lands here for an admin or manager to accept.'
         : cycle
           ? done ? 'Everything in this cycle is done.' : `Nothing planned yet.${plans ? ' Drag issues here.' : ''}`
           : 'The worklog is empty.'
@@ -564,7 +564,7 @@ export default function Worklog() {
                 ))}
               </DropList>
             </SortableContext>
-            {(triage ? canEdit : plans) && (
+            {(cycle ? plans : canEdit) && (
               <QuickCreate label={triage ? 'Propose an issue' : 'Create issue'} onCreate={(title, typeId) => quickCreate(list, title, typeId)} />
             )}
           </>

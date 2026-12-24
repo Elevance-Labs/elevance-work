@@ -70,7 +70,7 @@ import { fieldsFor } from '../../lib/fields'
 import DocsList from '../DocsList'
 import TodoList from '../TodoList'
 import { useLayout } from '../layoutContext'
-import { ProjectAvatar, TypeIcon } from '../IssueBits'
+import { IssueAges, ProjectAvatar, TypeIcon } from '../IssueBits'
 import { IssuePicker, LabelsInput, PersonPicker, PrioritySelect, StatusSelect } from '../pickers'
 import { RichTextEditor } from '../RichText'
 import { RichTextView } from '../RichTextView'
@@ -714,6 +714,13 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       disabled={!editable} onChange={(id) => save({ status_id: id })} />
   )
 
+  const statusBlock = (
+    <Box>
+      {statusField}
+      <IssueAges issue={issue} />
+    </Box>
+  )
+
   // How long the issue's release has: whoever works on it sees the days left.
   // With Releases off for the project the field is hidden; its value stays.
   const releasesOn = featureOn(project, 'releases')
@@ -929,7 +936,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         {titleBlock}
         {quickAddBar}
       </Box>
-      {statusField}
+      {statusBlock}
       {descriptionBlock}
       {sections}
       <Section title="Details">
@@ -1011,7 +1018,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
           </Grid>
           <Grid size={4}>
             <Stack spacing={2} sx={{ position: 'sticky', top: panelScroll ? 72 : 0 }}>
-              {statusField}
+              {statusBlock}
               {fieldsGrid}
               <Divider />
               {stamps}

@@ -79,6 +79,41 @@ await click(chip('Project'))
 await click(option('Operations'))
 check('…narrowed with the project', await waitFor(() => query().get('statuses') === 'st-ops-todo' && query().get('projects') === 'pr-ops'), location.search)
 
+// ---------------- ages ----------------
+// WEB-2 has been in cycles for a week, two days of it in progress; WEB-5 has waited in the Worklog for thirty.
+const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+function ages() {
+  for (const i of table('issues')) Object.assign(i, { status_since: ago(1), active_since: null })
+  Object.assign(table('issues').find((i) => i.id === 'i-web-2')!, { status_since: ago(2), active_since: ago(7) })
+  Object.assign(table('issues').find((i) => i.id === 'i-web-3')!, { status_since: ago(40), active_since: ago(40) })
+  Object.assign(table('issues').find((i) => i.id === 'i-web-5')!, { status_since: ago(30) })
+}
+reset()
+ages()
+signInAs(PEOPLE.member)
+await mountApp('/issues?columns=status,age,statusAge')
+const row = (key: string) => [...document.querySelectorAll(`[data-issue="${key}"] td`)].slice(3).map((c) => c.textContent).join('|')
+check('ages are columns, beside the status', await waitFor(() => headers() === 'Key,Summary,Status,Age in status,Age' && !!row('WEB-2')), headers())
+check('…in days: in its status, and since its first cycle', row('WEB-2').endsWith('|2 days|7 days'), row('WEB-2'))
+check('…no age for what was never planned, neither for what’s done', row('WEB-5') === 'Worklog|30 days|—' && row('WEB-3').endsWith('|—|—'), `${row('WEB-5')} ${row('WEB-3')}`)
+await more('Age in status')
+await click(option('14+ days'))
+check('…and filters: longest in a status, open work only', await waitFor(() => query().get('statusAge') === '14..' && listed() === 'WEB-5') &&
+  chip('Age in status')?.textContent === 'Age in status: 14+ days', location.search + listed())
+await new Promise((r) => setTimeout(r, 500))
+check('…which stays chosen', query().get('statusAge') === '14..', location.search)
+await type('At least (days)', '2')
+await type('At most (days)', '3')
+check('…or a range', await waitFor(() => query().get('statusAge') === '2..3' && listed() === 'WEB-2'), location.search + listed())
+await closePopover()
+await click(button('Clear'))
+await more('Age')
+await click(option('7+ days'))
+check('how long since its first cycle', await waitFor(() => query().get('age') === '7..' && listed() === 'WEB-2'), location.search + listed())
+await click(option('No age yet'))
+check('…or not in one yet', await waitFor(() => query().get('age') === 'none' && listed().includes('WEB-5') && !listed().includes('WEB-2')), location.search + listed())
+await closePopover()
+
 // ---------------- custom fields ----------------
 reset()
 customFields()

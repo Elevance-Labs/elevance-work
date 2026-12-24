@@ -9,14 +9,14 @@ import CancelIcon from '@mui/icons-material/Cancel'
 import { useMe } from '../../auth/AuthProvider'
 import { CATEGORY_LABELS, PLACE_LABELS, PRIORITIES, PRIORITY_LABELS } from '../../lib/constants'
 import { cycleLabel } from '../../lib/cycles'
-import { NONE, NO_VALUE, customKey, dateLabel, numberLabel, type DateChoice, type IssueFilter } from '../../lib/filters'
+import { NONE, NO_VALUE, ageLabel, customKey, dateLabel, numberLabel, type DateChoice, type IssueFilter } from '../../lib/filters'
 import { withProjects, type ListLookups } from '../../lib/issueList'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Field, IssuePlace, ProjectFeature, StatusCategory } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { PersonAvatar } from '../common'
 import { PriorityIcon, TypeIcon } from '../IssueBits'
-import { DateEditor, LabelsEditor, NumberEditor, OptionList, ParentsEditor, TextEditor, type Option } from './editors'
+import { AgeEditor, DateEditor, LabelsEditor, NumberEditor, OptionList, ParentsEditor, TextEditor, type Option } from './editors'
 
 /** Changes the filter from however it stands by then (clicks can outrun the address). */
 export type SetFilter = (next: (f: IssueFilter) => Partial<IssueFilter>) => void
@@ -24,7 +24,7 @@ export type SetFilter = (next: (f: IssueFilter) => Partial<IssueFilter>) => void
 interface FilterField {
   key: string
   label: string
-  kind: 'options' | 'single' | 'date' | 'number' | 'text' | 'labels' | 'parents'
+  kind: 'options' | 'single' | 'date' | 'number' | 'age' | 'text' | 'labels' | 'parents'
   options?: Option[]
   dates?: DateChoice[]
   // "Nothing there", for a number or words.
@@ -37,7 +37,7 @@ interface FilterField {
 }
 
 type ListKey = { [K in keyof IssueFilter]: IssueFilter[K] extends string[] ? K : never }[keyof IssueFilter]
-type SpecKey = 'created' | 'updated' | 'resolved' | 'start' | 'due' | 'points' | 'flagged'
+type SpecKey = 'created' | 'updated' | 'resolved' | 'start' | 'due' | 'points' | 'age' | 'statusAge' | 'flagged'
 
 const list = (key: ListKey) => ({
   key,
@@ -63,6 +63,9 @@ const AHEAD: DateChoice[] = [
   { value: 'week', label: 'In the next 7 days' },
   { value: 'month', label: 'In the next 30 days' },
 ]
+
+const AGES: DateChoice[] = ['3..', '7..', '14..', '30..'].map((value) => ({ value, label: ageLabel(value, '') }))
+const NO_AGE = 'No age yet'
 
 function customField(field: Field, group: string, people: Option[]): FilterField {
   const none: Option = { value: NO_VALUE, label: 'No value' }
@@ -172,6 +175,8 @@ export default function FilterBar({ filter, setFilter, look, ready, labels, chil
       { ...spec('created'), label: 'Created', kind: 'date', dates: PAST },
       { ...spec('updated'), label: 'Updated', kind: 'date', dates: PAST },
       { ...spec('resolved'), label: 'Resolved', kind: 'date', dates: PAST },
+      { ...spec('statusAge'), label: 'Age in status', kind: 'age', dates: AGES },
+      { ...spec('age'), label: 'Age', kind: 'age', dates: [...AGES, { value: NONE, label: NO_AGE }] },
       { key: 'resolution', label: 'Resolution', kind: 'single', options: [{ value: 'unresolved', label: 'Unresolved' }, { value: 'resolved', label: 'Resolved' }],
         get: (f) => (f.resolution === 'any' ? [] : [f.resolution]), set: (_, v) => ({ resolution: (v[0] ?? 'any') as IssueFilter['resolution'] }) },
       { ...spec('flagged'), label: 'Flagged', kind: 'single', options: [{ value: 'yes', label: 'Flagged' }, { value: 'no', label: 'Not flagged' }] },
@@ -190,6 +195,7 @@ export default function FilterBar({ filter, setFilter, look, ready, labels, chil
     const v = d.get(filter)
     if (d.kind === 'date' && v[0] !== d.none) return dateLabel(v[0], d.dates!)
     if (d.kind === 'number') return v[0] === d.none ? d.empty! : numberLabel(v[0], d.empty!)
+    if (d.kind === 'age') return ageLabel(v[0], NO_AGE)
     if (d.kind === 'text') return v[0] === d.none ? d.empty! : v[0]
     if (d.kind === 'labels') return v.length === 1 ? v[0] : String(v.length)
     if (d.kind === 'parents') return v.length === 1 ? look.parents.get(v[0])?.key ?? '1' : String(v.length)
@@ -221,6 +227,7 @@ export default function FilterBar({ filter, setFilter, look, ready, labels, chil
       case 'options': return <OptionList {...props} options={d.options!} />
       case 'single': return <OptionList {...props} options={d.options!} mark="radio" />
       case 'date': return <DateEditor {...props} choices={d.dates!} />
+      case 'age': return <AgeEditor {...props} choices={d.dates!} />
       case 'number': return <NumberEditor {...props} empty={d.empty!} none={d.none} />
       case 'text': return <TextEditor {...props} empty={d.empty!} none={d.none!} />
       case 'labels': return <LabelsEditor {...props} suggestions={labels} />

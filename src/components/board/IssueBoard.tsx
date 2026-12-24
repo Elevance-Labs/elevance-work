@@ -29,7 +29,7 @@ import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined'
 import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
-import { addDays, errorMessage, todayIso } from '../../lib/constants'
+import { addDays, errorMessage, nowIso, todayIso } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, rankForIndex, sumPoints } from '../../lib/issues'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
@@ -226,7 +226,9 @@ export default function IssueBoard({
 
   async function save(issue: Issue, patch: Partial<Issue>) {
     const before = issues
-    setIssues((rows) => rows && rows.map((r) => (r.id === issue.id ? { ...r, ...patch } : r)))
+    // A new status starts its age again (issues_guard).
+    const shown = patch.status_id && patch.status_id !== issue.status_id ? { ...patch, status_since: nowIso() } : patch
+    setIssues((rows) => rows && rows.map((r) => (r.id === issue.id ? { ...r, ...shown } : r)))
     setError(null)
     const { error: e } = await supabase.from('issues').update(patch).eq('id', issue.id)
     if (e) {

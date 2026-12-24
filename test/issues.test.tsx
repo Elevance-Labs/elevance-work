@@ -34,7 +34,7 @@ await settleLazy()
 await choose('Project', 'Website (WEB)')
 await type('Summary', 'Planned straight in')
 check('an admin chooses where it goes, the worklog to start with', await waitFor(() => !!field('Goes to', dialog()!)) &&
-  !dialog()?.querySelector('[data-testid="goes-to-triage"]'))
+  !!field('Goes to', dialog()!)?.textContent?.includes('Worklog'))
 await choose('Goes to', 'Cycle 1 (current)')
 await click(button('Create', dialog()!))
 check('…into the current cycle', lastInsert('issues')?.place === 'cycle' && lastInsert('issues')?.cycle_id === 'cy-1', JSON.stringify(lastInsert('issues')))
@@ -69,12 +69,16 @@ await type('Summary', 'Cookie banner')
 await write('Description', '<p>Needed for <strong>GDPR</strong></p>')
 await choose('Type', 'Bug')
 await choose('Priority', 'High')
-check('a member isn\'t asked where it goes: it goes to Triage', !field('Goes to', dialog()!) &&
-  !!dialog()?.querySelector('[data-testid="goes-to-triage"]'))
+check('a member\'s goes to Triage to start with', !!field('Goes to', dialog()!)?.textContent?.includes('Triage') &&
+  !!field('Goes to', dialog()!)?.textContent?.includes('admins and managers to accept'), field('Goes to', dialog()!)?.textContent ?? 'no field')
+field('Goes to', dialog()!)?.querySelector('[role="combobox"]')?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+await waitFor(() => options().length > 0)
+check('…or the Worklog, not the Board or a cycle', options().map((o) => o.textContent).join() === 'Triage,Worklog', options().map((o) => o.textContent).join())
+await click(options().find((o) => o.textContent === 'Triage')!)
 await click(button('Create', dialog()!))
 const created = lastInsert('issues')
 check('the issue is inserted with what was entered', created?.title === 'Cookie banner' && created.type_id === 't-bug' &&
-  created.priority === 'high' && !('place' in created) && String(created.description).includes('<strong>GDPR</strong>'),
+  created.priority === 'high' && created.place === 'triage' && String(created.description).includes('<strong>GDPR</strong>'),
   JSON.stringify(created))
 check('…and lands in Triage', table('issues').find((i) => i.title === 'Cookie banner')?.place === 'triage')
 check('…in the project chosen', created?.project_id === 'pr-web', String(created?.project_id))

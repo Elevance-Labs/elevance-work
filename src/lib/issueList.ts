@@ -3,7 +3,7 @@
 // out in. Which columns and grouping are part of the filter (lib/filters).
 import { PLACE_LABELS, PRIORITIES, PRIORITY_LABELS, formatDate, formatPoints } from './constants'
 import { NO_COLUMNS, customId, customKey, type IssueFilter } from './filters'
-import { isWaiting, statusLabel, sumPoints } from './issues'
+import { formatAge, isWaiting, issueAge, statusAge, statusLabel, sumPoints } from './issues'
 import { isEmptyValue } from './fields'
 import type { Cycle, Field, Issue, IssueType, ListedIssue, Profile, Project, ProjectStatus, Release } from './types'
 
@@ -55,6 +55,8 @@ export function withProjects(f: IssueFilter, projects: string[], look: ListLooku
 export const COLUMN_LABELS = {
   project: 'Project',
   status: 'Status',
+  statusAge: 'Age in status',
+  age: 'Age',
   assignee: 'Assignee',
   reporter: 'Reporter',
   priority: 'Priority',
@@ -119,6 +121,8 @@ export function columnText(column: string, i: ListedIssue, look: ListLookups): s
   switch (column as BuiltInColumn) {
     case 'project': return look.projectById(i.project_id)?.name ?? ''
     case 'status': return statusLabel(i, look.statusById(i.status_id))
+    case 'statusAge': return formatAge(statusAge(i))
+    case 'age': return formatAge(issueAge(i))
     case 'assignee': return look.profileById(i.assignee_id)?.full_name ?? ''
     case 'reporter': return look.profileById(i.reporter_id)?.full_name ?? ''
     case 'priority': return PRIORITY_LABELS[i.priority]

@@ -106,6 +106,29 @@ export function NumberEditor({ empty, none = NONE, value, onChange }: { empty: s
   )
 }
 
+/** An age in days: one of the usual ones, or a range. */
+export function AgeEditor({ label, choices, value, onChange }: { label: string; choices: DateChoice[]; value: string[]; onChange: Change }) {
+  const range = (spec: string) => (spec === NONE ? '' : spec)
+  const [draft, setDraft] = useDraft(range(value[0] ?? ''), (v) => onChange(() => (numberBounds(v) ? [v] : [])), true)
+  const [min, max] = rangeEnds(draft)
+  return (
+    <Box>
+      <OptionList label={label} options={choices} value={value} mark="radio"
+        onChange={(next) => {
+          const chosen = next(value)
+          setDraft(range(chosen[0] ?? ''))
+          onChange(() => chosen)
+        }} />
+      <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1.5, pt: 0.5 }}>
+        <TextField size="small" type="number" label="At least (days)" value={min} onChange={(e) => setDraft(rangeSpec(e.target.value, max))}
+          slotProps={{ htmlInput: { min: 0 } }} />
+        <TextField size="small" type="number" label="At most (days)" value={max} onChange={(e) => setDraft(rangeSpec(min, e.target.value))}
+          slotProps={{ htmlInput: { min: 0 } }} />
+      </Stack>
+    </Box>
+  )
+}
+
 export function TextEditor({ label, empty, none, value, onChange }: { label: string; empty: string; none: string; value: string[]; onChange: Change }) {
   const isNone = value[0] === none
   const [draft, setDraft] = useDraft(isNone ? '' : value[0] ?? '', (v) => onChange(() => (v.trim() ? [v] : [])), true)

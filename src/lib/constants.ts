@@ -34,7 +34,7 @@ export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
 export const PROJECT_ROLE_HELP: Record<ProjectRole, string> = {
   admin: 'Everything a manager can, plus settings, people and workflow',
   manager: 'Everything a member can, plus triage, planning (worklog, board, cycles), releases and deleting issues',
-  member: 'Proposes issues to Triage, adds sub-tasks, and works the board and cycles',
+  member: 'Adds issues to Triage or the worklog, and sub-tasks, and works the board and cycles',
   viewer: 'Reads, comments and watches',
 }
 

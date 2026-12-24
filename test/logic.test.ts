@@ -12,10 +12,10 @@ const widgetsLib = await import('../src/lib/widgets')
 const features = await import('../src/lib/projectFeatures')
 const { timelineRows } = await import('../src/lib/timeline')
 const { monthGrid, calendarItems, datedWithin, currentMeeting, itemsOn, weekStart, weekDays, weekLabel, timedBlocks } = await import('../src/lib/calendar')
-const { EMPTY_FILTER, applyFilter, filterFromSearch, filterToSearch, filterToQuery, filterFromQuery, issuesToCsv, dateBounds, numberBounds, isEmptyFilter } =
+const { EMPTY_FILTER, applyFilter, filterFromSearch, filterToSearch, filterToQuery, filterFromQuery, issuesToCsv, dateBounds, numberBounds, ageLabel, isEmptyFilter } =
   await import('../src/lib/filters')
 const listLib = await import('../src/lib/issueList')
-const { rankBetween, rankForIndex, parseIssueKey, normaliseLabels, activityLine } = await import('../src/lib/issues')
+const { rankBetween, rankForIndex, parseIssueKey, normaliseLabels, activityLine, issueAge, statusAge, formatAge } = await import('../src/lib/issues')
 const { docTypeFromUrl, embedUrl } = await import('../src/lib/googleDocs')
 const { storageName } = await import('../src/lib/attachments')
 const { sanitizeHtml, mentionedIds, isBlankHtml } = await import('../src/lib/richText')
@@ -50,7 +50,8 @@ const issue = (id: string, extra: Partial<Issue> = {}): Issue => ({
   id, project_id: 'p', number: 1, key: id.toUpperCase(), type_id: 't', status_id: 'todo', title: id, priority: 'medium',
   assignee_id: null, reporter_id: null, parent_id: null, place: 'worklog', cycle_id: null, release_id: null, story_points: null, start_date: null,
   due_date: null, labels: [], rank: 1, custom: {}, resolved_at: null, created_at: '2026-10-01T09:00:00', updated_at: '2026-10-01T09:00:00',
-  flag_reason: null, flagged_by: null, flagged_at: null, ...extra,
+  flag_reason: null, flagged_by: null, flagged_at: null,
+  active_since: null, status_since: '2026-10-01T09:00:00', ...extra,
 })
 let eid = 0
 const ev = (issue_id: string, field: string, at: string, from: string | null, to: string | null, extra: Partial<IssueEvent> = {}): IssueEvent => ({
@@ -215,6 +216,23 @@ check('…instants by the viewer’s own days, the last one included', asked({ c
 check('…and one that makes no sense is any', asked({ created: 'soon', due: '..', points: 'many' }) === '' && dateBounds('..', '2026-10-21') === null)
 check('effort: a range or none', asked({ points: '2..5' }) === 'gte("story_points",2) lte("story_points",5)' && asked({ points: 'none' }) === 'is("story_points",null)' &&
   numberBounds('..0.5')?.max === 0.5, calls)
+
+{
+  const midnight = (day: string) => JSON.stringify(new Date(`${day}T00:00:00`).toISOString())
+  check('an age: open work, counted back by the viewer’s own days', asked({ statusAge: '7..' }) ===
+    `is("resolved_at",null) lt("status_since",${midnight('2026-10-15')})`, calls)
+  check('…between two', asked({ age: '3..7' }) ===
+    `is("resolved_at",null) gte("active_since",${midnight('2026-10-14')}) lt("active_since",${midnight('2026-10-19')})`, calls)
+  check('…none yet', asked({ age: 'none' }) === 'is("resolved_at",null) is("active_since",null)', calls)
+  check('…and one that makes no sense is any', asked({ age: 'old', statusAge: '..' }) === '')
+  check('…however long is asked', asked({ age: '99999999999..' }).includes('lt("active_since"'), calls)
+  check('an age filter in words', ['7..', '..3', '2..5', '4..4', 'none'].map((s) => ageLabel(s, 'No age yet')).join() === '7+ days,Up to 3 days,2 – 5 days,4 days,No age yet')
+  const aged = issue('a', { active_since: '2026-10-09T23:59:00', status_since: '2026-10-20T23:59:00' })
+  check('an issue’s ages, in calendar days', issueAge(aged, '2026-10-21') === 12 && statusAge(aged, '2026-10-21') === 1)
+  check('…none before it’s on the Board or in a cycle, nor once done', issueAge({ ...aged, active_since: null }) === null &&
+    issueAge({ ...aged, resolved_at: '2026-10-21T00:00:00' }) === null && statusAge({ ...aged, resolved_at: '2026-10-21T00:00:00' }) === null)
+  check('…in words', [null, 0, 1, 12].map(formatAge).join() === ',Today,1 day,12 days')
+}
 
 const customField = (id: string, kind: Field['kind'], extra: Partial<Field> = {}): Field =>
   ({ id, project_id: 'p', name: id, kind, options: [], issue_type_ids: null, required: false, position: 0, ...extra })

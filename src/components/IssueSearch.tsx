@@ -10,7 +10,7 @@ import SearchIcon from '@mui/icons-material/Search'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errorMessage } from '../lib/constants'
-import { ISSUE_COLUMNS } from '../lib/issues'
+import { ISSUE_COLUMNS, issueAge, statusAge } from '../lib/issues'
 import {
   EMPTY_FILTER,
   applyFilter,
@@ -153,6 +153,8 @@ export default function IssueSearch() {
         Summary: i.title,
         Type: look.typeById(i.type_id)?.name ?? '',
         ...Object.fromEntries(Object.entries(COLUMN_LABELS).map(([c, label]) => [label, columnText(c, i, look)])),
+        [COLUMN_LABELS.statusAge]: statusAge(i),
+        [COLUMN_LABELS.age]: issueAge(i),
         Effort: i.story_points,
         Start: i.start_date,
         Due: i.due_date,

@@ -51,6 +51,10 @@ export interface IssueFilter {
   due: string
   // Effort: `min..max`, either end open, or 'none'.
   points: string
+  // Days on the Board or in cycles, and in its status:
+  // `min..max`; for the first also 'none' (not there yet). Open work only.
+  age: string
+  statusAge: string
   // Flagged ('yes') or not ('no'); '' either.
   flagged: '' | 'yes' | 'no'
   // Custom fields by id. Options, people and 'yes' / 'no' are lists; words, a
@@ -85,6 +89,8 @@ export const EMPTY_FILTER: IssueFilter = {
   start: '',
   due: '',
   points: '',
+  age: '',
+  statusAge: '',
   flagged: '',
   custom: {},
   sort: 'updated',
@@ -97,7 +103,7 @@ const LIST_KEYS = [
   'epics', 'parents', 'labels', 'columns',
 ] as const
 const TEXT_KEYS = [
-  'text', 'resolution', 'created', 'updated', 'resolved', 'start', 'due', 'points', 'flagged', 'sort', 'group',
+  'text', 'resolution', 'created', 'updated', 'resolved', 'start', 'due', 'points', 'age', 'statusAge', 'flagged', 'sort', 'group',
 ] as const
 /** What decides how the list looks, not which issues are in it. */
 export const VIEW_KEYS: (keyof IssueFilter)[] = ['sort', 'group', 'columns']
@@ -262,6 +268,15 @@ export function numberLabel(spec: string, empty: string) {
   return b.min !== undefined ? `${b.min} or more` : `${b.max} or less`
 }
 
+/** An age filter in words, in days. */
+export function ageLabel(spec: string, empty: string) {
+  const b = numberBounds(spec)
+  if (!b) return spec
+  if (b.none) return empty
+  if (b.max === undefined) return `${b.min}+ days`
+  return b.min === undefined ? `Up to ${b.max} days` : b.min === b.max ? `${b.min} days` : `${b.min} – ${b.max} days`
+}
+
 // The part of a PostgREST query builder this uses (and the test mock provides).
 export interface FilterableQuery<Q> {
   in(column: string, values: readonly unknown[]): Q
@@ -311,6 +326,16 @@ function instantWithin<Q extends FilterableQuery<Q>>(q: Q, column: string, spec:
   if (b.from) out = out.gte(column, midnight(b.from))
   if (b.to && b.to < today) out = out.lt(column, midnight(addDays(b.to, 1)))
   return out
+}
+
+/** Open work whose age, counted from an instant, is in a range of days (lib/issues says how it's counted). */
+function agedWithin<Q extends FilterableQuery<Q>>(q: Q, column: string, spec: string, today: string): Q {
+  const b = numberBounds(spec)
+  if (!b) return q
+  const open = q.is('resolved_at', null)
+  if (b.none) return open.is(column, null)
+  const ago = (days: number | undefined) => (days === undefined ? '' : addDays(today, -Math.min(Math.max(days, 0), 36500)))
+  return instantWithin(open, column, rangeSpec(ago(b.max), ago(b.min)), today)
 }
 
 // A value inside an or(…): quoted, so its commas, dots and brackets are its own.
@@ -418,6 +443,8 @@ export function applyFilter<Q extends FilterableQuery<Q>>(query: Q, filter: Issu
   if (points?.none) q = q.is('story_points', null)
   if (points?.min !== undefined) q = q.gte('story_points', points.min)
   if (points?.max !== undefined) q = q.lte('story_points', points.max)
+  q = agedWithin(q, 'active_since', filter.age, today)
+  q = agedWithin(q, 'status_since', filter.statusAge, today)
   if (filter.flagged === 'yes') q = q.not('flag_reason', 'is', null)
   if (filter.flagged === 'no') q = q.is('flag_reason', null)
 
