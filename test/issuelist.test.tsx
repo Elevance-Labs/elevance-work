@@ -133,22 +133,25 @@ check('a field deleted since is ignored, and can be cleared', await waitFor(() =
 
 // ---------------- grouping and columns ----------------
 await mountApp('/issues')
-await pickSelect('Group by', 'Assignee')
-check('grouped by assignee, with counts and effort, unassigned last', await waitFor(() => query().get('group') === 'assignee' &&
-  groups() === 'Amna Khan1 issue | Sara Iqbal3 issues · 8 effort | Unassigned4 issues · 3 effort'), groups())
-await click(document.querySelector('[data-group="Unassigned"]'))
+await pickSelect('Group by', 'Owner')
+check('grouped by owner, with counts and effort, no owner last', await waitFor(() => query().get('group') === 'assignee' &&
+  groups() === 'Amna Khan1 issue | Sara Iqbal3 issues · 8 effort | No owner4 issues · 3 effort'), groups())
+await click(document.querySelector('[data-group="No owner"]'))
 check('a group folds away', await waitFor(() => listed() === 'OPS-1,WEB-2,WEB-4,WEB-5'), listed())
 await pickSelect('Group by', 'Severity')
 check('grouped by a custom field, in its options’ order', await waitFor(() => groups() === 'Low1 issue · 1 effort | High, really1 issue · 3 effort | No Severity6 issues · 7 effort'), groups())
 await pickSelect('Group by', 'No grouping')
 check('…and back to a plain list', await waitFor(() => !groups() && !query().has('group')), groups())
 
-check('the usual columns', headers() === 'Key,Summary,Project,Status,Assignee,Priority,Effort,Due,Updated', headers())
+check('the usual columns', headers() === 'Key,Summary,Project,Status,Owner,Priority,Effort,Due,Updated', headers())
 await click(button('Columns'))
 for (const c of ['Project', 'Effort', 'Due', 'Updated', 'Epic', 'Severity']) await click(option(c))
-check('columns are chosen, custom fields too', await waitFor(() => headers() === 'Key,Summary,Status,Assignee,Priority,Epic,Severity'), headers())
+check('columns are chosen, custom fields too', await waitFor(() => headers() === 'Key,Summary,Status,Owner,Priority,Epic,Severity'), headers())
 check('…and shown', document.querySelector('[data-issue="WEB-4"]')?.textContent?.includes('Launch the new site') &&
   document.querySelector('[data-issue="WEB-5"]')?.textContent?.includes('High, really'), document.querySelector('[data-issue="WEB-5"]')?.textContent)
+table('issues').find((i) => i.id === 'i-web-2')!.coassignee_ids = ['p-amna']
+await click(option('Assignees'))
+check('assignees have a column of their own', await waitFor(() => headers() === 'Key,Summary,Status,Owner,Assignees,Priority,Epic,Severity'), headers())
 await click(button('Usual columns'))
 check('…and put back', await waitFor(() => headers().includes('Updated') && !query().has('columns')), headers())
 const cells = (key: string) => [...document.querySelectorAll(`[data-issue="${key}"] td`)].map((c) => c.textContent)

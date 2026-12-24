@@ -14,7 +14,7 @@ import { emitIssueChange } from '../workspace/issueEvents'
 import { FormDialog } from './common'
 import { CustomFieldInput } from './CustomFields'
 import { fieldsFor, missingRequired } from '../lib/fields'
-import { IssuePicker, LabelsInput, PersonPicker, PrioritySelect, TypeSelect } from './pickers'
+import { IssuePicker, LabelsInput, PeoplePicker, PersonPicker, PrioritySelect, TypeSelect } from './pickers'
 import { RichTextEditor } from './RichText'
 
 export interface CreateDefaults {
@@ -55,7 +55,8 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
   const level = typeById(typeId)?.level ?? 'standard'
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [assignee, setAssignee] = useState<string | null>(null)
+  const [owner, setOwner] = useState<string | null>(null)
+  const [assignees, setAssignees] = useState<string[]>([])
   const [priority, setPriority] = useState<IssuePriority>('medium')
   const [labels, setLabels] = useState<string[]>([])
   const [points, setPoints] = useState('')
@@ -82,12 +83,17 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
   const targets = project && meta ? placeTargets(project, meta.cycles, level).filter((t) => plans || waitsIn(t.place)) : []
   const target = targets.find((t) => t.key === placeKey) ?? targets.find((t) => t.key === (plans ? 'worklog' : 'triage'))
 
+  // On the Board or in a cycle it needs an owner; a sub-task there without one takes its parent's.
+  const inheritsOwner = level === 'subtask' && !!parent && !waitsIn(parent.place)
+  const needsOwner = level !== 'subtask' && !!target && !waitsIn(target.place)
+
   function switchProject(id: string) {
     setProjectId(id)
     setParent(null)
     setPlaceKey('')
     setReleaseId('')
-    setAssignee(null)
+    setOwner(null)
+    setAssignees([])
     setCustom({})
   }
 
@@ -96,6 +102,7 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
     if (!project) return setError('Choose a project.')
     if (!title.trim()) return setError('Give the issue a summary.')
     if (level === 'subtask' && !parent) return setError('A sub-task needs a parent issue.')
+    if (needsOwner && !owner) return setError('Choose an owner: work on the Board or in a cycle needs one.')
     const missing = meta ? missingRequired(meta.fields, typeId, custom) : []
     if (missing.length) return setError(`${missing.map((f) => f.name).join(', ')} ${missing.length === 1 ? 'is' : 'are'} required.`)
 
@@ -107,7 +114,8 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
         type_id: typeId,
         title: title.trim(),
         description: isBlankHtml(description) ? '' : sanitizeHtml(description),
-        assignee_id: assignee,
+        assignee_id: owner,
+        coassignee_ids: assignees,
         priority,
         labels,
         story_points: points === '' ? null : Number(points),
@@ -174,7 +182,13 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
         placeholder="What needs doing, and why?" minHeight={120} />
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6 }}>
-          <PersonPicker label="Assignee" value={assignee} options={people} onChange={setAssignee} />
+          <PersonPicker label="Owner" value={owner} options={people} noneLabel={inheritsOwner ? 'Its parent’s owner' : 'No owner'} required={needsOwner} onChange={(id) => {
+            setOwner(id)
+            setAssignees((ids) => ids.filter((x) => x !== id))
+          }} />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <PeoplePicker label="Assignees" value={assignees} options={people.filter((p) => p.id !== owner)} onChange={setAssignees} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6 }}>
           <PrioritySelect value={priority} onChange={setPriority} />

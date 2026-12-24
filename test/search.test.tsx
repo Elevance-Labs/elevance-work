@@ -31,13 +31,24 @@ await mountApp('/issues')
 check('every issue you can see is listed, newest change first', rows().length === 8, rows().length)
 check('…counted', text().includes('8 issues'))
 
-await pick('Assignee', 'Me')
+await pick('Owner', 'Me')
 check('a filter goes into the URL', location.search.includes('assignees=me'), location.search)
 check('…and into the query, as you', lastFilters().includes('["assignee_id","in",["p-sara"]]'), lastFilters())
 check('…and narrows the list', rows().length === 3 && rows().every((r) => r.includes('Sara Iqbal')), rows().join(' | '))
 
-await pick('Assignee', 'Unassigned')
-check('“unassigned” with people becomes one or()', lastFilters().includes('assignee_id.is.null') || lastFilters().includes('["assignee_id","is",null]'), lastFilters())
+await pick('Owner', 'No owner')
+check('“no owner” with people becomes one or()', lastFilters().includes('assignee_id.is.null') || lastFilters().includes('["assignee_id","is",null]'), lastFilters())
+
+// Owner and assignees are told apart, or asked for together.
+reset()
+table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
+signInAs(PEOPLE.member)
+await mountApp('/issues')
+await pick('Assignees', 'Me')
+check('assignees filter apart from the owner', location.search.includes('coassignees=me') && rows().length === 1 && rows()[0].includes('Headline copy'), rows().join(' | '))
+await mountApp('/issues?involved=me&resolution=unresolved')
+check('owner or assignee finds both', await waitFor(() => rows().length === 4) && rows().some((r) => r.includes('Headline copy')) &&
+  rows().some((r) => r.includes('Hero banner')), rows().join(' | '))
 
 reset()
 signInAs(PEOPLE.member)

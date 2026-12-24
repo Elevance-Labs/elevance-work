@@ -1,12 +1,12 @@
 // Home's agenda, from today up to a day: your Google meetings, releases,
-// issues assigned to you that fall due, and your todos that do (not what a
+// issues you own or are assigned to that fall due, and your todos that do (not what a
 // shared list has assigned to someone else), with anything overdue gathered apart. Also which meetings you've written notes
 // on, and ticking a todo off. Reloads when issues, todos or notes change.
 import { useCallback, useEffect, useState } from 'react'
 import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { PRIORITIES, addDays } from '../../lib/constants'
-import { ISSUE_COLUMNS } from '../../lib/issues'
+import { ISSUE_COLUMNS, ownedOrAssigned } from '../../lib/issues'
 import { calendarItems, itemsOn, type CalendarItem } from '../../lib/calendar'
 import { TODO_COLUMNS, isForMe, type TodoRow } from '../../lib/todos'
 import type { Issue, Release } from '../../lib/types'
@@ -49,7 +49,7 @@ export function useAgenda(today: string, until: string) {
     const [upcoming, dueIssues] = await Promise.all([
       supabase.from('releases').select('*').eq('status', 'unreleased').gte('release_date', today).lte('release_date', until),
       // Yours with a due date up to the last day, overdue ones included.
-      supabase.from('issues').select(ISSUE_COLUMNS).eq('assignee_id', me.id).is('resolved_at', null)
+      supabase.from('issues').select(ISSUE_COLUMNS).or(ownedOrAssigned(me.id)).is('resolved_at', null)
         .not('due_date', 'is', null).lte('due_date', until).order('due_date'),
       loadTodos(),
     ])

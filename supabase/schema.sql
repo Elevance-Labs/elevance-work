@@ -876,6 +876,8 @@ create table public.issues (
   -- Rich text (HTML from the editor); sanitised on save and on render.
   description  text not null default '' check (length(description) <= 200000),
   priority     public.issue_priority not null default 'medium',
+  -- The owner: the one person answerable for it. (Named before issues had
+  -- assignees too: coassignee_ids.)
   assignee_id  uuid references public.profiles (id) on delete set null,
   reporter_id  uuid references public.profiles (id) on delete set null,
   parent_id    uuid references public.issues (id) on delete set null,
@@ -910,6 +912,8 @@ create table public.issues (
   active_since timestamptz,
   -- Since when it has the status it shows (in Triage or the Worklog: since it waits there).
   status_since timestamptz not null default now(),
+  -- The assignees: whoever else works on it, never the owner (issues_guard).
+  coassignee_ids uuid[] not null default '{}',
   unique (project_id, number),
   check (due_date >= start_date),
   constraint issues_place_cycle_check check ((place = 'cycle') = (cycle_id is not null))
@@ -918,6 +922,7 @@ create index issues_project_idx on public.issues (project_id, rank);
 create index issues_place_idx on public.issues (project_id, place);
 create index issues_cycle_idx on public.issues (cycle_id);
 create index issues_assignee_idx on public.issues (assignee_id);
+create index issues_coassignees_idx on public.issues using gin (coassignee_ids);
 create index issues_parent_idx on public.issues (parent_id);
 create index issues_status_idx on public.issues (status_id);
 create index issues_release_idx on public.issues (release_id);
@@ -1224,6 +1229,33 @@ begin
      and coalesce(public.role_in_project(new.assignee_id, new.project_id) in ('admin', 'manager', 'member'), false) = false then
     raise exception 'Only a member of this project can be assigned.' using errcode = '23514';
   end if;
+  -- Work on the Board or in a cycle has an owner: nothing goes there without
+  -- one, or loses it there. A sub-task that has none takes its parent's.
+  -- (What was there without one before this rule stays until it's moved.)
+  if new.assignee_id is null and not v_waits and not v_system
+     and (tg_op = 'INSERT' or old.assignee_id is not null
+          or (new.place, new.cycle_id) is distinct from (old.place, old.cycle_id)) then
+    if v_level = 'subtask' and (tg_op = 'INSERT' or old.assignee_id is null) then
+      new.assignee_id := v_parent.assignee_id;
+    end if;
+    if new.assignee_id is null then
+      raise exception 'An issue on the Board or in a cycle needs an owner.' using errcode = '23514';
+    end if;
+  end if;
+  -- The assignees: each once, in the order they were added, never the owner
+  -- (made the owner, an assignee stops being one). Whoever was already on it stays.
+  select coalesce(array_agg(x order by at), '{}') into new.coassignee_ids
+    from (select u.x, min(u.n) as at from unnest(new.coassignee_ids) with ordinality u(x, n)
+           where u.x is not null and u.x is distinct from new.assignee_id group by u.x) p;
+  if cardinality(new.coassignee_ids) > 20 then
+    raise exception 'An issue can have at most 20 assignees.' using errcode = '23514';
+  end if;
+  if not v_import and exists (
+       select 1 from unnest(new.coassignee_ids) x
+        where (tg_op = 'INSERT' or not x = any (old.coassignee_ids))
+          and coalesce(public.role_in_project(x, new.project_id) in ('admin', 'manager', 'member'), false) = false) then
+    raise exception 'Only a member of this project can be assigned.' using errcode = '23514';
+  end if;
 
   new.custom := public.issue_custom_clean(new.project_id, new.type_id, coalesce(new.custom, '{}'),
                                           case when tg_op = 'UPDATE' then old.custom end);
@@ -1280,10 +1312,10 @@ begin
   -- Reordering alone isn't an update anyone needs to hear about.
   if tg_op = 'UPDATE' and (new.type_id, new.status_id, new.title, new.description, new.priority, new.assignee_id,
                            new.reporter_id, new.parent_id, new.place, new.cycle_id, new.release_id, new.story_points,
-                           new.start_date, new.due_date, new.labels, new.custom, new.flag_reason)
+                           new.start_date, new.due_date, new.labels, new.custom, new.flag_reason, new.coassignee_ids)
       is distinct from (old.type_id, old.status_id, old.title, old.description, old.priority, old.assignee_id,
                         old.reporter_id, old.parent_id, old.place, old.cycle_id, old.release_id, old.story_points,
-                        old.start_date, old.due_date, old.labels, old.custom, old.flag_reason) then
+                        old.start_date, old.due_date, old.labels, old.custom, old.flag_reason, old.coassignee_ids) then
     new.updated_at := now();
   elsif tg_op = 'UPDATE' then
     new.updated_at := old.updated_at;
@@ -2512,6 +2544,8 @@ declare
   -- Who this save notifies, gathered and written at the end in one go.
   v_to     uuid[] := '{}';
   v_kinds  public.notification_kind[] := '{}';
+  -- The assignees this save added.
+  v_added  uuid[];
 begin
   -- Rows touched while their project is being deleted: nothing to record.
   if not exists (select 1 from public.projects where id = new.project_id) then
@@ -2528,6 +2562,15 @@ begin
   if new.assignee_id is not null then
     insert into public.issue_watchers values (new.id, new.assignee_id) on conflict do nothing;
   end if;
+  select coalesce(array_agg(x), '{}') into v_added from unnest(new.coassignee_ids) x
+   where tg_op = 'INSERT' or not x = any (old.coassignee_ids);
+  insert into public.issue_watchers select new.id, x from unnest(v_added) x on conflict do nothing;
+  -- Told they're assigned, but not an owner who stays on as an assignee.
+  foreach w in array v_added loop
+    if tg_op = 'INSERT' or w is distinct from old.assignee_id then
+      v_to := v_to || w; v_kinds := v_kinds || 'assigned'::public.notification_kind;
+    end if;
+  end loop;
 
   if tg_op = 'INSERT' then
     perform public.log_issue_event(new.id, new.project_id, 'created', null, new.key);
@@ -2564,8 +2607,19 @@ begin
       (select full_name from public.profiles where id = new.assignee_id), old.assignee_id, new.assignee_id);
     if new.assignee_id is not null then
       v_to := v_to || new.assignee_id; v_kinds := v_kinds || 'assigned'::public.notification_kind;
-      perform public.chat_notify(new.project_id, 'issue_assigned', jsonb_build_object('issue_id', new.id));
     end if;
+  end if;
+  if new.coassignee_ids <> old.coassignee_ids then
+    perform public.log_issue_event(new.id, new.project_id, 'coassignees',
+      (select string_agg(p.full_name, ', ' order by u.n) from unnest(old.coassignee_ids) with ordinality u(x, n)
+         join public.profiles p on p.id = u.x),
+      (select string_agg(p.full_name, ', ' order by u.n) from unnest(new.coassignee_ids) with ordinality u(x, n)
+         join public.profiles p on p.id = u.x));
+  end if;
+  -- One line in Chat: the new owner, if there is one, and the assignees added.
+  if (new.assignee_id is not null and new.assignee_id is distinct from old.assignee_id) or cardinality(v_added) > 0 then
+    perform public.chat_notify(new.project_id, 'issue_assigned', jsonb_build_object('issue_id', new.id,
+      'owner', new.assignee_id is not null and new.assignee_id is distinct from old.assignee_id, 'added', to_jsonb(v_added)));
   end if;
   if new.place <> old.place then
     perform public.log_issue_event(new.id, new.project_id, 'place',
@@ -3401,11 +3455,11 @@ grant insert (release_id, profile_id) on public.release_approvers to authenticat
 -- place when not given, which only admins and managers change.
 grant select, delete on public.issues to authenticated;
 grant insert (project_id, type_id, status_id, title, description, priority, assignee_id, reporter_id, parent_id,
-              place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom)
+              place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom, coassignee_ids)
   on public.issues to authenticated;
 -- A flag is set and removed by whoever may edit the issue; who and when are stamped.
 grant update (type_id, status_id, title, description, priority, assignee_id, reporter_id, parent_id,
-              place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom, flag_reason)
+              place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom, flag_reason, coassignee_ids)
   on public.issues to authenticated;
 
 grant select on public.issue_events, public.cycle_issues to authenticated;

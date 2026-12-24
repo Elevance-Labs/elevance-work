@@ -57,7 +57,8 @@ export const COLUMN_LABELS = {
   status: 'Status',
   statusAge: 'Age in status',
   age: 'Age',
-  assignee: 'Assignee',
+  assignee: 'Owner',
+  coassignees: 'Assignees',
   reporter: 'Reporter',
   priority: 'Priority',
   points: 'Effort',
@@ -124,6 +125,7 @@ export function columnText(column: string, i: ListedIssue, look: ListLookups): s
     case 'statusAge': return formatAge(statusAge(i))
     case 'age': return formatAge(issueAge(i))
     case 'assignee': return look.profileById(i.assignee_id)?.full_name ?? ''
+    case 'coassignees': return i.coassignee_ids.map((id) => look.profileById(id)?.full_name ?? 'Someone').join(', ')
     case 'reporter': return look.profileById(i.reporter_id)?.full_name ?? ''
     case 'priority': return PRIORITY_LABELS[i.priority]
     case 'points': return i.story_points === null ? '' : formatPoints(i.story_points)
@@ -150,7 +152,8 @@ export function columnText(column: string, i: ListedIssue, look: ListLookups): s
 export const GROUP_LABELS = {
   type: 'Type',
   status: 'Status',
-  assignee: 'Assignee',
+  assignee: 'Owner',
+  coassignees: 'Assignees',
   priority: 'Priority',
   cycle: 'Cycle',
   release: 'Release',
@@ -185,7 +188,7 @@ const none = (label: string): Slot => ({ key: 'none', label, order: [LAST] })
 const CATEGORY_ORDER = { todo: 0, in_progress: 1, done: 2 }
 const CYCLE_ORDER = { current: 0, upcoming: 1, past: 2 }
 
-/** The groups an issue belongs in: one, or one per value for labels and multi-selects. */
+/** The groups an issue belongs in: one, or one per value for assignees, labels and multi-selects. */
 function slots(group: string, i: ListedIssue, look: ListLookups, severalProjects: boolean): Slot[] {
   // A cycle or release is one project's: say whose when the list spans several.
   const inProject = (name: string, projectId: string) =>
@@ -219,7 +222,8 @@ function slots(group: string, i: ListedIssue, look: ListLookups, severalProjects
       // Projects' statuses of the same name and kind are one group.
       return [s ? { key: `${s.category}:${s.name.toLowerCase()}`, label: s.name, order: [CATEGORY_ORDER[s.category], s.position] } : none('No status')]
     }
-    case 'assignee': return [person(i.assignee_id, 'Unassigned')]
+    case 'assignee': return [person(i.assignee_id, 'No owner')]
+    case 'coassignees': return i.coassignee_ids.length ? i.coassignee_ids.map((id) => person(id, 'No assignees')) : [none('No assignees')]
     case 'reporter': return [person(i.reporter_id, 'No reporter')]
     case 'priority': return [{ key: i.priority, label: PRIORITY_LABELS[i.priority], order: [PRIORITIES.indexOf(i.priority)] }]
     case 'project': {
@@ -262,7 +266,7 @@ function byOrder(a: Slot['order'], b: Slot['order']) {
 
 /**
  * The issues in groups, each keeping the order they came in. An issue with
- * several labels (or options) is in each one's group.
+ * several assignees, labels (or options) is in each one's group.
  */
 export function groupIssues(issues: ListedIssue[], group: string, look: ListLookups): IssueGroup[] {
   const several = new Set(issues.map((i) => i.project_id)).size > 1

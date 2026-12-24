@@ -50,7 +50,7 @@ export const can = {
   editEvent: (createdBy: string | null, me: Profile) => createdBy === me.id || me.app_role === 'admin',
 }
 
-/** Who may be assigned in a project: those who edit it (not viewers), and workspace admins. */
+/** Who may own or be assigned an issue in a project: those who edit it (not viewers), and workspace admins. */
 export function assignable(project: Project, profiles: Profile[], members: ProjectMember[]) {
   return profiles.filter((p) => p.active && edits(roleIn(project, p, members)))
 }

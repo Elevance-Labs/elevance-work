@@ -25,7 +25,7 @@ check('…each with its current cycle’s progress', await waitFor(() =>
 check('My issues is the first tab: your open issues', await waitFor(() => tab('My issues')?.textContent === 'My issues (3)') &&
   text().includes('Hero banner') && !text().includes('Fix the footer links'), tab('My issues')?.textContent)
 check('…asking only for yours, unresolved', captured.selects.some((s) => s.table === 'issues' &&
-  JSON.stringify(s.filters) === '[["assignee_id","eq","p-sara"],["resolved_at","is",null]]'))
+  JSON.stringify(s.filters) === '[["","or",[["assignee_id","eq","p-sara"],["coassignee_ids","cs","{p-sara}"]]],["resolved_at","is",null]]'))
 
 await click(tab('Recent activity'))
 check('Recent activity is kept in the address', await waitFor(() => location.search === '?tab=activity'), location.search)

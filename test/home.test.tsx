@@ -11,12 +11,13 @@ freezeToday(TODAY)
 
 // ---------------- the dashboard ----------------
 reset()
+table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
 signInAs(PEOPLE.member)
 await mountApp('/dashboard')
-check('the dashboard lists your open issues', text().includes('Assigned to you (3)') && text().includes('Hero banner') &&
+check('the dashboard lists your open issues, owned or assigned', text().includes('My issues (4)') && text().includes('Hero banner') && text().includes('Headline copy') &&
   text().includes('Laptop for Hina') && !text().includes('Fix the footer links'))
 check('…asking only for yours, unresolved', captured.selects.some((s) => s.table === 'issues' &&
-  JSON.stringify(s.filters) === '[["assignee_id","eq","p-sara"],["resolved_at","is",null]]'))
+  JSON.stringify(s.filters) === '[["","or",[["assignee_id","eq","p-sara"],["coassignee_ids","cs","{p-sara}"]]],["resolved_at","is",null]]'))
 check('…flagging the overdue one', text().includes('Overdue · Oct 20'))
 check('today’s and overdue todos are there', text().includes('Today (1)') && text().includes('Overdue (1)'))
 const agenda = () => document.querySelector('[data-agenda="overdue"]')?.parentElement

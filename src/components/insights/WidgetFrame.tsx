@@ -35,7 +35,7 @@ function useNearScreen() {
     if (near || !ref.current) return
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) setNear(true)
-    }, { rootMargin: '200px' })
+    }, { rootMargin: '200px', scrollMargin: '200px' })
     io.observe(ref.current)
     return () => io.disconnect()
   }, [near])

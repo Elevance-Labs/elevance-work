@@ -1,7 +1,7 @@
 // A project's settings, for its admins: details, the features it uses (and
 // how long its cycles run), people, workflow, the board's columns, custom
 // fields, test case lists, its Google Chat space, and archiving or deleting it.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Alert,
@@ -15,21 +15,24 @@ import {
   FormControlLabel,
   FormGroup,
   IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
   Menu,
   MenuItem,
   Paper,
   Stack,
   Switch,
-  Tab,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableRow,
-  Tabs,
   TextField,
   Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material'
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
@@ -66,6 +69,7 @@ import { TokenManager } from '../../components/ApiTokens'
 import { FEATURES, featureOn, withFeature } from '../../lib/projectFeatures'
 import { boardColumns } from '../../lib/cycles'
 import { everyMove, moveKey, movesToSave, stuckStatuses } from '../../lib/workflow'
+import { PAGE_GAP } from '../../components/layoutContext'
 import { useProject } from './projectContext'
 
 type TabKey = 'details' | 'features' | 'people' | 'workflow' | 'board' | 'fields' | 'tests' | 'chat' | 'danger'
@@ -825,25 +829,50 @@ export default function ProjectSettings() {
   const { project } = useProject()
   const [params, setParams] = useSearchParams()
   const tab = (params.get('tab') as TabKey) || 'details'
+  const wide = useMediaQuery(useTheme().breakpoints.up('md'))
+  const root = useRef<HTMLDivElement>(null)
   const tabs: [TabKey, string][] = [
     ['details', 'Details'], ['features', 'Features'], ['people', 'People'], ['workflow', 'Workflow'], ['board', 'Board'], ['fields', 'Fields'],
     ...(featureOn(project, 'tests') ? [['tests', 'Tests'] as [TabKey, string]] : []),
     ['chat', 'Google Chat'], ['danger', 'Archive & delete'],
   ]
+  // Another section starts from its top.
+  const go = (k: TabKey) => {
+    setParams({ tab: k }, { replace: true })
+    const page = root.current?.closest('[data-project-page]')
+    if (page) page.scrollTop = 0
+  }
   return (
-    <Box>
-      <Tabs value={tab} onChange={(_, v) => setParams({ tab: v }, { replace: true })} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 3 }}>
-        {tabs.map(([k, label]) => <Tab key={k} value={k} label={label} />)}
-      </Tabs>
-      {tab === 'details' && <Details />}
-      {tab === 'features' && <Features />}
-      {tab === 'people' && <People />}
-      {tab === 'workflow' && <Workflow />}
-      {tab === 'board' && <Board />}
-      {tab === 'fields' && <Fields />}
-      {tab === 'tests' && featureOn(project, 'tests') && <Tests />}
-      {tab === 'chat' && <Chat />}
-      {tab === 'danger' && <Danger />}
+    <Box ref={root} sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '200px minmax(0, 1fr)' }, gap: { xs: 2, md: 4 }, alignItems: 'start' }}>
+      {/* The sections: a menu down the left, in view as the section scrolls; on a phone a row of chips. */}
+      {wide ? (
+        <List component="nav" dense disablePadding aria-label="Settings sections" sx={{ position: 'sticky', top: `calc(var(--page-top) + ${PAGE_GAP}px)` }}>
+          {tabs.map(([k, label]) => (
+            <ListItemButton key={k} selected={k === tab} aria-current={k === tab ? 'page' : undefined} onClick={() => go(k)}
+              sx={{ borderRadius: 1.5, mb: 0.25, '&.Mui-selected': { color: 'primary.main' } }}>
+              <ListItemText primary={label} slotProps={{ primary: { variant: 'body2', noWrap: true, sx: { fontWeight: k === tab ? 600 : 400 } } }} />
+            </ListItemButton>
+          ))}
+        </List>
+      ) : (
+        <Stack component="nav" direction="row" spacing={1} aria-label="Settings sections" sx={{ overflowX: 'auto', pb: 0.5 }}>
+          {tabs.map(([k, label]) => (
+            <Chip key={k} label={label} variant={k === tab ? 'filled' : 'outlined'} color={k === tab ? 'primary' : 'default'}
+              aria-current={k === tab ? 'page' : undefined} onClick={() => go(k)} />
+          ))}
+        </Stack>
+      )}
+      <Box sx={{ minWidth: 0 }}>
+        {tab === 'details' && <Details />}
+        {tab === 'features' && <Features />}
+        {tab === 'people' && <People />}
+        {tab === 'workflow' && <Workflow />}
+        {tab === 'board' && <Board />}
+        {tab === 'fields' && <Fields />}
+        {tab === 'tests' && featureOn(project, 'tests') && <Tests />}
+        {tab === 'chat' && <Chat />}
+        {tab === 'danger' && <Danger />}
+      </Box>
     </Box>
   )
 }

@@ -3,7 +3,7 @@
 select t.login('sara');
 select t.new_issue('WEB', 'Moving through', 'Task');                    -- WEB-1
 select t.login('amna');
-update public.issues set place = 'board' where key = 'WEB-1';           -- on the Board, To Do
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-1';           -- on the Board, To Do
 select t.login('sara');
 select t.eq('a workflow starts open: any status to any other',
   t.rows($$update public.issues set status_id = t.status('WEB', 'Done') where key = 'WEB-1'$$), 1::bigint);

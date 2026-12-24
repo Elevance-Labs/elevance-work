@@ -16,7 +16,8 @@ import { must, useWidgetQuery } from './useWidgetQuery'
 const FIELD_VERBS: Record<string, string> = {
   created: 'created',
   status: 'moved',
-  assignee: 'reassigned',
+  assignee: 'changed the owner of',
+  coassignees: 'changed the assignees of',
   priority: 'reprioritised',
   cycle: 'replanned',
   place: 'moved on',

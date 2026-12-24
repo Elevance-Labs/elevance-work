@@ -72,11 +72,13 @@ const refusal = async (p: Promise<unknown>) => {
 
 reset()
 asService()
+table('issues').find((i) => i.key === 'WEB-2')!.coassignee_ids = ['p-amna']
 table('issues').find((i) => i.key === 'WEB-2')!.description = '<p>The hero shows the <strong>new</strong> photo.</p>'
 const issue = await ops(SARA).get_issue({ key: 'web-2' }) as Record<string, any>
 check('get_issue: the ticket to test, its description as Markdown', issue.key === 'WEB-2' && issue.title === 'Hero banner' &&
   issue.type === 'Story' && issue.status === 'In Progress' && issue.epic?.key === 'WEB-1' && issue.description === 'The hero shows the **new** photo.',
   JSON.stringify(issue).slice(0, 300))
+check('…its owner and assignees by name', issue.owner === 'Sara Iqbal' && issue.assignees.join() === 'Amna Khan')
 check('…its comments by name', issue.comments[0]?.author === 'Amna Khan' && issue.comments[0]?.text === 'Use the new photo')
 check('…its cases, with their latest result and script', JSON.stringify(issue.test_cases.map((c: { key: string }) => c.key)) === '["WEB-T1","WEB-T2"]' &&
   issue.test_cases[0].latest.status === 'pass' && issue.test_cases[0].script.path === 'e2e/home/hero.spec.ts' &&

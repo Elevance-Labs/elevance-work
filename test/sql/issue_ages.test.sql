@@ -41,7 +41,7 @@ select t.login('hina');
 update public.issues set place = 'worklog' where key = 'WEB-1';
 select t.eq('accepted, it waits in the Worklog from now', t.ages('WEB-1'), '0 / -');
 select t.age('WEB-1');
-update public.issues set place = 'board' where key = 'WEB-1';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-1';
 select t.eq('on the Board both start, though it''s the same To Do behind it', t.ages('WEB-1'), '0 / 0');
 select t.login('sara');
 select t.new_issue('WEB', 'Part', 'Sub-task', jsonb_build_object('parent_id', t.issue('WEB-1')));       -- WEB-2
@@ -56,11 +56,11 @@ update public.issues set status_id = t.status('WEB', 'In Progress'), rank = 5 wh
 select t.eq('the same status again doesn''t', t.ages('WEB-1'), '10 / 10');
 select t.login('hina');
 select public.cycles_sync(t.project('WEB'));
-update public.issues set cycle_id = t.cycle('WEB', 'current') where key = 'WEB-1';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), cycle_id = t.cycle('WEB', 'current') where key = 'WEB-1';
 select t.eq('…nor does going from the Board into a cycle', t.ages('WEB-1'), '10 / 10');
 update public.issues set place = 'worklog' where key = 'WEB-1';
 select t.eq('sent back, it waits from now and loses its age', t.ages('WEB-1'), '0 / -');
-update public.issues set place = 'board' where key = 'WEB-1';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-1';
 select t.eq('…which starts again when it''s planned again', t.ages('WEB-1'), '0 / 0');
 
 -- ---------------- cycles ----------------

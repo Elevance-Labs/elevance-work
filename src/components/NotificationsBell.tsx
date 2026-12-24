@@ -41,7 +41,7 @@ const readSnooze = () => {
 
 const TABS: { value: NotificationTab; label: string; empty: string }[] = [
   { value: 'activity', label: 'Activity',
-    empty: "No activity yet. You'll hear about issues you're assigned or watching, and todo lists shared with you." },
+    empty: "No activity yet. You'll hear about issues you own, are assigned or watch, and todo lists shared with you." },
   { value: 'mentions', label: 'Mentions', empty: 'No mentions yet. When someone @mentions you, it shows here.' },
 ]
 

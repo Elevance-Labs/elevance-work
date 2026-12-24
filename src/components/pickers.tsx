@@ -17,6 +17,7 @@ export function PersonPicker({
   disabled,
   allowNone = true,
   noneLabel = 'Unassigned',
+  required,
   autoFocus,
 }: {
   label: string
@@ -26,6 +27,7 @@ export function PersonPicker({
   disabled?: boolean
   allowNone?: boolean
   noneLabel?: string
+  required?: boolean
   autoFocus?: boolean
 }) {
   const { profileById } = useWorkspace()
@@ -54,11 +56,12 @@ export function PersonPicker({
         <TextField
           {...params}
           label={label}
+          required={required}
           autoFocus={autoFocus}
           placeholder={allowNone ? noneLabel : undefined}
           slotProps={{
             ...params.slotProps,
-            input: { ...params.slotProps.input, startAdornment: <PersonAvatar person={selected} size={22} /> },
+            input: { ...params.slotProps.input, startAdornment: <PersonAvatar person={selected} size={22} none={noneLabel} /> },
           }}
         />
       )}
@@ -71,11 +74,13 @@ export function PeoplePicker({
   value,
   options,
   onChange,
+  disabled,
 }: {
   label: string
   value: string[]
   options: Profile[]
   onChange: (ids: string[]) => void
+  disabled?: boolean
 }) {
   const { profileById } = useWorkspace()
   const selected = value.map((id) => profileById(id)).filter((p): p is Profile => !!p)
@@ -84,6 +89,7 @@ export function PeoplePicker({
       multiple
       value={selected}
       options={options}
+      disabled={disabled}
       filterSelectedOptions
       getOptionLabel={(p) => p.full_name}
       isOptionEqualToValue={(a, b) => a.id === b.id}

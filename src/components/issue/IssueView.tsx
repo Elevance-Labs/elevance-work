@@ -50,7 +50,7 @@ import { useNotifications } from '../../workspace/notifications'
 import { supabase } from '../../lib/supabase'
 import { assignable, can, roleIn } from '../../lib/permissions'
 import { errorMessage, formatDayTime, timeAgo } from '../../lib/constants'
-import { ISSUE_COLUMNS, ISSUE_DETAIL_COLUMNS, issuePath, parentLevelFor, waitsIn, type IssueWrite } from '../../lib/issues'
+import { ISSUE_COLUMNS, ISSUE_DETAIL_COLUMNS, issuePath, parentLevelFor, peopleOn, waitsIn, type IssueWrite } from '../../lib/issues'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
 import { featureOn } from '../../lib/projectFeatures'
 import { releaseCountdown } from '../../lib/releases'
@@ -61,7 +61,7 @@ import type {
 } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
-import { placeKey, placeName, placePatch, placeTargets } from '../../lib/cycles'
+import { needsOwner, placeKey, placeName, placePatch, placeTargets } from '../../lib/cycles'
 import { allowedStatuses } from '../../lib/workflow'
 import { emitIssueChange } from '../../workspace/issueEvents'
 import { ConfirmDialog, Loading, Section } from '../common'
@@ -71,7 +71,7 @@ import DocsList from '../DocsList'
 import TodoList from '../TodoList'
 import { useLayout } from '../layoutContext'
 import { IssueAges, ProjectAvatar, TypeIcon } from '../IssueBits'
-import { IssuePicker, LabelsInput, PersonPicker, PrioritySelect, StatusSelect } from '../pickers'
+import { IssuePicker, LabelsInput, PeoplePicker, PersonPicker, PrioritySelect, StatusSelect } from '../pickers'
 import { RichTextEditor } from '../RichText'
 import { RichTextView } from '../RichTextView'
 import Attachments from './Attachments'
@@ -698,13 +698,6 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Section>
   )
 
-  // Where it sits, to read; it's moved from the ⋯ menu.
-  const placeField = meta && (
-    <Detail label="Place">
-      <Typography variant="body2">{placeName(issue, meta.cycles)}{level === 'subtask' ? ' (with its parent)' : ''}</Typography>
-    </Detail>
-  )
-
   const statusField = waitsIn(issue.place) ? (
     <WaitingStatus issue={issue} level={level} statuses={statuses} plans={can.planIssues(role)} childIssues={data.children}
       plannable={featureOn(project, 'board') || featureOn(project, 'cycles')} onChange={(id) => save({ status_id: id })} />
@@ -733,10 +726,17 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   const fieldsGrid = (
     <Grid container spacing={2}>
       <Grid size={single}>
-        <PersonPicker label="Assignee" value={issue.assignee_id} options={people} disabled={!editable}
+        {/* On the Board or in a cycle it changes hands, but is never without one. */}
+        <PersonPicker label="Owner" value={issue.assignee_id} options={people} disabled={!editable} noneLabel="No owner"
+          allowNone={waitsIn(issue.place) || !issue.assignee_id}
           onChange={(id) => save({ assignee_id: id })} />
-        {editable && issue.assignee_id !== me.id && people.some((p) => p.id === me.id) && (
-          <Button size="small" sx={{ mt: 0.5, ml: -0.5 }} onClick={() => save({ assignee_id: me.id })}>Assign to me</Button>
+      </Grid>
+      <Grid size={single}>
+        {/* The owner isn't one of them: made the owner, an assignee leaves the list (issues_guard). */}
+        <PeoplePicker label="Assignees" value={issue.coassignee_ids} options={people.filter((p) => p.id !== issue.assignee_id)} disabled={!editable}
+          onChange={(ids) => save({ coassignee_ids: ids })} />
+        {editable && !peopleOn(issue).includes(me.id) && people.some((p) => p.id === me.id) && (
+          <Button size="small" sx={{ mt: 0.5, ml: -0.5 }} onClick={() => save({ coassignee_ids: [...issue.coassignee_ids, me.id] })}>Assign to me</Button>
         )}
       </Grid>
       <Grid size={single}>
@@ -761,9 +761,8 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         <PersonPicker label="Reporter" value={issue.reporter_id} options={profiles.filter((p) => p.active)} disabled={!editable}
           allowNone={false} onChange={(id) => id && save({ reporter_id: id })} />
       </Grid>
-      {placeField && <Grid size={releasesOn ? 6 : 12}>{placeField}</Grid>}
       {meta && releasesOn && (
-        <Grid size={placeField ? 6 : 12}>
+        <Grid size={12}>
           <TextField select label="Release" value={issue.release_id ?? ''} disabled={!editable} fullWidth
             helperText={releaseDue?.text} data-release-due={releaseDue?.tone}
             slotProps={{ formHelperText: { sx: { mx: 0, fontWeight: releaseDue?.tone === 'later' ? undefined : 600,
@@ -952,9 +951,10 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   // Started work going back to where nothing has a status is asked about on top of it.
   const moveDialog = moving && meta && (
     <MoveDialog issueKey={issue.key} targets={targets} here={placeKey(issue)} hereName={placeName(issue, meta.cycles)}
-      onMove={(to) => new Promise((resolve) => {
+      needsOwner={(to) => needsOwner(issue, placePatch(to))} people={people}
+      onMove={(to, owner) => new Promise((resolve) => {
         const asked = unplanning.ask([issue], to.place, async () => {
-          const failed = await write(placePatch(to))
+          const failed = await write({ ...placePatch(to), ...(owner && { assignee_id: owner }) })
           if (!failed) setMoving(false)
           resolve(failed)
         })

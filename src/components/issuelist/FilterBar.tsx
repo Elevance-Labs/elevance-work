@@ -50,7 +50,7 @@ const spec = (key: SpecKey) => ({
   set: (_: IssueFilter, v: string[]) => ({ [key]: v[0] ?? '' }) as Partial<IssueFilter>,
 })
 
-const PRIMARY = ['projects', 'types', 'statuses', 'assignees', 'priorities']
+const PRIMARY = ['projects', 'types', 'statuses', 'assignees', 'coassignees', 'priorities']
 
 const PAST: DateChoice[] = [
   { value: 'today', label: 'Today' },
@@ -137,6 +137,7 @@ export default function FilterBar({ filter, setFilter, look, ready, labels, chil
       { value: 'me', label: 'Me', icon: <PersonAvatar person={me} size={20} /> },
       ...profiles.filter((p) => p.active && p.id !== me.id).map((p) => ({ value: p.id, label: p.full_name, icon: <PersonAvatar person={p} size={20} /> })),
     ]
+    const nobody = (label: string): Option => ({ value: NONE, label, icon: <PersonAvatar person={null} size={20} none={label} /> })
     // A feature every project here has off isn't offered (one in use still is, to clear it).
     const offered = (feature: ProjectFeature, used: boolean) => used || scope.some((p) => featureOn(p, feature))
     const place = (p: string): Option => ({ value: p, label: p === 'cycle' ? 'Any cycle' : PLACE_LABELS[p as IssuePlace] })
@@ -149,8 +150,10 @@ export default function FilterBar({ filter, setFilter, look, ready, labels, chil
         set: (f, v) => withProjects(f, v, look, statuses) },
       { ...list('types'), label: 'Type', kind: 'options', options: issueTypes.map((t) => ({ value: t.id, label: t.name, icon: <TypeIcon type={t} tooltip={false} /> })) },
       { ...list('statuses'), label: 'Status', kind: 'options', options: [...byName.values()].sort((a, b) => a.at - b.at) },
-      { ...list('assignees'), label: 'Assignee', kind: 'options', options: [people[0], { value: NONE, label: 'Unassigned', icon: <PersonAvatar person={null} size={20} /> }, ...people.slice(1)] },
+      { ...list('assignees'), label: 'Owner', kind: 'options', options: [people[0], nobody('No owner'), ...people.slice(1)] },
+      { ...list('coassignees'), label: 'Assignees', kind: 'options', options: [people[0], nobody('No assignees'), ...people.slice(1)] },
       { ...list('priorities'), label: 'Priority', kind: 'options', options: PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABELS[p], icon: <PriorityIcon priority={p} /> })) },
+      { ...list('involved'), label: 'Owner or assignee', kind: 'options', options: people },
       { ...list('categories'), label: 'Status category', kind: 'options', options: (['todo', 'in_progress', 'done'] as StatusCategory[]).map((c) => ({ value: c, label: CATEGORY_LABELS[c] })) },
       ...(offered('cycles', filter.cycles.length > 0) ? [{ ...list('cycles'), label: 'Cycle', kind: 'options' as const, options: [
         { value: 'current', label: 'Current cycle' },

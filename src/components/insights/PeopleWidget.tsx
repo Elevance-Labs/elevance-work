@@ -1,4 +1,4 @@
-// What each person finished, and how much of it on time (by its due date;
+// What each person finished as its owner, and how much of it on time (by its due date;
 // without one, within its cycle), all time or over a period.
 import { useState } from 'react'
 import { Box, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
@@ -35,7 +35,7 @@ export default function PeopleWidget({ project, header }: WidgetProps) {
   if (q.error) return <>{header(picker)}<LoadError message={q.error} onRetry={q.retry} /></>
   if (q.loading || !meta) return <>{header(picker)}<WidgetLoading /></>
   const stats = personStats(q.data!.items, q.data!.cycleRows, meta.cycles, q.data!.byIssue, statuses)
-  if (!stats.length) return <>{header(picker)}<Quiet>Nobody finished assigned work in this period.</Quiet></>
+  if (!stats.length) return <>{header(picker)}<Quiet>Nobody finished work they own in this period.</Quiet></>
   const usesPoints = stats.some((s) => s.points > 0)
 
   return (

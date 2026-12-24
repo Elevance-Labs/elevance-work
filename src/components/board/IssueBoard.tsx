@@ -1,11 +1,11 @@
 // Issues in the board's columns (board_columns, each holding one or more
 // statuses): the Board's own issues, or a cycle's. Dragging a card into a
 // column gives it the column's status (its own when the column already holds
-// it) and, in assignee lanes, the assignee; within a column it reorders.
+// it) and, in owner lanes, the owner; within a column it reorders.
 // Each card's menu does the same, flags it, and for admins and managers
 // sends it elsewhere (back to the worklog, the board, a cycle). As a list
 // (a cycle's default), the same issues are grouped by status in workflow
-// order, or by assignee or epic, with the same menus.
+// order, or by owner or epic, with the same menus.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -14,15 +14,18 @@ import {
   KeyboardSensor,
   PointerSensor,
   TouchSensor,
+  closestCenter,
   closestCorners,
+  pointerWithin,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { Alert, Box, ButtonBase, Chip, IconButton, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, alpha } from '@mui/material'
+import { Alert, Box, ButtonBase, Chip, IconButton, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, alpha, type Theme } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import ViewKanbanOutlinedIcon from '@mui/icons-material/ViewKanbanOutlined'
 import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined'
@@ -30,24 +33,25 @@ import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
 import { addDays, errorMessage, nowIso, todayIso } from '../../lib/constants'
-import { ISSUE_COLUMNS, byRank, rankForIndex, sumPoints } from '../../lib/issues'
+import { ISSUE_COLUMNS, byRank, peopleOn, rankForIndex, sumPoints } from '../../lib/issues'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
 import type { Cycle, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
 import { emitIssueChange, useIssueChanges } from '../../workspace/issueEvents'
-import { useLayout } from '../layoutContext'
+import { FILLS_SCREEN, PAGE_GAP, stickyHead, useLayout } from '../layoutContext'
 import { Loading } from '../common'
 import { BoardCard, WorklogRow, type MoveGroup } from '../IssueCard'
 import { StatusLozenge } from '../IssueBits'
-import AssigneeFilter from '../AssigneeFilter'
+import PeopleFilter from '../PeopleFilter'
 import { useFlagMenu } from '../issue/flagging'
+import { useOwning } from '../issue/owning'
 import { useUnplanning } from '../issue/unplanning'
 import { useProject } from '../../pages/project/projectContext'
 
 // 'none': one set of columns on the board; groups by status in a list.
-type GroupBy = 'none' | 'assignee' | 'epic'
+type GroupBy = 'none' | 'owner' | 'epic'
 
 // The Board: done issues stay on it this long after they're resolved.
 const DONE_DAYS = 14
@@ -66,12 +70,57 @@ export type BoardLayout = 'board' | 'list'
 
 const colId = (lane: string, column: string) => `col:${lane}:${column}`
 
+// Where a dragged card lands: in the column under the pointer, at its nearest
+// card, or at the end when below them all. (Columns run the height of the
+// board, so the nearest corners alone would often be a neighbour's.) Between
+// columns, or by keyboard, the nearest.
+const collide: CollisionDetection = (args) => {
+  const at = args.pointerCoordinates
+  const column = pointerWithin(args).find((c) => String(c.id).startsWith('col:'))
+  if (!at || !column) return closestCorners(args)
+  const cards = args.droppableContainers.filter((d) => d.data.current?.sortable?.containerId === column.id)
+  const bottoms = cards.map((d) => args.droppableRects.get(d.id)?.bottom ?? -Infinity)
+  if (at.y > Math.max(-Infinity, ...bottoms)) return [column]
+  const pointer = { top: at.y, bottom: at.y, left: at.x, right: at.x, width: 0, height: 0 }
+  return closestCenter({ ...args, collisionRect: pointer, droppableContainers: cards })
+}
+
+/** One column's background, top to bottom: red when over its limit, tinted under a dragged card. Opaque. */
+const columnBg = (over: boolean, isOver = false) => (t: Theme) => {
+  const tint = isOver ? t.palette.action.selected : over ? alpha(t.palette.error.main, t.palette.mode === 'dark' ? 0.16 : 0.08) : null
+  return { backgroundColor: t.palette.background.muted, backgroundImage: tint ? `linear-gradient(${tint}, ${tint})` : 'none' }
+}
+
+const isOverLimit = (column: ColumnWithStatuses, issues: Issue[]) => column.wip_limit !== null && issues.length > column.wip_limit
+
+function ColumnHead({ column: c, issues }: { column: ColumnWithStatuses; issues: Issue[] }) {
+  return (
+    <Stack direction="row" spacing={1} sx={{ px: 2, py: 1, alignItems: 'center', flexShrink: 0 }}>
+      <Tooltip title={c.statuses.length > 1 ? c.statuses.map((s) => s.name).join(', ') : ''}>
+        <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', color: 'text.secondary', flexGrow: 1 }} noWrap>
+          {c.name}
+        </Typography>
+      </Tooltip>
+      <Tooltip title={c.wip_limit ? `Work-in-progress limit: ${c.wip_limit}` : `${sumPoints(issues)} effort`}>
+        <Typography variant="caption" sx={{ color: isOverLimit(c, issues) ? 'error.main' : 'text.secondary', fontWeight: 600 }}>
+          {issues.length}{c.wip_limit ? ` / ${c.wip_limit}` : ''}
+        </Typography>
+      </Tooltip>
+    </Stack>
+  )
+}
+
+/**
+ * A column: its heading, its cards, which scroll, and Create at its foot. In lanes,
+ * one lane's part of it: only the cards (the board draws the rest).
+ */
 function Column({
   lane,
   column,
   issues,
   movesFor,
   editable,
+  inLane,
   onCreate,
 }: {
   lane: string
@@ -79,21 +128,32 @@ function Column({
   issues: Issue[]
   movesFor: (i: Issue) => MoveGroup[]
   editable: boolean
+  inLane: boolean
   onCreate?: () => void
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: colId(lane, column.id), disabled: !column.statuses.length })
+  const id = colId(lane, column.id)
+  const { setNodeRef, isOver } = useDroppable({ id, disabled: !column.statuses.length })
   return (
     <Box
       ref={setNodeRef}
       data-column={column.name}
-      sx={{ bgcolor: isOver ? 'action.selected' : 'background.muted', borderRadius: 2, p: 1, minHeight: 120, display: 'flex', flexDirection: 'column', gap: 1 }}
+      sx={[
+        { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 120 },
+        inLane ? { bgcolor: isOver ? 'action.selected' : 'transparent' } : { borderRadius: 2, overflow: 'hidden', [FILLS_SCREEN]: { minHeight: 0 } },
+        !inLane && columnBg(isOverLimit(column, issues), isOver),
+      ]}
     >
-      <SortableContext items={issues.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-        {issues.map((i) => <BoardCard key={i.id} issue={i} moves={movesFor(i)} draggable={editable} />)}
-      </SortableContext>
+      {!inLane && <ColumnHead column={column} issues={issues} />}
+      <Box data-cards sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 1, pt: inLane ? 1 : 0, '& > *': { flexShrink: 0 },
+        ...(!inLane && { flexGrow: 1, [FILLS_SCREEN]: { minHeight: 0, overflowY: 'auto' } }) }}>
+        <SortableContext id={id} items={issues.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+          {issues.map((i) => <BoardCard key={i.id} issue={i} moves={movesFor(i)} draggable={editable} />)}
+        </SortableContext>
+      </Box>
+      {/* At the column's foot, always in reach: the cards scroll above it. */}
       {onCreate && (
-        <ButtonBase onClick={onCreate} sx={{ justifyContent: 'flex-start', gap: 1, px: 1, py: 0.75, borderRadius: 1, color: 'text.secondary',
-          typography: 'body2', '&:hover': { bgcolor: 'action.hover' } }}>
+        <ButtonBase onClick={onCreate} sx={{ flexShrink: 0, justifyContent: 'flex-start', gap: 1, m: 1, mt: 0.5, px: 1, py: 0.75, borderRadius: 1,
+          color: 'text.secondary', typography: 'body2', '&:hover': { bgcolor: 'action.hover' } }}>
           <AddIcon fontSize="small" /> Create issue
         </ButtonBase>
       )}
@@ -194,7 +254,7 @@ export default function IssueBoard({
     const t = text.trim().toLowerCase()
     return (issues ?? []).filter((i) =>
       (!t || i.key.toLowerCase().includes(t) || i.title.toLowerCase().includes(t)) &&
-      (!people.length || people.includes(i.assignee_id ?? 'none')) &&
+      (!people.length || peopleOn(i).some((id) => people.includes(id))) &&
       (!onlyFlagged || !!i.flag_reason)).sort(byRank)
   }, [issues, text, people, onlyFlagged])
 
@@ -209,11 +269,11 @@ export default function IssueBoard({
 
   const lanes: Lane[] = useMemo(() => {
     if (groupBy === 'none') return [{ key: 'all', title: '', issues: visible }]
-    const keyOf = (i: Issue) => (groupBy === 'assignee' ? i.assignee_id ?? 'none' : epicOf(i)?.id ?? 'none')
+    const keyOf = (i: Issue) => (groupBy === 'owner' ? i.assignee_id ?? 'none' : epicOf(i)?.id ?? 'none')
     const keys = [...new Set(visible.map(keyOf))]
     const title = (k: string) =>
-      groupBy === 'assignee'
-        ? profileById(k === 'none' ? null : k)?.full_name ?? 'Unassigned'
+      groupBy === 'owner'
+        ? profileById(k === 'none' ? null : k)?.full_name ?? 'No owner'
         : epics.find((e) => e.id === k)?.title ?? 'No epic'
     return keys
       .sort((a, b) => (a === 'none' ? 1 : b === 'none' ? -1 : title(a).localeCompare(title(b))))
@@ -227,7 +287,10 @@ export default function IssueBoard({
   async function save(issue: Issue, patch: Partial<Issue>) {
     const before = issues
     // A new status starts its age again (issues_guard).
-    const shown = patch.status_id && patch.status_id !== issue.status_id ? { ...patch, status_since: nowIso() } : patch
+    const shown = { ...patch,
+      ...(patch.status_id && patch.status_id !== issue.status_id && { status_since: nowIso() }),
+      // Made the owner, an assignee stops being one.
+      ...(patch.assignee_id && { coassignee_ids: issue.coassignee_ids.filter((id) => id !== patch.assignee_id) }) }
     setIssues((rows) => rows && rows.map((r) => (r.id === issue.id ? { ...r, ...shown } : r)))
     setError(null)
     const { error: e } = await supabase.from('issues').update(patch).eq('id', issue.id)
@@ -256,15 +319,16 @@ export default function IssueBoard({
       rank = rankForIndex(others.map((i) => ({ ...i, rank: ranks.get(i.id) ?? i.rank })), at, issue.id) ?? 0
     }
     const patch: Partial<Issue> = { status_id: status, rank }
-    if (groupBy === 'assignee' && lane !== undefined) {
-      const assignee = lane === 'none' ? null : lane
-      if (assignee !== issue.assignee_id) patch.assignee_id = assignee
+    if (groupBy === 'owner' && lane !== undefined) {
+      const owner = lane === 'none' ? null : lane
+      if (!owner && issue.assignee_id) return setError(`${issue.key} needs an owner: work on the Board or in a cycle has one.`)
+      if (owner !== issue.assignee_id) patch.assignee_id = owner
     }
     await save(issue, patch)
   }
 
   // Elsewhere: it leaves this board (the database checks who may).
-  async function send(issue: Issue, patch: Pick<Issue, 'place' | 'cycle_id'>) {
+  async function send(issue: Issue, patch: Partial<Issue>) {
     setError(null)
     const { error: e } = await supabase.from('issues').update(patch).eq('id', issue.id)
     if (e) return setError(errorMessage(e))
@@ -274,6 +338,7 @@ export default function IssueBoard({
 
   const flags = useFlagMenu(setError)
   const unplanning = useUnplanning()
+  const owning = useOwning(project)
   const movesFor = (i: Issue): MoveGroup[] => {
     if (!editable) return []
     const columnId = columnOf.get(i.status_id)
@@ -304,7 +369,8 @@ export default function IssueBoard({
         title: 'Send to',
         options: placeTargets(project, meta.cycles, level)
           .filter((t) => t.key !== placeKey(i))
-          .map((t) => ({ label: t.label, onSelect: () => unplanning.ask([i], t.place, () => send(i, placePatch(t))) })),
+          .map((t) => ({ label: t.label, onSelect: () => unplanning.ask([i], t.place, () =>
+            owning.ask([i], placePatch(t), (withOwner) => send(i, { ...placePatch(t), ...withOwner(i) }))) })),
       })
     }
     return groups
@@ -332,7 +398,7 @@ export default function IssueBoard({
       if (!target) return
       column = columns.find((x) => x.id === columnOf.get(target.status_id))
       if (!column) return
-      lane = groupBy === 'assignee' ? target.assignee_id ?? 'none' : undefined
+      lane = groupBy === 'owner' ? target.assignee_id ?? 'none' : undefined
       const list = inColumn(issues ?? [], column.id).sort(byRank)
       const from = list.findIndex((i) => i.id === issue.id)
       const to = list.findIndex((i) => i.id === target.id)
@@ -348,9 +414,17 @@ export default function IssueBoard({
 
   const offBoard = layout === 'board' ? issues.filter((i) => !columnOf.has(i.status_id)) : []
   // Everyone with work here, and you (when you can take some).
-  const assignees = [...new Set([...(editable ? [me.id] : []), ...issues.map((i) => i.assignee_id ?? 'none')])]
+  const onIt = [...new Set([...(editable ? [me.id] : []), ...issues.flatMap(peopleOn)])]
   const columnsTemplate = { xs: `repeat(${columns.length}, 272px)`, lg: `repeat(${columns.length}, minmax(220px, 1fr))` }
+  const columnsWidth = { xs: columns.length * 284 - 12, lg: columns.length * 232 - 12 }
   const createIn = columns.find((c) => c.statuses.length)
+  const columnFor = (lane: Lane, c: ColumnWithStatuses) => (
+    <Column key={c.id} lane={lane.key} column={c} issues={inColumn(lane.issues, c.id)}
+      movesFor={movesFor} editable={editable} inLane={groupBy !== 'none'}
+      onCreate={editable && c.id === createIn?.id && groupBy === 'none' && (!cycle || cycle.state !== 'past')
+        ? () => openCreate({ projectId: project.id, place: cycle ? 'cycle' : 'board', cycleId, statusId: c.statuses[0].id })
+        : undefined} />
+  )
   // The list: by status in workflow order, else the lanes, each in status order.
   const statusOrder = new Map(statuses.map((st) => [st.id, st.position]))
   const listGroups: { key: string; title: string; head: ReactNode; rows: Issue[]; statusId?: string }[] = groupBy === 'none'
@@ -365,12 +439,13 @@ export default function IssueBoard({
     }))
 
   return (
-    <Box>
+    // On the board, as tall as the page: the columns take what's left.
+    <Box sx={layout === 'board' ? { [FILLS_SCREEN]: { height: `calc(100% - ${PAGE_GAP}px)`, display: 'flex', flexDirection: 'column', '& > *': { flexShrink: 0 } } } : undefined}>
       {header}
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         <TextField placeholder="Filter this board" value={text} onChange={(e) => setText(e.target.value)}
           slotProps={{ htmlInput: { 'aria-label': 'Filter this board' } }} sx={{ width: { xs: '100%', sm: 200 }, bgcolor: 'background.paper' }} />
-        <AssigneeFilter assignees={assignees} value={people} onChange={setPeople} unassigned />
+        <PeopleFilter ids={onIt} value={people} onChange={setPeople} />
         {(onlyFlagged || issues.some((i) => i.flag_reason)) && (
           <Chip label="Flagged" clickable color={onlyFlagged ? 'primary' : 'default'} variant={onlyFlagged ? 'filled' : 'outlined'}
             aria-pressed={onlyFlagged} onClick={() => setOnlyFlagged((v) => !v)} />
@@ -385,7 +460,7 @@ export default function IssueBoard({
         )}
         <TextField select label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)} sx={{ minWidth: 140 }}>
           <MenuItem value="none">{layout === 'list' ? 'Status' : 'None'}</MenuItem>
-          <MenuItem value="assignee">Assignee</MenuItem>
+          <MenuItem value="owner">Owner</MenuItem>
           <MenuItem value="epic">Epic</MenuItem>
         </TextField>
       </Stack>
@@ -397,12 +472,15 @@ export default function IssueBoard({
           {can.manageProject(role) && <> Put {offBoard.length === 1 ? 'it' : 'them'} in a column in <Link to={`/projects/${project.key}/settings?tab=board`}>Settings</Link>.</>}
         </Alert>
       )}
+      {!issues.length && (
+        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>{emptyText}</Typography>
+      )}
       {layout === 'list' ? (
         <Stack spacing={2}>
           {listGroups.map((g) => (
             <Paper key={g.key} variant="outlined" data-group={g.title}
-              sx={{ overflow: 'hidden', '& > [data-issue]:last-of-type': { borderBottom: 0 } }}>
-              <Stack direction="row" spacing={1} sx={{ px: 1.5, py: 0.75, alignItems: 'center', bgcolor: 'background.muted', borderBottom: 1, borderColor: 'divider' }}>
+              sx={{ overflow: 'clip', '& > [data-issue]:last-of-type': { borderBottom: 0 } }}>
+              <Stack direction="row" spacing={1} sx={{ ...stickyHead, px: 1.5, py: 0.75, alignItems: 'center', bgcolor: 'background.muted', borderBottom: 1, borderColor: 'divider' }}>
                 {g.head}
                 <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, flexGrow: 1 }}>
                   {g.rows.length}{sumPoints(g.rows) ? ` · ${sumPoints(g.rows)} effort` : ''}
@@ -428,56 +506,51 @@ export default function IssueBoard({
           This board has no columns yet.{can.manageProject(role) && <> Add them in <Link to={`/projects/${project.key}/settings?tab=board`}>Settings</Link>.</>}
         </Typography>
       ) : (
-        <Box sx={{ overflowX: 'auto', pb: 1 }}>
-          <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragEnd={onDragEnd}
-            onDragCancel={() => setDragging(null)}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: columnsTemplate, gap: 1.5, position: 'sticky', top: 0, zIndex: 1, mb: 1 }}>
-              {columns.map((c) => {
-                const n = inColumn(visible, c.id)
-                const over = c.wip_limit !== null && n.length > c.wip_limit
-                return (
-                  <Stack key={c.id} direction="row" spacing={1} sx={{ px: 1, py: 0.75, alignItems: 'center', bgcolor: (t) => (over ? alpha(t.palette.error.main, t.palette.mode === 'dark' ? 0.24 : 0.1) : t.palette.background.muted), borderRadius: 2 }}>
-                    <Tooltip title={c.statuses.length > 1 ? c.statuses.map((s) => s.name).join(', ') : ''}>
-                      <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', color: 'text.secondary', flexGrow: 1 }} noWrap>
-                        {c.name}
-                      </Typography>
-                    </Tooltip>
-                    <Tooltip title={c.wip_limit ? `Work-in-progress limit: ${c.wip_limit}` : `${sumPoints(n)} effort`}>
-                      <Typography variant="caption" sx={{ color: over ? 'error.main' : 'text.secondary', fontWeight: 600 }}>
-                        {n.length}{c.wip_limit ? ` / ${c.wip_limit}` : ''}
-                      </Typography>
-                    </Tooltip>
-                  </Stack>
-                )
-              })}
-            </Box>
-            {lanes.map((lane) => (
-              <Box key={lane.key} sx={{ mb: 2 }}>
-                {groupBy !== 'none' && (
-                  <Typography variant="subtitle2" sx={{ mb: 1, position: 'sticky', left: 0 }}>
-                    {lane.title} <Typography component="span" variant="caption" sx={{ color: 'text.secondary' }}>({lane.issues.length})</Typography>
-                  </Typography>
-                )}
-                <Box sx={{ display: 'grid', gridTemplateColumns: columnsTemplate, gap: 1.5 }}>
-                  {columns.map((c) => (
-                    <Column key={c.id} lane={lane.key} column={c} issues={inColumn(lane.issues, c.id)}
-                      movesFor={movesFor} editable={editable}
-                      onCreate={editable && c.id === createIn?.id && groupBy === 'none' && (!cycle || cycle.state !== 'past')
-                        ? () => openCreate({ projectId: project.id, place: cycle ? 'cycle' : 'board', cycleId, statusId: c.statuses[0].id })
-                        : undefined} />
-                  ))}
-                </Box>
+        <DndContext sensors={sensors} collisionDetection={collide} onDragStart={onDragStart} onDragEnd={onDragEnd}
+          onDragCancel={() => setDragging(null)}>
+          {/* The rest of the screen (at least enough to work in); sideways it
+              scrolls as one, down each column on its own, or all lanes together. */}
+          <Box sx={{ overflow: 'auto', [FILLS_SCREEN]: { flex: '1 0 360px' } }}>
+            {groupBy === 'none' ? (
+              <Box sx={{ display: 'grid', gridTemplateColumns: columnsTemplate, gap: 1.5,
+                [FILLS_SCREEN]: { height: '100%', gridTemplateRows: 'minmax(0, 1fr)' } }}>
+                {columns.map((c) => columnFor(lanes[0], c))}
               </Box>
-            ))}
-            <DragOverlay>{dragging && <BoardCard issue={dragging} moves={[]} overlay />}</DragOverlay>
-          </DndContext>
-        </Box>
-      )}
-      {!issues.length && (
-        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 2 }}>{emptyText}</Typography>
+            ) : (
+              <Box sx={{ position: 'relative', minHeight: '100%', minWidth: columnsWidth }}>
+                {/* The columns' backgrounds, behind every lane. */}
+                <Box aria-hidden sx={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: columnsTemplate, gap: 1.5 }}>
+                  {columns.map((c) => <Box key={c.id} sx={[{ borderRadius: 2 }, columnBg(isOverLimit(c, inColumn(visible, c.id)))]} />)}
+                </Box>
+                <Box sx={{ position: 'sticky', top: 0, zIndex: 2, display: 'grid', gridTemplateColumns: columnsTemplate, gap: 1.5, bgcolor: 'background.default' }}>
+                  {columns.map((c) => {
+                    const rows = inColumn(visible, c.id)
+                    return (
+                      <Box key={c.id} sx={[{ minWidth: 0, borderRadius: '16px 16px 0 0' }, columnBg(isOverLimit(c, rows))]}>
+                        <ColumnHead column={c} issues={rows} />
+                      </Box>
+                    )
+                  })}
+                </Box>
+                {lanes.map((lane) => (
+                  <Box key={lane.key} sx={{ position: 'relative', pb: 1 }}>
+                    <Typography variant="subtitle2" sx={{ px: 2, pt: 1, position: 'sticky', left: 0, width: 'fit-content' }}>
+                      {lane.title} <Typography component="span" variant="caption" sx={{ color: 'text.secondary' }}>({lane.issues.length})</Typography>
+                    </Typography>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: columnsTemplate, gap: 1.5 }}>
+                      {columns.map((c) => columnFor(lane, c))}
+                    </Box>
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
+          <DragOverlay>{dragging && <BoardCard issue={dragging} moves={[]} overlay />}</DragOverlay>
+        </DndContext>
       )}
       {flags.dialog}
       {unplanning.dialog}
+      {owning.dialog}
     </Box>
   )
 }

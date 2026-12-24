@@ -2,7 +2,7 @@
 // flagged, an epic or no epic), what its epics panel says of each epic, and
 // selecting rows to move together (ranks for a block, the next selection).
 import type { Issue, ProjectStatus } from './types'
-import { categoryOf } from './issues'
+import { categoryOf, peopleOn } from './issues'
 
 /** "Recently updated" (as Jira's quick filter): changed in the last day. */
 export const RECENT_HOURS = 24
@@ -15,7 +15,7 @@ export const epicDropId = (epicId: string) => `epic:${epicId}`
 
 export interface WorklogFilter {
   text: string
-  people: string[] // assignee ids, 'none' for unassigned; any of them
+  people: string[] // owners or assignees, 'none' for no owner; any of them
   mine: boolean
   recent: boolean
   flagged: boolean
@@ -32,8 +32,8 @@ export const worklogFiltered = (f: WorklogFilter) =>
 export function matchesWorklog(i: Issue, f: WorklogFilter, meId: string, now: number) {
   const t = f.text.trim().toLowerCase()
   if (t && !i.key.toLowerCase().includes(t) && !i.title.toLowerCase().includes(t)) return false
-  if (f.people.length && !f.people.includes(i.assignee_id ?? 'none')) return false
-  if (f.mine && i.assignee_id !== meId) return false
+  if (f.people.length && !peopleOn(i).some((id) => f.people.includes(id))) return false
+  if (f.mine && !peopleOn(i).includes(meId)) return false
   if (f.recent && now - new Date(i.updated_at).getTime() > RECENT_HOURS * 3600_000) return false
   if (f.flagged && !i.flag_reason) return false
   if (f.epic === NO_EPIC) return !i.parent_id

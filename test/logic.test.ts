@@ -48,7 +48,7 @@ const statuses: ProjectStatus[] = [
 ]
 const issue = (id: string, extra: Partial<Issue> = {}): Issue => ({
   id, project_id: 'p', number: 1, key: id.toUpperCase(), type_id: 't', status_id: 'todo', title: id, priority: 'medium',
-  assignee_id: null, reporter_id: null, parent_id: null, place: 'worklog', cycle_id: null, release_id: null, story_points: null, start_date: null,
+  assignee_id: null, coassignee_ids: [], reporter_id: null, parent_id: null, place: 'worklog', cycle_id: null, release_id: null, story_points: null, start_date: null,
   due_date: null, labels: [], rank: 1, custom: {}, resolved_at: null, created_at: '2026-10-01T09:00:00', updated_at: '2026-10-01T09:00:00',
   flag_reason: null, flagged_by: null, flagged_at: null,
   active_since: null, status_since: '2026-10-01T09:00:00', ...extra,
@@ -188,7 +188,7 @@ const fake = new Proxy({}, {
   },
 }) as Parameters<typeof applyFilter>[0]
 applyFilter(fake, { ...f, categories: ['done'], places: ['current', 'worklog', 'c7'] }, { ...ctx, currentCycleIds: ['s9'] })
-check('me and unassigned become one or()', calls.includes('or("assignee_id.is.null,assignee_id.in.(p1)")'), calls.join(' '))
+check('me and no owner become one or()', calls.includes('or("assignee_id.is.null,assignee_id.in.(p1)")'), calls.join(' '))
 check('a category becomes its statuses', calls.includes('in("status_id",["done"])'), calls.join(' '))
 check('places, the current cycles and a cycle become one or()', calls.includes('or("place.in.(worklog),cycle_id.in.(s9,c7)")'), calls.join(' '))
 check('labels overlap', calls.includes('overlaps("labels",["seo"])'))
@@ -201,6 +201,11 @@ const asked = (extra: Partial<typeof EMPTY_FILTER>, over: Partial<typeof ctx> = 
   applyFilter(fake, { ...EMPTY_FILTER, ...extra }, { ...ctx, ...over })
   return calls.slice(0, -1).join(' ')
 }
+check('assignees are asked for apart from the owner', asked({ coassignees: ['me', 'p2'] }).includes('overlaps("coassignee_ids",["p1","p2"])') &&
+  !calls.some((c) => c.includes('assignee_id"')), calls.join(' '))
+check('…none of them, alone or with people', asked({ coassignees: ['none'] }).includes('eq("coassignee_ids","{}")') &&
+  asked({ coassignees: ['none', 'p2'] }).includes('or("coassignee_ids.eq.{},coassignee_ids.ov.{p2}")'), calls.join(' '))
+check('owner or assignee is either', asked({ involved: ['me', 'p2'] }).includes('or("assignee_id.in.(p1,p2),coassignee_ids.ov.{p1,p2}")'), calls.join(' '))
 const cyclesNow = { currentCycleIds: ['s9'], upcomingCycleIds: ['s10', 't4'] }
 check('the current and upcoming cycles are whichever they are today', asked({ cycles: ['current', 'upcoming'] }, cyclesNow) === 'in("cycle_id",["s9","s10","t4"])', calls)
 check('…beside a cycle by id, or none', asked({ cycles: ['upcoming', 'c2', 'none'] }, cyclesNow) === 'or("cycle_id.is.null,cycle_id.in.(s10,t4,c2)")', calls)
@@ -278,7 +283,8 @@ check('a custom field deleted since is ignored', custom('gone', 'x') === '', cal
   const li = (id: string, extra: Partial<ListedIssue> = {}): ListedIssue => ({ ...issue(id, extra), epic_id: null, ...extra })
   const groups = (g: string, ...issues: ListedIssue[]) => groupIssues(issues, g, look).map((x) => `${x.label}:${x.issues.map((i) => i.id).join('+')}`).join(' | ')
   const is = (name: string, got: string, want: string) => check(name, got === want, got)
-  is('by assignee: by name, unassigned last', groups('assignee', li('a'), li('b', { assignee_id: 'p1' }), li('c', { assignee_id: 'p2' })), 'Abe:c | Zed:b | Unassigned:a')
+  is('by owner: by name, no owner last', groups('assignee', li('a'), li('b', { assignee_id: 'p1' }), li('c', { assignee_id: 'p2' })), 'Abe:c | Zed:b | No owner:a')
+  is('by assignee: under each of them', groups('coassignees', li('a'), li('b', { coassignee_ids: ['p1', 'p2'] }), li('c', { assignee_id: 'p1', coassignee_ids: ['p2'] })), 'Abe:b+c | Zed:b | No assignees:a')
   is('by status: waiting work first, projects’ same status together',
     groups('status', li('a', { place: 'board', status_id: 'done' }), li('b', { place: 'board', status_id: 'doing' }), li('c', { place: 'board', status_id: 'doing-2', project_id: 'q' }), li('d')),
     'Worklog:d | Doing:b+c | Done:a')
@@ -515,7 +521,7 @@ check('the last thing done to an issue, in words',
   activityLine({ kind: 'change', field: 'created', to_value: 'WEB-1' }) === 'created the issue' &&
   activityLine({ kind: 'change', field: 'status', to_value: 'Done' }) === 'set Status to Done' &&
   activityLine({ kind: 'change', field: 'priority', to_value: 'high' }) === 'set Priority to High' &&
-  activityLine({ kind: 'change', field: 'assignee', to_value: null }) === 'cleared Assignee' &&
+  activityLine({ kind: 'change', field: 'assignee', to_value: null }) === 'cleared Owner' &&
   activityLine({ kind: 'change', field: 'flag', to_value: 'Waiting on keys' }) === 'flagged the issue' &&
   activityLine({ kind: 'change', field: 'flag', to_value: null }) === 'removed the flag',
   activityLine({ kind: 'change', field: 'priority', to_value: 'high' }))
@@ -767,6 +773,16 @@ check('the last thing done to an issue, in words',
     '[{"from":"todo","to":"doing"}]')
 }
 
+// ---------------- planned work has an owner ----------------
+{
+  const { needsOwner } = await import('../src/lib/cycles')
+  const board = { place: 'board', cycle_id: null } as const
+  check('planning something without an owner needs one', needsOwner(issue('a'), board) && needsOwner(issue('a'), { place: 'cycle', cycle_id: 'c' }) &&
+    needsOwner(issue('a', board), { place: 'cycle', cycle_id: 'c' }))
+  check('…not with one, on the way back, or where it is already', !needsOwner(issue('a', { assignee_id: 'p1' }), board) &&
+    !needsOwner(issue('a', board), { place: 'worklog', cycle_id: null }) && !needsOwner(issue('a', board), board))
+}
+
 // ---------------- the worklog's quick filters and epics ----------------
 {
   const { EMPTY_WORKLOG_FILTER: F, NO_EPIC, matchesWorklog, worklogFiltered, epicProgress } = backlogLib
@@ -777,9 +793,12 @@ check('the last thing done to an issue, in words',
   check('no quick filter keeps everything', [mine, theirs, nobody].every((i) => matchesWorklog(i, F, 'me', now)) && !worklogFiltered(F))
   check('words match the key or the title', matchesWorklog(mine, { ...F, text: 'banner' }, 'me', now) &&
     matchesWorklog(mine, { ...F, text: 'M' }, 'me', now) && !matchesWorklog(theirs, { ...F, text: 'banner' }, 'me', now))
-  check('people match any of them, "none" the unassigned', matchesWorklog(nobody, { ...F, people: ['none', 'them'] }, 'me', now) &&
+  check('people match any of them, "none" what has no owner', matchesWorklog(nobody, { ...F, people: ['none', 'them'] }, 'me', now) &&
     matchesWorklog(theirs, { ...F, people: ['none', 'them'] }, 'me', now) && !matchesWorklog(mine, { ...F, people: ['none', 'them'] }, 'me', now))
   check('“Only my issues” keeps yours', matchesWorklog(mine, { ...F, mine: true }, 'me', now) && !matchesWorklog(nobody, { ...F, mine: true }, 'me', now))
+  const helping = issue('h', { assignee_id: 'them', coassignee_ids: ['me'] })
+  check('…as owner or assignee alike', matchesWorklog(helping, { ...F, people: ['me'] }, 'me', now) && matchesWorklog(helping, { ...F, people: ['them'] }, 'me', now) &&
+    matchesWorklog(helping, { ...F, mine: true }, 'me', now) && !matchesWorklog(helping, { ...F, people: ['none'] }, 'me', now))
   check('“Recently updated” is the last day', matchesWorklog(mine, { ...F, recent: true }, 'me', now) &&
     !matchesWorklog(nobody, { ...F, recent: true }, 'me', now))
   check('“Flagged” keeps flagged ones', matchesWorklog(theirs, { ...F, flagged: true }, 'me', now) && !matchesWorklog(mine, { ...F, flagged: true }, 'me', now))

@@ -275,7 +275,8 @@ function CommentItem({
             </Stack>
           </Box>
         ) : (
-          <RichTextView html={comment.body} sx={{ mt: 0.25 }} />
+          // What was said, set off from the issue behind it.
+          <RichTextView html={comment.body} sx={{ mt: 0.5, px: 1.5, py: 1, bgcolor: 'background.subtle', border: 1, borderColor: 'divider', borderRadius: 1 }} />
         )}
         {attachments.length > 0 && (
           <Box sx={{ mt: 1 }} role="group" aria-label="Files with this comment">

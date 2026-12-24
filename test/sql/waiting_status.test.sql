@@ -33,6 +33,7 @@ select t.ok('the rest of it is edited as ever',
   t.rows($$update public.issues set title = 'Accepted', priority = 'high' where key = 'WEB-1'$$) = 1);
 
 -- ---------------- planned, and sent back ----------------
+update public.issues set assignee_id = t.pid('sara') where key = 'WEB-1';  -- what's planned has an owner
 update public.issues set place = 'board' where key = 'WEB-1';
 select t.eq('on the Board it starts at the first To Do status', t.at('WEB-1'), 'board:To Do:false');
 select t.eq('…which only the move itself says', t.last('WEB-1'), 'place Worklog>Board');
@@ -53,7 +54,7 @@ select t.eq('whoever watches is told where it went',
   (select detail from public.notifications where issue_id = t.issue('WEB-1') and kind = 'status_changed' and recipient_id = t.pid('sara')
     order by created_at desc limit 1), 'Worklog');
 select t.login('hina');
-update public.issues set place = 'board', status_id = t.status('WEB', 'In Review') where key = 'WEB-1';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board', status_id = t.status('WEB', 'In Review') where key = 'WEB-1';
 select t.eq('it may be planned straight into another status', t.at('WEB-1'), 'board:In Review:false');
 select t.eq('…from the Worklog', t.last('WEB-1'), 'status Worklog>In Review, place Worklog>Board');
 
@@ -72,7 +73,7 @@ select t.login('hina');
 update public.issues set status_id = t.status('WEB', 'In Progress') where key = 'WEB-4';
 select t.eq('reopened, it waits again, with no status', t.at('WEB-4') || ' ' || t.last('WEB-4'), 'worklog:To Do:false status Done>Worklog');
 update public.issues set status_id = t.status('WEB', 'Done') where key = 'WEB-4';
-update public.issues set place = 'board' where key = 'WEB-4';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-4';
 select t.eq('what''s closed stays closed when it''s moved', t.at('WEB-4'), 'board:Done:true');
 select t.new_issue('WEB', 'A theme', 'Epic');                                                                         -- WEB-5
 select t.throws('an epic has no status either',
@@ -88,7 +89,7 @@ select t.login('hina');
 select t.new_issue('WEB', 'Held to it', 'Task');                                                                      -- WEB-6
 select t.throws('planned into a status the workflow doesn''t start with: refused',
   $$update public.issues set place = 'board', status_id = t.status('WEB', 'In Review') where key = 'WEB-6'$$, '23514', 'from To Do to In Review');
-update public.issues set place = 'board', status_id = t.status('WEB', 'In Progress') where key = 'WEB-6';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board', status_id = t.status('WEB', 'In Progress') where key = 'WEB-6';
 update public.issues set place = 'worklog' where key = 'WEB-6';
 select t.eq('sending work back is no workflow move', t.at('WEB-6'), 'worklog:To Do:false');
 update public.issues set status_id = t.status('WEB', 'Done') where key = 'WEB-6';
@@ -102,7 +103,7 @@ delete from public.issues where key in ('WEB-1', 'WEB-4');
 delete from public.project_statuses where id = t.status('WEB', 'To Do');
 select t.eq('a To Do status goes although waiting work held it, with nothing to say in its history',
   t.at('WEB-7') || ' ' || t.last('WEB-7'), 'worklog:Ready:false created ->WEB-7');
-update public.issues set place = 'board' where key = 'WEB-7';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-7';
 insert into public.project_statuses (project_id, name, category) values (t.project('WEB'), 'Next', 'todo');
 select t.throws('…but not one that planned work is in', $$delete from public.project_statuses where id = t.status('WEB', 'Ready')$$, '23503');
 select t.login('sara');

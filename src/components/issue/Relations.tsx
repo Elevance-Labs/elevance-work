@@ -14,14 +14,14 @@ import type { Issue, IssueLink, LinkKind, ProjectRole } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { emitIssueChange } from '../../workspace/issueEvents'
 import { useLayout } from '../layoutContext'
-import { PersonAvatar, Section } from '../common'
-import { FlagMark, IssueKey, IssueStatus, TypeIcon } from '../IssueBits'
+import { Section } from '../common'
+import { FlagMark, IssueKey, IssuePeople, IssueStatus, TypeIcon } from '../IssueBits'
 import { flaggedSx } from './flagging'
 import { useIssueHref } from '../useIssueHref'
 import { IssuePicker } from '../pickers'
 
 function IssueRow({ issue, trailing }: { issue: Issue; trailing?: ReactNode }) {
-  const { typeById, statusById, profileById } = useWorkspace()
+  const { typeById, statusById } = useWorkspace()
   const href = useIssueHref()
   const status = statusById(issue.status_id)
   return (
@@ -35,7 +35,7 @@ function IssueRow({ issue, trailing }: { issue: Issue; trailing?: ReactNode }) {
       </Typography>
       <FlagMark issue={issue} />
       <IssueStatus issue={issue} />
-      <PersonAvatar person={profileById(issue.assignee_id)} size={22} tooltip />
+      <IssuePeople issue={issue} />
       {trailing}
     </Stack>
   )

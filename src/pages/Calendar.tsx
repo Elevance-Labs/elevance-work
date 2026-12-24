@@ -1,12 +1,12 @@
 // The calendar: your meetings (from your own Google Calendar, which only you
 // see), with what the app itself dates laid alongside: epics, the issues
-// assigned to you, releases and your todos. Nothing is created here; meetings
+// you own or are assigned to, releases and your todos. Nothing is created here; meetings
 // are made in Google Calendar. Clicking anything opens it in a dialog.
 import { useCallback, useState } from 'react'
 import { MenuItem, TextField } from '@mui/material'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
-import { ISSUE_COLUMNS } from '../lib/issues'
+import { ISSUE_COLUMNS, ownedOrAssigned } from '../lib/issues'
 import { datedWithin, type ItemKind } from '../lib/calendar'
 import type { Issue, Release, Todo } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
@@ -35,12 +35,12 @@ export default function Calendar() {
         ? supabase.from('issues').select(ISSUE_COLUMNS).in('type_id', epicTypeIds.split(',')).or(datedWithin(from, to))
         : none,
       shown.includes('issue')
-        ? supabase.from('issues').select(ISSUE_COLUMNS).eq('assignee_id', me.id).is('resolved_at', null).or(datedWithin(from, to))
+        ? supabase.from('issues').select(ISSUE_COLUMNS).or(ownedOrAssigned(me.id)).is('resolved_at', null).or(datedWithin(from, to))
         : none,
       shown.includes('release') ? supabase.from('releases').select('*').gte('release_date', from).lte('release_date', to) : none,
       shown.includes('todo') ? supabase.from('todos').select(TODO_COLUMNS).gte('due_on', from).lte('due_on', to) : none,
     ])
-    // An epic assigned to you comes back twice.
+    // An epic of yours comes back twice.
     const issues = new Map<string, Issue>()
     for (const i of [...(epics.data ?? []), ...(mine.data ?? [])] as unknown as Issue[]) issues.set(i.id, i)
     return {

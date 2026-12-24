@@ -226,7 +226,7 @@ export interface ReleaseHealth {
   inProgress: number
   todo: number
   points: { total: number; done: number }
-  // Open items with no assignee / no estimate (the latter only if the release uses effort).
+  // Open items with no owner / no estimate (the latter only if the release uses effort).
   unassigned: number
   unestimated: number
   daysLeft: number | null
@@ -459,7 +459,7 @@ export interface PersonStats {
   medianCycle: number | null
 }
 
-/** Resolved work per assignee (unassigned work is left out), most effort first. */
+/** Resolved work per owner (work without one is left out; its assignees don't count it), most effort first. */
 export function personStats(
   resolved: Issue[],
   cycleRows: CycleIssue[],
@@ -598,7 +598,7 @@ export function needsAttention(input: {
       if (age > input.agingDays) reasons.push({ kind: 'aging', text: `In progress ${formatDays(age)}` })
     }
     if (input.focus.has(issue.id)) {
-      if (!issue.assignee_id) reasons.push({ kind: 'unassigned', text: 'Nobody on it' })
+      if (!issue.assignee_id) reasons.push({ kind: 'unassigned', text: 'No owner' })
       if (input.usesPoints && issue.story_points === null && !input.unestimated?.has(issue.id)) reasons.push({ kind: 'unestimated', text: 'Not estimated' })
     }
     if (reasons.length) out.push({ issue, reasons })

@@ -28,6 +28,7 @@ import { FlagMark, IssueKey, TypeIcon } from '../../components/IssueBits'
 import { useIssueHref } from '../../components/useIssueHref'
 import { ReleaseDialog } from '../../components/calendar/ItemDialogs'
 import { featureOn } from '../../lib/projectFeatures'
+import { FILLS_SCREEN, PAGE_GAP } from '../../components/layoutContext'
 import { useProject } from './projectContext'
 
 const LABEL_WIDTH = 300
@@ -361,8 +362,24 @@ export default function Timeline() {
     ]
   }
 
+  // Behind the rows: a line at each month, and today. The pinned calendar,
+  // being opaque, has its own.
+  const guides = (inHead = false) => (
+    <Box aria-hidden sx={{ position: 'absolute', top: 0, bottom: 0, left: LABEL_WIDTH, width, pointerEvents: 'none' }}>
+      {window_.months.map((m) => (
+        <Box key={m.offset} sx={{ position: 'absolute', top: 0, bottom: 0, left: m.offset * px, borderLeft: 1, borderColor: 'divider' }} />
+      ))}
+      {releases.map((r) => (
+        <Box key={r.id} data-release-line={inHead ? undefined : r.id} sx={{ position: 'absolute', top: 36, bottom: 0, left: place(window_, r.release_date!, r.release_date!).offset * px + px / 2,
+          borderLeft: `1px dashed ${releaseColor(r)}`, opacity: 0.6 }} />
+      ))}
+      <Box sx={{ position: 'absolute', top: 0, bottom: 0, left: todayLeft + px / 2, borderLeft: 2, borderColor: 'error.main', opacity: 0.7 }} />
+    </Box>
+  )
+
   return (
-    <Stack spacing={2}>
+    // As tall as the page at most: the grid scrolls, both ways, in what's left.
+    <Stack spacing={2} sx={{ [FILLS_SCREEN]: { maxHeight: `calc(100% - ${PAGE_GAP}px)` } }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         <Typography variant="body2" sx={{ color: 'text.secondary', flexGrow: 1 }}>
           {editable ? 'Drag a bar to move it, or an end to change one date.' : 'Each bar runs from an epic’s start to its due date.'}
@@ -375,81 +392,75 @@ export default function Timeline() {
       </Stack>
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
-      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-        <Box ref={scroller} role="table" aria-label="Epic timeline" sx={{ overflowX: 'auto', position: 'relative' }}>
+      <Paper variant="outlined" sx={{ overflow: 'hidden', [FILLS_SCREEN]: { display: 'flex', flexDirection: 'column', flexShrink: 1, minHeight: 0 } }}>
+        <Box ref={scroller} role="table" aria-label="Epic timeline" sx={{ overflow: 'auto', position: 'relative', [FILLS_SCREEN]: { minHeight: 0 } }}>
           <Box sx={{ width: LABEL_WIDTH + width, position: 'relative' }}>
-            {/* Behind the rows: a line at each month, and today. */}
-            <Box aria-hidden sx={{ position: 'absolute', top: 0, bottom: 0, left: LABEL_WIDTH, width, pointerEvents: 'none' }}>
-              {window_.months.map((m) => (
-                <Box key={m.offset} sx={{ position: 'absolute', top: 0, bottom: 0, left: m.offset * px, borderLeft: 1, borderColor: 'divider' }} />
-              ))}
-              {releases.map((r) => (
-                <Box key={r.id} data-release-line={r.id} sx={{ position: 'absolute', top: 36, bottom: 0, left: place(window_, r.release_date!, r.release_date!).offset * px + px / 2,
-                  borderLeft: `1px dashed ${releaseColor(r)}`, opacity: 0.6 }} />
-              ))}
-              <Box sx={{ position: 'absolute', top: 0, bottom: 0, left: todayLeft + px / 2, borderLeft: 2, borderColor: 'error.main', opacity: 0.7 }} />
-            </Box>
+            {guides()}
+            {/* The calendar stays at the top as the epics scroll under it. */}
+            <Box role="rowgroup" data-timeline-head sx={{ position: 'sticky', top: 0, zIndex: 3, bgcolor: 'background.paper' }}>
+              {guides(true)}
+              {line(
+                36,
+                <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>Epics</Typography>,
+                window_.months.map((m) => (
+                  <Typography key={m.offset} variant="caption" noWrap sx={{ position: 'absolute', left: m.offset * px + 8, top: 9, color: 'text.secondary', fontWeight: 600 }}>
+                    {m.days * px > 44 ? m.label : m.label.slice(0, 1)}
+                  </Typography>
+                )),
+                'months',
+                { bgcolor: 'background.subtle' },
+              )}
 
-            {line(
-              36,
-              <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>Epics</Typography>,
-              window_.months.map((m) => (
-                <Typography key={m.offset} variant="caption" noWrap sx={{ position: 'absolute', left: m.offset * px + 8, top: 9, color: 'text.secondary', fontWeight: 600 }}>
-                  {m.days * px > 44 ? m.label : m.label.slice(0, 1)}
-                </Typography>
-              )),
-              'months',
-              { bgcolor: 'background.subtle' },
-            )}
-
-            {cycles.length > 0 && line(
-              30,
-              quiet('Cycles'),
-              cycles.map((c) => {
-                const at = place(window_, c.start_date, c.end_date)
-                return (
-                  <Tooltip key={c.id} title={`${c.name}, ${formatDateRange(c.start_date, c.end_date)}`}>
-                    <Box sx={{
-                      position: 'absolute', left: at.offset * px, width: at.length * px, top: 6, height: 18, borderRadius: 0.5, overflow: 'hidden',
-                      bgcolor: c.state === 'current' ? 'primary.light' : 'action.disabledBackground', color: c.state === 'current' ? 'primary.contrastText' : 'text.secondary',
-                    }}>
-                      <Typography variant="caption" noWrap sx={{ px: 0.75, display: 'block', lineHeight: '18px' }}>{c.name}</Typography>
-                    </Box>
-                  </Tooltip>
-                )
-              }),
-              'cycles',
-            )}
-
-            {releases.length > 0 && line(
-              34,
-              quiet('Releases'),
-              releases.map((r) => {
-                const left = place(window_, r.release_date!, r.release_date!).offset * px + px / 2
-                const span = r.start_date && r.start_date < r.release_date! ? place(window_, r.start_date, r.release_date!) : null
-                const label = `Release ${r.name}, ${r.start_date ? formatDateRange(r.start_date, r.release_date) : formatDate(r.release_date)}`
-                return (
-                  <Box key={r.id}>
-                    {span && (
-                      <Box aria-hidden sx={{ position: 'absolute', left: span.offset * px, width: left - span.offset * px, top: 15, height: 4,
-                        borderRadius: 2, bgcolor: releaseColor(r), opacity: 0.3 }} />
-                    )}
-                    <Tooltip title={`${label}${r.status === 'released' ? ' (released)' : ''}`}>
-                      <Box component="button" type="button" data-release={r.id} aria-label={label} onClick={() => setRelease(r)}
-                        sx={{ position: 'absolute', left: left - 6, top: 11, width: 12, height: 12, p: 0, border: 0, cursor: 'pointer',
-                          transform: 'rotate(45deg)', bgcolor: releaseColor(r), '&:focus-visible': { outline: `2px solid ${theme.palette.text.primary}`, outlineOffset: 2 } }} />
+              {cycles.length > 0 && line(
+                30,
+                quiet('Cycles'),
+                cycles.map((c) => {
+                  const at = place(window_, c.start_date, c.end_date)
+                  return (
+                    <Tooltip key={c.id} title={`${c.name}, ${formatDateRange(c.start_date, c.end_date)}`}>
+                      <Box sx={{
+                        position: 'absolute', left: at.offset * px, width: at.length * px, top: 6, height: 18, borderRadius: 0.5, overflow: 'hidden',
+                        bgcolor: c.state === 'current' ? 'primary.light' : 'action.disabledBackground', color: c.state === 'current' ? 'primary.contrastText' : 'text.secondary',
+                      }}>
+                        <Typography variant="caption" noWrap sx={{ px: 0.75, display: 'block', lineHeight: '18px' }}>{c.name}</Typography>
+                      </Box>
                     </Tooltip>
-                    {px * 30 > 60 && (
-                      <Typography variant="caption" noWrap aria-hidden
-                        sx={{ position: 'absolute', left: left + 10, top: 8, maxWidth: 140, color: 'text.secondary', fontWeight: 600, pointerEvents: 'none' }}>
-                        {r.name}
-                      </Typography>
-                    )}
-                  </Box>
-                )
-              }),
-              'releases',
-            )}
+                  )
+                }),
+                'cycles',
+              )}
+
+              {releases.length > 0 && line(
+                34,
+                quiet('Releases'),
+                releases.map((r) => {
+                  const left = place(window_, r.release_date!, r.release_date!).offset * px + px / 2
+                  const span = r.start_date && r.start_date < r.release_date! ? place(window_, r.start_date, r.release_date!) : null
+                  const label = `Release ${r.name}, ${r.start_date ? formatDateRange(r.start_date, r.release_date) : formatDate(r.release_date)}`
+                  return (
+                    <Box key={r.id}>
+                      {span && (
+                        <Box aria-hidden sx={{ position: 'absolute', left: span.offset * px, width: left - span.offset * px, top: 15, height: 4,
+                          borderRadius: 2, bgcolor: releaseColor(r), opacity: 0.3 }} />
+                      )}
+                      <Tooltip title={`${label}${r.status === 'released' ? ' (released)' : ''}`}>
+                        <Box component="button" type="button" data-release={r.id} aria-label={label} onClick={() => setRelease(r)}
+                          sx={{ position: 'absolute', left: left - 6, top: 11, width: 12, height: 12, p: 0, border: 0, cursor: 'pointer',
+                            transform: 'rotate(45deg)', bgcolor: releaseColor(r), '&:focus-visible': { outline: `2px solid ${theme.palette.text.primary}`, outlineOffset: 2 } }} />
+                      </Tooltip>
+                      {px * 30 > 60 && (
+                        <Typography variant="caption" noWrap aria-hidden
+                          sx={{ position: 'absolute', left: left + 10, top: 8, maxWidth: 140, color: 'text.secondary', fontWeight: 600, pointerEvents: 'none' }}>
+                          {r.name}
+                        </Typography>
+                      )}
+                    </Box>
+                  )
+                }),
+                'releases',
+              )}
+
+            </Box>
 
             {rows.flatMap(epicLine)}
             {!rows.length && line(ROW, quiet('No epics yet'), null, 'no-epics')}

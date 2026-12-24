@@ -13,8 +13,7 @@ import { isWaiting } from '../lib/issues'
 import type { PickMode } from '../lib/worklog'
 import type { Issue } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
-import { PersonAvatar } from './common'
-import { AgeMark, FlagMark, Labels, Points, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
+import { AgeMark, FlagMark, IssuePeople, Labels, Points, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
 import { flaggedSx } from './issue/flagging'
 import { useIssueHref } from './useIssueHref'
 
@@ -78,7 +77,7 @@ function onControl(e: MouseEvent) {
 }
 
 export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: Issue; moves: MoveGroup[]; draggable?: boolean; overlay?: boolean }) {
-  const { typeById, profileById, statusById } = useWorkspace()
+  const { typeById, statusById } = useWorkspace()
   const href = useIssueHref()
   const navigate = useNavigate()
   const d = useDraggable(issue.id, !draggable || !!overlay)
@@ -130,7 +129,7 @@ export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: 
         <AgeMark issue={issue} />
         <Points value={issue.story_points} />
         <PriorityIcon priority={issue.priority} size={18} />
-        <PersonAvatar person={profileById(issue.assignee_id)} size={22} tooltip />
+        <IssuePeople issue={issue} />
       </Stack>
     </Paper>
   )
@@ -155,7 +154,7 @@ export function WorklogRow({
   // range, or its checkbox (shown on hover, always on touch).
   onPick?: (mode: PickMode) => void
 }) {
-  const { typeById, profileById, statusById } = useWorkspace()
+  const { typeById, statusById } = useWorkspace()
   const href = useIssueHref()
   const navigate = useNavigate()
   const d = useDraggable(issue.id, !draggable || !!overlay)
@@ -219,7 +218,7 @@ export function WorklogRow({
       </Box>
       <Points value={issue.story_points} />
       <PriorityIcon priority={issue.priority} size={18} />
-      <PersonAvatar person={profileById(issue.assignee_id)} size={22} tooltip />
+      <IssuePeople issue={issue} />
       <MoveMenu issue={issue} groups={moves} />
     </Box>
   )

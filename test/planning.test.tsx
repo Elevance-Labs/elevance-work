@@ -24,6 +24,15 @@ const pickCycle = async (name: string) => {
   await waitFor(() => options().length > 0)
   await click(options().find((o) => o.querySelector('p')?.textContent === name))
 }
+// The dialog that asks who owns what's being planned, and picking someone there.
+const asking = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => d.textContent?.includes('Who owns'))
+const pickOwner = async (root: ParentNode, name: string) => {
+  const input = field('Owner', root)?.querySelector('input')
+  input?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  await click(input)
+  await waitFor(() => options().length > 0)
+  await click(options().find((o) => o.textContent?.includes(name)))
+}
 const closeMenu = async () => {
   document.querySelector('[role="menu"]')?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await waitFor(() => !document.querySelector('[role="menu"]'))
@@ -45,8 +54,8 @@ check('…as a list grouped by status, in workflow order, by default',
   !!group('Done')?.textContent?.includes('Fix the footer links') && !column('In Progress') &&
   button('List')?.getAttribute('aria-pressed') === 'true', groups())
 check('…the bar picks the cycle: upcoming, current, then past', !!field('Cycle') && !text().includes('rolls into the next') && !button('Change'))
-await choose('Group by', 'Assignee')
-check('…or grouped by assignee, each in status order', groups() === 'Amna Khan,Sara Iqbal,Unassigned' &&
+await choose('Group by', 'Owner')
+check('…or grouped by owner, each in status order', groups() === 'Amna Khan,Sara Iqbal,No owner' &&
   !!group('Sara Iqbal')?.textContent?.includes('Hero banner'), groups())
 await choose('Group by', 'Epic')
 check('…or by epic', groups().includes('No epic') && groups().split(',').length >= 2, groups())
@@ -59,6 +68,10 @@ check('…or on the board, remembered in this browser', await waitFor(() => !!co
   window.localStorage.getItem('elevance.work.cycle-view') === 'board')
 check('…its issues in the board\'s columns',
   !!column('In Progress')?.textContent?.includes('Hero banner') && !!column('Done')?.textContent?.includes('Fix the footer links'))
+const cards = column('To Do')?.querySelector('[data-cards]')
+check('…each column one container: its heading, its cards (what scrolls), Create at the foot',
+  !!column('To Do')?.textContent?.startsWith('To Do') && !!cards?.querySelector('[data-issue]') &&
+  !cards?.textContent?.includes('Create issue') && !!column('To Do')?.textContent?.endsWith('Create issue'), column('To Do')?.textContent)
 check('…sub-tasks as cards too', !!column('To Do')?.textContent?.includes('Headline copy'))
 check('…but not what is outside the cycle', !text().includes('Pricing page') && !text().includes('Launch the new site'))
 check('it reads only the cycle\'s issues',
@@ -93,19 +106,43 @@ check('the quick filter narrows the cards', !text().includes('Hero banner') && t
 await typeInto('Filter this board', '')
 // As seen: an avatar group lays its avatars out in reverse (row-reverse).
 const avatars = () => [...[...document.querySelectorAll('.MuiAvatarGroup-root button[aria-label^="Only "]')].reverse(),
-  ...document.querySelectorAll('button[aria-label="Only unassigned"]')].map((b) => b.getAttribute('aria-label')).join()
-check('the board filters by person, as Jira: you first, then by name, Unassigned last; no “Only my issues”',
-  avatars() === 'Only Sara Iqbal,Only Amna Khan,Only unassigned' && !button('Only my issues'), avatars())
+  ...document.querySelectorAll('button[aria-label="Only no owner"]')].map((b) => b.getAttribute('aria-label')).join()
+check('the board filters by person, as Jira: you first, then by name, No owner last; no “Only my issues”',
+  avatars() === 'Only Sara Iqbal,Only Amna Khan,Only no owner' && !button('Only my issues'), avatars())
 await click(button('Only Sara Iqbal'))
 check('…your avatar keeps yours', text().includes('Hero banner') && !text().includes('Headline copy') &&
   button('Only Sara Iqbal')?.getAttribute('aria-pressed') === 'true')
-await click(button('Only unassigned'))
-check('…and Unassigned adds what nobody has', text().includes('Hero banner') && text().includes('Fix the footer links') &&
+await click(button('Only no owner'))
+check('…and No owner adds what nobody has', text().includes('Hero banner') && text().includes('Fix the footer links') &&
   !text().includes('Headline copy'))
 await click(button('Only Sara Iqbal'))
-await click(button('Only unassigned'))
-await choose('Group by', 'Assignee')
-check('lanes by assignee', text().includes('Sara Iqbal') && text().includes('Amna Khan') && text().includes('Unassigned'))
+await click(button('Only no owner'))
+await choose('Group by', 'Owner')
+check('lanes by owner', text().includes('Sara Iqbal') && text().includes('Amna Khan') && text().includes('No owner'))
+
+// Assigned to someone else's issue: found by both people, in its owner's lane alone.
+reset()
+table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
+window.localStorage.removeItem('elevance.work.cycle-view')
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/cycles')
+await waitFor(() => text().includes('Headline copy'))
+await click(button('Only Sara Iqbal'))
+check('a person’s avatar keeps what they own and what they’re assigned to', await waitFor(() => !text().includes('Fix the footer links')) &&
+  text().includes('Hero banner') && text().includes('Headline copy'))
+await choose('Group by', 'Owner')
+check('…grouped by owner alone', groups() === 'Amna Khan,Sara Iqbal' && !!group('Amna Khan')?.textContent?.includes('Headline copy') &&
+  !group('Sara Iqbal')?.textContent?.includes('Headline copy'), groups())
+check('…a row naming both', !!group('Amna Khan')?.querySelector('[aria-label="Owner: Amna Khan. Assignees: Sara Iqbal"]'))
+field('Group by')?.querySelector('[role="combobox"]')?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+await waitFor(() => options().length > 0)
+check('…which has no grouping by assignees', options().map((o) => o.textContent).join() === 'Status,Owner,Epic', options().map((o) => o.textContent).join())
+await click(options()[0])
+
+reset()
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/cycles')
+await waitFor(() => !!field('Cycle'))
 
 await pickCycle('Cycle 2')
 check('the upcoming cycle is a click away, empty until planned', await waitFor(() => !!document.querySelector('[data-cycle="Cycle 2"]')) &&
@@ -430,14 +467,26 @@ check('the bar puts them all under an epic', updatesSince(n0).length === 2 && up
 n0 = captured.updates.filter((u) => u.table === 'issues').length
 await click(button('Move to', bar()!))
 await click(menuItem('Cycle 2 (upcoming)'))
+check('planning what has no owner asks who it is, before moving anything', await waitFor(() => !!asking()) && updatesSince(n0).length === 0 &&
+  !!asking()?.textContent?.includes('Who owns WEB-6?') && !!asking()?.textContent?.includes('1 of the 2 has none'), asking()?.textContent ?? '')
+await submit(asking()!.querySelector('input'))
+check('…and won’t go without one', !!asking()?.textContent?.includes('Choose an owner.') && updatesSince(n0).length === 0)
+await pickOwner(asking()!, 'Amna Khan')
+await click(button('Move', asking()!))
+await waitFor(() => !asking() && updatesSince(n0).length === 2)
+check('…the new owner only for what had none', updatesSince(n0).map((u) => u.values.assignee_id ?? '-').sort().join() === '-,p-amna', JSON.stringify(updatesSince(n0)))
 check('…or plans them into a cycle, where they show, still selected', updatesSince(n0).length === 2 &&
   updatesSince(n0).every((u) => u.values.place === 'cycle' && u.values.cycle_id === 'cy-2') && !!list('Cycle 2')?.textContent?.includes('Pricing page') &&
   !list('Worklog')?.textContent?.includes('Pricing page') && !!bar()?.textContent?.includes('2 issues selected'), JSON.stringify(updatesSince(n0)))
 await click(button('Create issue', list('Cycle 2')!))
 await typeInto('New issue summary', 'Straight into the cycle', list('Cycle 2')!)
+const insertsBefore = captured.inserts.length
+await submit(labelled('New issue summary', list('Cycle 2')!))
+check('a cycle’s new issue needs an owner', captured.inserts.length === insertsBefore)
+await pickOwner(list('Cycle 2')!, 'Sara Iqbal')
 await submit(labelled('New issue summary', list('Cycle 2')!))
 const inCycle = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.rows[0]
-check('an admin creates right in a cycle', inCycle?.place === 'cycle' && inCycle.cycle_id === 'cy-2' && !!list('Cycle 2')?.textContent?.includes('Straight into the cycle'), JSON.stringify(inCycle))
+check('an admin creates right in a cycle', inCycle?.place === 'cycle' && inCycle.cycle_id === 'cy-2' && inCycle.assignee_id === 'p-sara' && !!list('Cycle 2')?.textContent?.includes('Straight into the cycle'), JSON.stringify(inCycle))
 
 n0 = captured.updates.filter((u) => u.table === 'issues').length
 await click(button('Move to', bar()!))
@@ -458,6 +507,21 @@ check('Esc clears the selection', await waitFor(() => !bar()))
 await click(labelled('Select WEB-5'))
 await click(button('Clear the selection'))
 check('…as does the bar’s close button', !bar())
+
+// ---------------- from a cycle on, without an owner ----------------
+// There since before every planned issue had one.
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/cycles')
+await waitFor(() => !!button('Move WEB-3'))
+n0 = captured.updates.filter((u) => u.table === 'issues').length
+await click(button('Move WEB-3'))
+await click(menuItem('Board'))
+check('sending on what has no owner asks for one too', await waitFor(() => !!asking()?.textContent?.includes('Who owns WEB-3?')) && updatesSince(n0).length === 0)
+await pickOwner(asking()!, 'Sara Iqbal')
+await click(button('Move', asking()!))
+check('…and goes with it', await waitFor(() => updatesSince(n0).length === 1) &&
+  JSON.stringify(updatesSince(n0)[0].values) === '{"place":"board","cycle_id":null,"assignee_id":"p-sara"}', JSON.stringify(updatesSince(n0)))
 
 // ---------------- what a viewer can't do ----------------
 reset()

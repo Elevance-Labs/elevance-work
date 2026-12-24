@@ -54,7 +54,7 @@ import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
 import { PLACE_LABELS, errorMessage, formatDate, formatPoints } from '../../lib/constants'
-import { ISSUE_COLUMNS, byRank, categoryOf, isDone, sumPoints, waitsIn } from '../../lib/issues'
+import { ISSUE_COLUMNS, byRank, categoryOf, isDone, peopleOn, sumPoints, waitsIn } from '../../lib/issues'
 import { isPlainKey } from '../../lib/search'
 import { featureOn } from '../../lib/projectFeatures'
 import { openCycles, placeKey, placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
@@ -70,17 +70,20 @@ import {
   type WorklogFilter,
   type PickMode,
 } from '../../lib/worklog'
-import type { Issue, IssueLevel, StatusCategory } from '../../lib/types'
+import type { Issue, IssueLevel, Profile, StatusCategory } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
 import { emitIssueChange, useIssueChanges } from '../../workspace/issueEvents'
 import { ConfirmDialog, Loading } from '../../components/common'
 import { WorklogRow, type MoveGroup } from '../../components/IssueCard'
 import { useFlagMenu } from '../../components/issue/flagging'
+import { useAssignable, useOwning, type WithOwner } from '../../components/issue/owning'
 import { useUnplanning } from '../../components/issue/unplanning'
-import AssigneeFilter from '../../components/AssigneeFilter'
+import { PersonPicker } from '../../components/pickers'
+import PeopleFilter from '../../components/PeopleFilter'
 import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/worklog/Epics'
 import { TypeIcon } from '../../components/IssueBits'
+import { FILLS_SCREEN, stickyHead } from '../../components/layoutContext'
 import { useProject } from './projectContext'
 
 /** A list on the page, named as placeKey names where its issues are. */
@@ -158,12 +161,19 @@ function DropList({ id, children, empty }: { id: string; children: ReactNode; em
   )
 }
 
-function QuickCreate({ label, onCreate }: { label: string; onCreate: (title: string, typeId: string) => Promise<boolean> }) {
+function QuickCreate({ label, owners, onCreate }: {
+  label: string
+  // In a cycle an issue needs an owner: who may be.
+  owners?: Profile[]
+  onCreate: (title: string, typeId: string, owner: string | null) => Promise<boolean>
+}) {
   const { issueTypes } = useWorkspace()
   const types = issueTypes.filter((t) => t.level === 'standard' && !t.archived)
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [typeId, setTypeId] = useState(types.find((t) => t.name === 'Story')?.id ?? types[0]?.id ?? '')
+  // Kept for the next one.
+  const [owner, setOwner] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // A second Enter while saving adds nothing.
   const saving = useRef(false)
@@ -179,22 +189,27 @@ function QuickCreate({ label, onCreate }: { label: string; onCreate: (title: str
       component="form"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (!title.trim() || saving.current) return
+        if (!title.trim() || saving.current || (owners && !owner)) return
         saving.current = true
         setBusy(true)
-        const ok = await onCreate(title.trim(), typeId)
+        const ok = await onCreate(title.trim(), typeId, owners ? owner : null)
         saving.current = false
         setBusy(false)
         if (ok) setTitle('')
       }}
-      sx={{ display: 'flex', gap: 1, p: 1, alignItems: 'center' }}
+      sx={{ display: 'flex', flexWrap: { xs: 'wrap', sm: 'nowrap' }, gap: 1, p: 1, alignItems: 'center' }}
     >
       <TextField select value={typeId} onChange={(e) => setTypeId(e.target.value)} slotProps={{ htmlInput: { 'aria-label': 'Issue type' } }}
         sx={{ width: 64, '& .MuiSelect-select': { display: 'flex' } }}>
         {types.map((t) => <MenuItem key={t.id} value={t.id}><TypeIcon type={t} /></MenuItem>)}
       </TextField>
-      <TextField autoFocus fullWidth placeholder="What needs to be done?" value={title} onChange={(e) => setTitle(e.target.value)}
+      <TextField autoFocus placeholder="What needs to be done?" value={title} onChange={(e) => setTitle(e.target.value)} sx={{ flex: 1, minWidth: 160 }}
         slotProps={{ htmlInput: { 'aria-label': 'New issue summary', maxLength: 255 } }} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)} />
+      {owners && (
+        <Box sx={{ width: { xs: '100%', sm: 200 }, flexShrink: 0 }}>
+          <PersonPicker label="Owner" value={owner} options={owners} noneLabel="No owner" required onChange={setOwner} />
+        </Box>
+      )}
       <Button type="submit" variant="contained" loading={busy}>Create</Button>
       <Button onClick={() => setOpen(false)}>Done</Button>
     </Box>
@@ -229,6 +244,8 @@ export default function Worklog() {
   const [declining, setDeclining] = useState<Issue[] | null>(null)
   const [busy, setBusy] = useState(false)
   const unplanning = useUnplanning()
+  const owning = useOwning(project)
+  const people = useAssignable(project)
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).order('rank')
@@ -294,12 +311,13 @@ export default function Worklog() {
 
   // Move issues (in this order) together into one of the lists, at
   // `index` among what is there already (asking first if started work would
-  // lose its status).
+  // lose its status, or who owns what's planned without an owner).
   function move(group: Issue[], list: ListId, index: number | 'end') {
-    unplanning.ask(group, listPatch(list).place, () => place(group, list, index))
+    unplanning.ask(group, listPatch(list).place, () =>
+      owning.ask(group, listPatch(list), (withOwner) => place(group, list, index, withOwner)))
   }
 
-  async function place(group: Issue[], list: ListId, index: number | 'end') {
+  async function place(group: Issue[], list: ListId, index: number | 'end', withOwner: WithOwner) {
     if (!group.length) return
     const ids = group.map((i) => i.id)
     const ranksIn = (rows: Issue[]) => {
@@ -318,16 +336,18 @@ export default function Worklog() {
       ranks = ranksIn(rows)
       if (!ranks) return load()
     }
-    const patches = new Map(group.map((i, k) => [i.id, { ...listPatch(list), rank: ranks[k] } as Partial<Issue>]))
+    const patches = new Map(group.map((i, k) => [i.id, { ...listPatch(list), ...withOwner(i), rank: ranks[k] } as Partial<Issue>]))
     await saveEach(patches, rows, group.some((i) => placeKey(i) !== list))
   }
 
   // On to the Board or a cycle (or back to Triage / the Worklog, at the top).
-  async function send(group: Issue[], target: PlaceTarget) {
+  function send(group: Issue[], target: PlaceTarget) {
     if (target.place === 'triage' || target.place === 'worklog') return move(group, target.place, target.place === 'triage' ? 'end' : 0)
-    await saveEach(new Map(group.map((i) => [i.id, placePatch(target)])), all, true)
-    // On the Board they're off this page; in a cycle they're still here.
-    if (target.place === 'board') setSelected((s) => s.filter((id) => !group.some((g) => g.id === id)))
+    owning.ask(group, placePatch(target), async (withOwner) => {
+      await saveEach(new Map(group.map((i) => [i.id, { ...placePatch(target), ...withOwner(i) }])), all, true)
+      // On the Board they're off this page; in a cycle they're still here.
+      if (target.place === 'board') setSelected((s) => s.filter((id) => !group.some((g) => g.id === id)))
+    })
   }
 
   // Put issues under an epic, or out of theirs (null).
@@ -478,10 +498,10 @@ export default function Worklog() {
     move(group, overList, others.indexOf(over) + (down ? 1 : 0))
   }
 
-  async function quickCreate(list: ListId, title: string, typeId: string) {
+  async function quickCreate(list: ListId, title: string, typeId: string, owner: string | null) {
     const last = inList(list).at(-1)
     const { data, error: e } = await supabase.from('issues')
-      .insert({ project_id: project.id, type_id: typeId, title, ...listPatch(list), ...(last ? { rank: last.rank + 1 } : {}) })
+      .insert({ project_id: project.id, type_id: typeId, title, ...listPatch(list), ...(owner && { assignee_id: owner }), ...(last ? { rank: last.rank + 1 } : {}) })
       .select(ISSUE_COLUMNS).single()
     if (e || !data) {
       setError(errorMessage(e))
@@ -525,8 +545,11 @@ export default function Worklog() {
           ? done ? 'Everything in this cycle is done.' : `Nothing planned yet.${plans ? ' Drag issues here.' : ''}`
           : 'The worklog is empty.'
     return (
-      <Paper key={list} variant="outlined" sx={{ mb: 2, overflow: 'hidden' }} data-list={name}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 1, bgcolor: 'background.subtle', flexWrap: 'wrap', rowGap: 0.5 }}>
+      <Paper key={list} variant="outlined" sx={{ mb: 2, overflow: 'clip' }} data-list={name}>
+        <Stack direction="row" spacing={1} sx={{ ...stickyHead, alignItems: 'center', px: 1, py: 1, bgcolor: 'background.subtle', flexWrap: 'wrap', rowGap: 0.5,
+          ...(open && { borderBottom: 1, borderColor: 'divider' }),
+          // Under the selection's bar while there is one (on a phone the bar wraps, so it has the top to itself).
+          ...(plans && picked.length > 0 && { position: { xs: 'static', md: 'sticky' }, top: 'calc(var(--page-top) + 50px)' }) }}>
           <IconButton size="small" aria-label={open ? 'Collapse' : 'Expand'} onClick={() => setCollapsed((c) => (open ? [...c, list] : c.filter((x) => x !== list)))}>
             {open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
           </IconButton>
@@ -565,7 +588,8 @@ export default function Worklog() {
               </DropList>
             </SortableContext>
             {(cycle ? plans : canEdit) && (
-              <QuickCreate label={triage ? 'Propose an issue' : 'Create issue'} onCreate={(title, typeId) => quickCreate(list, title, typeId)} />
+              <QuickCreate label={triage ? 'Propose an issue' : 'Create issue'} owners={cycle ? people : undefined}
+                onCreate={(title, typeId, owner) => quickCreate(list, title, typeId, owner)} />
             )}
           </>
         )}
@@ -573,7 +597,7 @@ export default function Worklog() {
     )
   }
 
-  const assignees = [...new Set(listed.map((i) => i.assignee_id ?? 'none'))]
+  const onIt = [...new Set(listed.flatMap(peopleOn))]
   const filtered = worklogFiltered(filter)
   const plannable = all.filter((i) => levelOf(i) === 'standard')
   const panel = (
@@ -590,7 +614,7 @@ export default function Worklog() {
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
         <TextField placeholder="Search the worklog" value={filter.text} onChange={(e) => patchFilter({ text: e.target.value })}
           slotProps={{ htmlInput: { 'aria-label': 'Search the worklog' } }} sx={{ width: { xs: '100%', sm: 240 }, bgcolor: 'background.paper' }} />
-        <AssigneeFilter assignees={assignees} value={filter.people} onChange={(people) => patchFilter({ people })} />
+        <PeopleFilter ids={onIt} value={filter.people} onChange={(people) => patchFilter({ people })} />
         <QuickChip label="Only my issues" on={filter.mine} onClick={() => patchFilter({ mine: !filter.mine })} />
         <QuickChip label="Recently updated" on={filter.recent} onClick={() => { setNow(Date.now()); patchFilter({ recent: !filter.recent }) }} />
         {(filter.flagged || listed.some((i) => i.flag_reason)) && (
@@ -619,14 +643,16 @@ export default function Worklog() {
         onDragStart={(e) => setDragging(all.find((i) => i.id === e.active.id) ?? null)} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
           {panelOpen && !narrow && (
-            <Box sx={{ width: 264, flexShrink: 0, position: 'sticky', top: 80, maxHeight: 'calc(100vh - 96px)', overflowY: 'auto' }}>
+            <Box sx={{ width: 264, flexShrink: 0, position: 'sticky', top: 'calc(var(--page-top) + 16px)', maxHeight: 'calc(100vh - 96px)', overflowY: 'auto',
+              // Below the project's header and tabs.
+              [FILLS_SCREEN]: { maxHeight: 'calc(100dvh - 220px)' } }}>
               {panel}
             </Box>
           )}
           <Box ref={listsRef} data-selecting={picked.length > 0} sx={{ flexGrow: 1, minWidth: 0 }}>
             {plans && picked.length > 0 && (
               <Paper elevation={3} role="toolbar" aria-label="Selected issues"
-                sx={{ position: 'sticky', top: { xs: 64, sm: 72 }, zIndex: 3, mb: 1.5, px: 1.5, py: 0.5, display: 'flex', alignItems: 'center',
+                sx={{ position: 'sticky', top: 'calc(var(--page-top) + 8px)', zIndex: 3, mb: 1.5, px: 1.5, py: 0.5, display: 'flex', alignItems: 'center',
                   gap: 1, flexWrap: 'wrap' }}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
                   {picked.length} issue{picked.length === 1 ? '' : 's'} selected
@@ -682,6 +708,7 @@ export default function Worklog() {
         onConfirm={decline} onClose={() => setDeclining(null)} />
       {flags.dialog}
       {unplanning.dialog}
+      {owning.dialog}
     </Box>
   )
 }

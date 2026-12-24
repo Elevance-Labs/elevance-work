@@ -182,10 +182,13 @@ export class Ops {
 
   async get_issue(args: Args) {
     const { issue, project: p } = await this.issue(need(args.key, "key"));
-    const [type, status, assignee, parent, fields, comments, cases, areas] = await Promise.all([
+    // Its owner (assignee_id) and its assignees.
+    const assigned = (issue.coassignee_ids ?? []) as string[];
+    const onIt = [...(issue.assignee_id ? [issue.assignee_id as string] : []), ...assigned];
+    const [type, status, people, parent, fields, comments, cases, areas] = await Promise.all([
       row<{ name: string }>(this.db.from("issue_types").select("name").eq("id", issue.type_id).maybeSingle()),
       row<{ name: string }>(this.db.from("project_statuses").select("name").eq("id", issue.status_id).maybeSingle()),
-      issue.assignee_id ? row<{ full_name: string }>(this.db.from("profiles").select("full_name").eq("id", issue.assignee_id).maybeSingle()) : null,
+      onIt.length ? rows<{ id: string; full_name: string }>(this.db.from("profiles").select("id, full_name").in("id", onIt)) : [],
       issue.parent_id ? row<{ key: string; title: string }>(this.db.from("issues").select("key, title").eq("id", issue.parent_id).maybeSingle()) : null,
       rows<{ id: string; name: string }>(this.db.from("fields").select("id, name").eq("project_id", p.id)),
       args.include_comments === false
@@ -199,6 +202,7 @@ export class Ops {
       ? await rows<{ id: string; full_name: string }>(this.db.from("profiles").select("id, full_name").in("id", authorIds))
       : [];
     const custom = issue.custom as Record<string, unknown> | null;
+    const nameOf = (id: unknown) => people.find((p) => p.id === id)?.full_name ?? null;
     return {
       key: issue.key,
       project: { key: p.key, name: p.name },
@@ -207,7 +211,8 @@ export class Ops {
       // In Triage or the Worklog, open work has no status: where it waits stands for it.
       status: !issue.resolved_at && issue.place === "triage" ? "Triage" : !issue.resolved_at && issue.place === "worklog" ? "Worklog" : status?.name ?? null,
       priority: issue.priority,
-      assignee: assignee?.full_name ?? null,
+      owner: nameOf(issue.assignee_id),
+      assignees: assigned.map(nameOf).filter(Boolean),
       epic: parent ? { key: parent.key, title: parent.title } : null,
       labels: issue.labels,
       fields: Object.fromEntries(fields.filter((f) => custom && f.id in custom).map((f) => [f.name, custom![f.id]])),

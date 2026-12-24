@@ -1,5 +1,5 @@
 // The small pieces every issue list draws: type and priority icons, the
-// status lozenge (or where work waits without one), the key, labels and effort; a flagged issue's mark (its
+// status lozenge (or where work waits without one), the key, labels, effort and the people on it; a flagged issue's mark (its
 // tint is flaggedSx, in ./issue/flagging).
 import { Link } from 'react-router-dom'
 import { Box, Chip, Stack, Tooltip, Typography, type SxProps, type Theme } from '@mui/material'
@@ -20,8 +20,9 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import StarIcon from '@mui/icons-material/Star'
 import { CATEGORY_LABELS, PLACE_LABELS, PRIORITY_HEX, PRIORITY_LABELS, formatDayTime, formatPoints } from '../lib/constants'
 import { formatAge, isWaiting, issueAge, statusAge, statusLabel } from '../lib/issues'
-import type { Issue, IssueIcon, IssuePlace, IssuePriority, IssueType, ProjectStatus } from '../lib/types'
+import type { Issue, IssueIcon, IssuePlace, IssuePriority, IssueType, Profile, ProjectStatus } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
+import { PersonAvatar } from './common'
 import { useIssueHref } from './useIssueHref'
 
 const ICONS: Record<IssueIcon, typeof BoltIcon> = {
@@ -238,6 +239,43 @@ export function FlagMark({ issue, size = 18 }: { issue: Pick<Issue, 'flag_reason
     <Tooltip title={`Flagged: ${issue.flag_reason}`}>
       <FlagIcon data-flagged aria-label={`Flagged: ${issue.flag_reason}`} aria-hidden={false}
         sx={{ fontSize: size, color: 'error.main', flexShrink: 0 }} />
+    </Tooltip>
+  )
+}
+
+/** A few people as overlapped avatars, the rest as a +N. */
+export function PeopleStack({ people, size = 22, max = 2 }: { people: Profile[]; size?: number; max?: number }) {
+  // Room for the "+N" when not all fit.
+  const shown = people.length > max ? people.slice(0, max - 1) : people
+  const rest = people.length - shown.length
+  const ring = { display: 'inline-flex', borderRadius: '50%', boxShadow: (t: Theme) => `0 0 0 1.5px ${t.palette.background.paper}`, '&:not(:first-of-type)': { ml: '-5px' } }
+  return (
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center' }}>
+      {shown.map((p) => <Box component="span" key={p.id} sx={ring}><PersonAvatar person={p} size={size} /></Box>)}
+      {rest > 0 && (
+        <Box component="span" sx={{ ...ring, alignItems: 'center', justifyContent: 'center', width: size, height: size,
+          bgcolor: 'background.muted', color: 'text.secondary', fontSize: size * 0.45, fontWeight: 600 }}>
+          +{rest}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+/** Who is on an issue: its assignees, smaller, then its owner (always last, so owners line up). Names on hover. */
+export function IssuePeople({ issue, size = 22 }: { issue: Pick<Issue, 'assignee_id' | 'coassignee_ids'>; size?: number }) {
+  const { profileById } = useWorkspace()
+  const owner = profileById(issue.assignee_id)
+  const others = issue.coassignee_ids.map((id) => profileById(id)).filter((p): p is Profile => !!p)
+  const ownerText = owner ? `Owner: ${owner.full_name}` : 'No owner'
+  const othersText = others.length ? `Assignees: ${others.map((p) => p.full_name).join(', ')}` : ''
+  return (
+    <Tooltip title={<>{ownerText}{othersText && <><br />{othersText}</>}</>}>
+      <Box component="span" role="img" aria-label={[ownerText, othersText].filter(Boolean).join('. ')} data-people
+        sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+        {others.length > 0 && <PeopleStack people={others} size={size - 4} />}
+        <PersonAvatar person={owner} size={size} none="No owner" />
+      </Box>
     </Tooltip>
   )
 }

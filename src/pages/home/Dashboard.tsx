@@ -2,7 +2,7 @@
 // you're in (or the next one today) from your Google Calendar, with your note
 // on it open to type into; then four panels: your agenda (meetings,
 // releases, issues and todos due, anything overdue first), your todos, the
-// issues assigned to you, and your pinned notes. Anything on the agenda
+// issues you own or are assigned to, and your pinned notes. Anything on the agenda
 // opens in a dialog. On a phone, Home is the compact PhoneHome: the meeting
 // now, a strip of days and that day's agenda (the bottom bar's other tabs
 // hold the rest).
@@ -24,7 +24,7 @@ import {
 import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { addDays, todayIso } from '../../lib/constants'
-import { ISSUE_COLUMNS } from '../../lib/issues'
+import { ISSUE_COLUMNS, ownedOrAssigned } from '../../lib/issues'
 import { weekStart } from '../../lib/calendar'
 import type { GoogleCalendarEvent, Issue } from '../../lib/types'
 import { useIssueChanges } from '../../workspace/issueEvents'
@@ -100,7 +100,7 @@ function WideHome() {
   }
 
   const loadMine = useCallback(async () => {
-    const { data } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('assignee_id', me.id).is('resolved_at', null)
+    const { data } = await supabase.from('issues').select(ISSUE_COLUMNS).or(ownedOrAssigned(me.id)).is('resolved_at', null)
       .order('priority').order('due_date', { nullsFirst: false }).limit(50)
     setMine((data ?? []) as unknown as Issue[])
   }, [me.id])
@@ -189,9 +189,9 @@ function WideHome() {
           </Card>
         </Grid>
         <Grid size={{ xs: 12, lg: 7 }}>
-          <Card id="issues" title={`Assigned to you${mine ? ` (${mine.length})` : ''}`}
-            action={<Button size="small" component={Link} to="/issues?assignees=me&resolution=unresolved">View all</Button>}>
-            {mine && !mine.length && <Typography variant="body2" sx={{ color: 'text.secondary' }}>Nothing open is assigned to you.</Typography>}
+          <Card id="issues" title={`My issues${mine ? ` (${mine.length})` : ''}`}
+            action={<Button size="small" component={Link} to="/issues?involved=me&resolution=unresolved">View all</Button>}>
+            {mine && !mine.length && <Typography variant="body2" sx={{ color: 'text.secondary' }}>You don’t own any open issues, and none are assigned to you.</Typography>}
             <Stack spacing={0.5}>
               {(mine ?? []).slice(0, 12).map((i) => <IssueRow key={i.id} issue={i} />)}
             </Stack>

@@ -182,7 +182,7 @@ export default function Cycles() {
   }
 
   return (
-    <Box>
+    <>
       <IssueBoard key={cycle.id} scope={{ cycle }} layout={view} onLayout={changeView} onIssues={onIssues}
         header={<CycleBar cycle={cycle} cycles={cycles} issues={issues} onPick={pick}
           onEdit={can.editCycles(role) && cycle.state !== 'past' ? () => openEdit(cycle) : undefined} />}
@@ -197,6 +197,6 @@ export default function Cycles() {
         <TextField label="Goal" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} multiline minRows={2}
           slotProps={{ htmlInput: { maxLength: 1000 } }} />
       </FormDialog>
-    </Box>
+    </>
   )
 }

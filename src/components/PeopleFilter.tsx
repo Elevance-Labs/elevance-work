@@ -1,8 +1,8 @@
 // The quick filter by person a board and the worklog share, as Jira's: one
-// avatar per assignee of the issues shown (you first, then by name), pressed
-// to keep only theirs, several at once; past the first few a "+N" menu holds
-// the rest. Unassigned ('none') is its own avatar at the end: there when some
-// issue is unassigned, or always with `unassigned`.
+// avatar per person on the issues shown (you first, then by name), pressed
+// to keep what they own or are assigned to, several at once; past the first
+// few a "+N" menu holds the rest. No owner ('none') is its own avatar at the
+// end, there when some issue has none.
 import { useState } from 'react'
 import { Avatar, AvatarGroup, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Tooltip } from '@mui/material'
 import CheckIcon from '@mui/icons-material/Check'
@@ -14,25 +14,23 @@ import { PersonAvatar } from './common'
 const SHOWN = 6
 const SIZE = 30
 
-export default function AssigneeFilter({
-  assignees,
+export default function PeopleFilter({
+  ids,
   value,
   onChange,
-  unassigned = false,
 }: {
-  assignees: string[]
+  // Who is on the issues (lib/issues peopleOn).
+  ids: string[]
   value: string[]
   onChange: (ids: string[]) => void
-  // Offer Unassigned even when nothing shown is unassigned.
-  unassigned?: boolean
 }) {
   const me = useMe()
   const { profileById } = useWorkspace()
   const [more, setMore] = useState<HTMLElement | null>(null)
   const name = (id: string) => profileById(id)?.full_name ?? ''
-  const people = [...new Set(assignees.filter((id) => id !== 'none'))]
+  const people = [...new Set(ids.filter((id) => id !== 'none'))]
     .sort((a, b) => (a === me.id ? -1 : b === me.id ? 1 : name(a).localeCompare(name(b))))
-  const withNone = unassigned || assignees.includes('none')
+  const withNone = ids.includes('none')
   if (!people.length && !withNone) return null
 
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id])
@@ -44,14 +42,14 @@ export default function AssigneeFilter({
   const pressable = (id: string) => {
     const p = id === 'none' ? null : profileById(id)
     const on = value.includes(id)
-    const label = id === 'none' ? 'Unassigned' : id === me.id ? `${p?.full_name ?? 'You'} (you)` : p?.full_name ?? 'Someone'
+    const label = id === 'none' ? 'No owner' : id === me.id ? `${p?.full_name ?? 'You'} (you)` : p?.full_name ?? 'Someone'
     return (
       <Tooltip key={id} title={label}>
-        <Avatar component="button" aria-pressed={on} aria-label={`Only ${id === 'none' ? 'unassigned' : p?.full_name ?? 'them'}`}
+        <Avatar component="button" aria-pressed={on} aria-label={`Only ${id === 'none' ? 'no owner' : p?.full_name ?? 'them'}`}
           onClick={() => toggle(id)}
           sx={[{ p: 0, cursor: 'pointer', outline: on ? 2 : 0, outlineColor: 'primary.main', bgcolor: 'transparent',
             position: 'relative', zIndex: on ? 1 : 'auto', '&:hover': { zIndex: 2 } },
-            // Unassigned, as Jira draws it: a person's outline on gray.
+            // Nobody, as Jira draws it: a person's outline on gray.
             id === 'none' && { width: SIZE, height: SIZE, border: 2, borderColor: 'background.default', bgcolor: 'action.selected',
               color: 'text.secondary', '&:hover': { bgcolor: 'action.focus' } }]}>
           {id === 'none' ? <PersonOutlinedIcon sx={{ fontSize: 20 }} /> : <PersonAvatar person={p} size={SIZE} />}

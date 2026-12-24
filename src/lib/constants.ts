@@ -122,7 +122,7 @@ export const DOC_TYPE_LABELS: Record<DocType, string> = {
 export const CHAT_EVENT_LABELS: Record<ChatEvent, string> = {
   issue_created: 'An issue is created',
   status_changed: 'An issue changes status',
-  issue_assigned: 'An issue is assigned',
+  issue_assigned: 'An issue gets an owner or an assignee',
   comment_added: 'Someone comments',
   cycle_started: 'A cycle starts',
   cycle_completed: 'A cycle ends',

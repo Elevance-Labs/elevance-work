@@ -61,7 +61,7 @@ check('with Releases off the summary has no release widget', await waitFor(() =>
 
 await mountApp('/projects/WEB/cycles?issue=WEB-2')
 await settleLazy()
-check('…the issue view hides the release field', await waitFor(() => !!field('Effort', dialog()!) && dialog()!.textContent!.includes('Place')) &&
+check('…the issue view hides the release field', await waitFor(() => !!field('Effort', dialog()!)) &&
   !field('Release', dialog()!))
 check('…while the issue keeps its release', table('issues').find((i) => i.id === 'i-web-2')!.release_id === 'rl-1')
 

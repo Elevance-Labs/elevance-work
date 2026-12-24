@@ -103,7 +103,8 @@ create function t.notifications(p_name text) returns setof public.notifications
   language sql stable security definer as
   $$ select * from public.notifications where recipient_id = t.pid(p_name) order by created_at, id $$;
 
--- Insert an issue as whoever is signed in; returns its key.
+-- Insert an issue as whoever is signed in; returns its key. Planned, it needs
+-- an owner: Sara, unless it says.
 create function t.new_issue(p_project text, p_title text, p_type text default 'Task', p_extra jsonb default '{}')
 returns text language plpgsql as $$
 declare
@@ -111,7 +112,8 @@ declare
 begin
   insert into public.issues (project_id, type_id, title, status_id, parent_id, place, cycle_id, assignee_id, story_points, description)
   values (t.project(p_project), t.type(p_type), p_title, (p_extra ->> 'status_id')::uuid, (p_extra ->> 'parent_id')::uuid,
-          (p_extra ->> 'place')::public.issue_place, (p_extra ->> 'cycle_id')::uuid, (p_extra ->> 'assignee_id')::uuid,
+          (p_extra ->> 'place')::public.issue_place, (p_extra ->> 'cycle_id')::uuid,
+          coalesce((p_extra ->> 'assignee_id')::uuid, case when p_extra ->> 'place' = 'board' or p_extra ? 'cycle_id' then t.pid('sara') end),
           (p_extra ->> 'story_points')::numeric, coalesce(p_extra ->> 'description', ''))
   returning key into v_key;
   return v_key;

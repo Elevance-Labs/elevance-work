@@ -24,6 +24,17 @@ async function openCreateIssue() {
 const lastInsert = (t: string) => captured.inserts.filter((i) => i.table === t).at(-1)?.rows[0]
 const lastUpdate = (t: string) => captured.updates.filter((u) => u.table === t).at(-1)
 
+// Opens a person field and picks someone.
+const pickPerson = async (label: string, name: string, root: ParentNode = dialog()!) => {
+  const input = field(label, root)?.querySelector('input')
+  input?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  await click(input)
+  await waitFor(() => options().length > 0)
+  const names = options().map((o) => o.textContent).join()
+  await click(options().find((o) => o.textContent?.includes(name)))
+  return names
+}
+
 // ---------------- the create dialog ----------------
 // An admin (or manager) says where it goes: the worklog unless they choose.
 reset()
@@ -36,12 +47,16 @@ await type('Summary', 'Planned straight in')
 check('an admin chooses where it goes, the worklog to start with', await waitFor(() => !!field('Goes to', dialog()!)) &&
   !!field('Goes to', dialog()!)?.textContent?.includes('Worklog'))
 await choose('Goes to', 'Cycle 1 (current)')
+const inserted = captured.inserts.length
+await submit(field('Summary', dialog()!)?.querySelector('input'))
+check('…a cycle’s issue needs an owner', !!dialog()?.textContent?.includes('Choose an owner') && captured.inserts.length === inserted, dialog()?.textContent)
+await pickPerson('Owner', 'Sara Iqbal')
 await click(button('Create', dialog()!))
 check('…into the current cycle', lastInsert('issues')?.place === 'cycle' && lastInsert('issues')?.cycle_id === 'cy-1', JSON.stringify(lastInsert('issues')))
 await mountApp('/projects/WEB/cycles?issue=WEB-5')
 await settleLazy()
-await waitFor(() => !!button('More actions', dialog()!) && !!dialog()?.textContent?.includes('Place'))
-check('an issue says where it is, with no field to change it', !field('Place', dialog()!) && !!dialog()?.textContent?.includes('Worklog'))
+await waitFor(() => !!button('More actions', dialog()!) && !!field('Release', dialog()!))
+check('an issue has no Place field: it moves from its menu', !dialog()?.textContent?.includes('Place'))
 await click(button('More actions', dialog()!))
 await click(menuItem('Move…'))
 const places = () => [...document.querySelectorAll('[aria-label="Move to"] label')].map((l) => l.textContent)
@@ -127,6 +142,57 @@ failNext('issues.insert', { code: '23514', message: 'Only a member of this proje
 await click(button('Create', dialog()!))
 check('the database’s refusal is shown in the dialog', dialog()?.textContent?.includes('Only a member of this project can be assigned.'))
 
+// ---------------- owner and assignees ----------------
+reset()
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/issues')
+await openCreateIssue()
+await settleLazy()
+await choose('Project', 'Website (WEB)')
+await type('Summary', 'Two of us')
+await pickPerson('Assignees', 'Amna Khan')
+await pickPerson('Owner', 'Sara Iqbal')
+await click(button('Create', dialog()!))
+check('a new issue has an owner and assignees', lastInsert('issues')?.assignee_id === 'p-sara' && JSON.stringify(lastInsert('issues')?.coassignee_ids) === '["p-amna"]',
+  JSON.stringify(lastInsert('issues')))
+
+reset()
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/issues?issue=WEB-4')
+await settleLazy()
+check('the issue shows both fields', !!field('Owner', dialog()!) && !!field('Assignees', dialog()!) && !button('Make me the owner') && !!button('Assign to me'))
+await click(button('Assign to me'))
+check('“Assign to me” adds you beside the owner', JSON.stringify(lastUpdate('issues')?.values) === '{"coassignee_ids":["p-sara"]}' &&
+  await waitFor(() => !button('Assign to me') && !!field('Assignees', dialog()!)?.textContent?.includes('Sara Iqbal')))
+await pickPerson('Owner', 'Sara Iqbal')
+check('…made the owner, you’re no longer an assignee', await waitFor(() => !field('Assignees', dialog()!)?.textContent?.includes('Sara Iqbal')) &&
+  table('issues').find((i) => i.id === 'i-web-4')?.assignee_id === 'p-sara')
+const offered = await pickPerson('Assignees', 'Amna Khan')
+check('…and the owner isn’t offered as one', !offered.includes('Sara Iqbal') && JSON.stringify(lastUpdate('issues')?.values) === '{"coassignee_ids":["p-amna"]}', offered)
+
+// Planned, it has an owner.
+reset()
+signInAs(PEOPLE.admin)
+await mountApp('/projects/WEB/issues?issue=WEB-6')
+await settleLazy()
+await waitFor(() => !!button('More actions', dialog()!) && !!field('Owner', dialog()!))
+await click(button('More actions', dialog()!))
+await click(menuItem('Move…'))
+const moving = () => document.querySelector('[aria-label="Move to"]')?.closest<HTMLElement>('[role="dialog"]')
+await click(document.querySelector('[aria-label="Move to"] input[value="worklog"], [aria-label="Move to"] input[value="triage"]'))
+check('Move… asks for no owner on the way to Triage', !field('Owner', moving()!))
+await click(document.querySelector('[aria-label="Move to"] input[value="board"]'))
+check('…but does for the Board', !!field('Owner', moving()!))
+const updatesBefore = captured.updates.length
+await submit(document.querySelector('[aria-label="Move to"] input'))
+check('…and won’t go without', !!moving()?.textContent?.includes('Choose an owner') && captured.updates.length === updatesBefore, moving()?.textContent)
+await pickPerson('Owner', 'Amna Khan', moving()!)
+await click(button('Move', moving()!))
+check('…moving it to its new owner', await waitFor(() => !moving()) &&
+  JSON.stringify(lastUpdate('issues')?.values) === '{"place":"board","cycle_id":null,"assignee_id":"p-amna"}', JSON.stringify(lastUpdate('issues')?.values))
+check('there, the owner can’t be cleared', await waitFor(() => !!field('Owner', dialog()!)?.querySelector('input')?.value) &&
+  !field('Owner', dialog()!)?.querySelector('[aria-label="Clear"]') && !field('Owner', dialog()!)?.querySelector('.MuiAutocomplete-clearIndicator'))
+
 // ---------------- the issue view ----------------
 reset()
 signInAs(PEOPLE.member)
@@ -165,7 +231,7 @@ check('changing the status saves it', lastUpdate('issues')?.values.status_id ===
   JSON.stringify(lastUpdate('issues')?.filters) === '[["id","eq","i-web-2"]]', JSON.stringify(lastUpdate('issues')))
 await choose('Priority', 'Highest', dialog()!)
 check('…and the priority', lastUpdate('issues')?.values.priority === 'highest')
-check('a member reads where it is, but doesn\'t move it', !field('Place', dialog()!) && !!dialog()?.textContent?.includes('Cycle 1'))
+check('a member sees no Place field either', !dialog()?.textContent?.includes('Place'))
 const releaseField = field('Release', dialog()!)
 check('the release shows the days it has left', !!releaseField?.textContent?.includes('9 days left') &&
   releaseField?.getAttribute('data-release-due') === 'later', releaseField?.textContent ?? 'no release field')
@@ -431,7 +497,7 @@ setScreen({ width: 1024 })
 await mountApp('/projects/WEB/issues?issue=WEB-2')
 await settleLazy()
 const tabletOrder = [field('Status', dialog()!), [...dialog()!.querySelectorAll('h2')].find((h) => h.textContent === 'Description'),
-  field('Assignee', dialog()!), dialog()!.querySelector('[role="tab"]')]
+  field('Owner', dialog()!), dialog()!.querySelector('[role="tab"]')]
 check('the dialog on a tablet is one column too: status, description, fields, then comments in place',
   !dialog()?.querySelector('.MuiGrid-grid-xs-8') && !dialog()?.querySelector('[data-activity]') &&
   tabletOrder.every((el, k) => el && (k === 0 || tabletOrder[k - 1]!.compareDocumentPosition(el) & window.Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -537,7 +603,7 @@ const inOrder = [
   phoneDialog.querySelector('[role="toolbar"][aria-label="Add to this issue"]'),
   field('Status', phoneDialog),
   [...phoneDialog.querySelectorAll('h2')].find((h) => h.textContent === 'Description'),
-  field('Assignee', phoneDialog),
+  field('Owner', phoneDialog),
   field('Reporter', phoneDialog),
 ]
 check('…then title, quick adds, status, description and the other fields, in that order',

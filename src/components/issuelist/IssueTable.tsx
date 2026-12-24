@@ -3,15 +3,15 @@
 // in groups that fold away when it's grouped.
 import { Fragment, memo, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Box, Button, ButtonBase, Link as MuiLink, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, Link as MuiLink, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { formatDate, formatPoints, timeAgo, todayIso } from '../../lib/constants'
 import { DEFAULT_COLUMNS, columnLabel, columnText, groupIssues, type BuiltInColumn, type IssueGroup, type IssueName, type ListLookups } from '../../lib/issueList'
 import { customId } from '../../lib/filters'
-import type { ListedIssue } from '../../lib/types'
+import type { ListedIssue, Profile } from '../../lib/types'
 import { PersonAvatar, PersonName } from '../common'
-import { FlagMark, IssueKey, IssueStatus, Labels, PriorityIcon, TypeIcon } from '../IssueBits'
+import { FlagMark, IssueKey, IssueStatus, Labels, PeopleStack, PriorityIcon, TypeIcon } from '../IssueBits'
 import { flaggedSx } from '../issue/flagging'
 import { useIssueHref } from '../useIssueHref'
 
@@ -40,7 +40,16 @@ function Cell({ column, issue: i, look, today }: { column: string; issue: Listed
   }
   switch (column as BuiltInColumn) {
     case 'status': return <IssueStatus issue={i} />
-    case 'assignee': return <PersonName person={look.profileById(i.assignee_id)} />
+    case 'assignee': return <PersonName person={look.profileById(i.assignee_id)} none="No owner" />
+    case 'coassignees': {
+      const people = i.coassignee_ids.map((id) => look.profileById(id)).filter((p): p is Profile => !!p)
+      if (people.length < 2) return people.length ? <PersonName person={people[0]} /> : <>—</>
+      return (
+        <Tooltip title={words}>
+          <Box component="span" role="img" aria-label={words} sx={{ display: 'inline-flex' }}><PeopleStack people={people} size={24} max={4} /></Box>
+        </Tooltip>
+      )
+    }
     case 'reporter': return i.reporter_id ? <PersonName person={look.profileById(i.reporter_id)} /> : <>—</>
     case 'priority': return <PriorityIcon priority={i.priority} />
     case 'points': return <>{formatPoints(i.story_points)}</>
@@ -116,7 +125,7 @@ function IssueTable({ issues, columns, group, look, wide }: Props) {
             <FlagMark issue={i} />
             <Box sx={{ flexGrow: 1 }} />
             {columns.includes('priority') && <PriorityIcon priority={i.priority} />}
-            {columns.includes('assignee') && <PersonAvatar person={look.profileById(i.assignee_id)} size={22} />}
+            {columns.includes('assignee') && <PersonAvatar person={look.profileById(i.assignee_id)} size={22} none="No owner" />}
           </Stack>
           <Typography variant="body2" sx={{ mb: 0.75 }}>{i.title}</Typography>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>

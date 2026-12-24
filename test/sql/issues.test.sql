@@ -27,7 +27,7 @@ select t.eq('labels are lower-cased, hyphenated and de-duplicated',
 
 -- ---------------- resolution ----------------
 select t.login('amna');
-update public.issues set place = 'board' where key = 'WEB-2';  -- where it can have a status
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-2';  -- where it can have a status
 select t.login('sara');
 update public.issues set status_id = t.status('WEB', 'Done') where key = 'WEB-2';
 select t.ok('moving to a Done status resolves it', (select resolved_at is not null from public.issues where key = 'WEB-2'));
@@ -116,7 +116,7 @@ select t.login('sara');
 select t.eq('creating, renaming and moving are in the history',
   (select string_agg(field, ',' order by created_at, field) from public.issue_events
     where issue_id = t.issue('WEB-2')),
-  'created,place,status,status');
+  'created,assignee,place,status,status');
 select t.eq('…with the names copied in',
   (select from_value || ' → ' || to_value from public.issue_events
     where issue_id = t.issue('WEB-2') and field = 'status' order by created_at limit 1),
@@ -142,7 +142,7 @@ select t.eq('…and the reporter and assignee both watch it',
   (select count(*) from public.issue_watchers where issue_id = t.issue('WEB-7')), 2::bigint);
 
 select t.login('amna');
-update public.issues set place = 'board' where key = 'WEB-7';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-7';
 update public.issues set status_id = t.status('WEB', 'In Progress') where key = 'WEB-7';
 select t.eq('watchers hear about a status change, with the new status',
   (select kind || ':' || detail from t.notifications('sara')), 'status_changed:In Progress');

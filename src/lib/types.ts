@@ -188,7 +188,10 @@ export interface Issue {
   status_id: string
   title: string
   priority: IssuePriority
+  // The owner: one person answerable for it. (Named before there were assignees too.)
   assignee_id: string | null
+  // The assignees: whoever else works on it, never the owner (issues_guard).
+  coassignee_ids: string[]
   reporter_id: string | null
   parent_id: string | null
   place: IssuePlace

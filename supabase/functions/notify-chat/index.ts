@@ -75,6 +75,13 @@ const nameOf = async (admin: Admin, id: string | null) => {
   return (data?.full_name as string | undefined) ?? null;
 };
 
+/** Several people's names, in the order given. */
+const namesOf = async (admin: Admin, ids: string[] | null) => {
+  if (!ids?.length) return [];
+  const { data } = await admin.from("profiles").select("id, full_name").in("id", ids);
+  return ids.flatMap((id) => (data ?? []).filter((p) => p.id === id).map((p) => p.full_name as string));
+};
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (!fromDatabase(req)) return json({ error: "Unauthorized" }, 401);
@@ -96,7 +103,7 @@ Deno.serve(async (req) => {
       case "issue_created":
         return await issueCreated(admin, String(body.issue_id));
       case "issue_assigned":
-        return await issueAssigned(admin, String(body.issue_id));
+        return await issueAssigned(admin, String(body.issue_id), body.owner === true, Array.isArray(body.added) ? body.added.map(String) : []);
       case "status_changed":
         return await statusChanged(admin, String(body.issue_event_id));
       case "comment_added":
@@ -117,14 +124,14 @@ Deno.serve(async (req) => {
 
 async function issueCreated(admin: Admin, issueId: string) {
   const { data: issue } = await admin.from("issues")
-    .select("key, title, priority, project_id, assignee_id, reporter_id, issue_types!inner(name), projects!inner(name)")
+    .select("key, title, priority, project_id, assignee_id, coassignee_ids, reporter_id, issue_types!inner(name), projects!inner(name)")
     .eq("id", issueId).maybeSingle();
   if (!issue) return json({ error: "not_found" }, 404);
   const webhook = await projectWebhook(admin, issue.project_id, "issue_created");
   if (!webhook) return json({ ok: true, skipped: "not wanted" });
   const type = (issue.issue_types as unknown as { name: string }).name;
   const project = (issue.projects as unknown as { name: string }).name;
-  const [assignee, reporter] = await Promise.all([nameOf(admin, issue.assignee_id), nameOf(admin, issue.reporter_id)]);
+  const [owner, assignees, reporter] = await Promise.all([nameOf(admin, issue.assignee_id), namesOf(admin, issue.coassignee_ids), nameOf(admin, issue.reporter_id)]);
 
   return post(webhook, {
     // Card content doesn't reach mobile notification previews; this line does.
@@ -134,7 +141,8 @@ async function issueCreated(admin: Admin, issueId: string) {
       card: {
         header: { title: `${esc(issue.key)} · ${esc(issue.title)}`, subtitle: `${esc(type)} in ${esc(project)}` },
         sections: [
-          { widgets: [line("Priority", orDash(issue.priority)), line("Assignee", orDash(assignee ?? "Unassigned")),
+          { widgets: [line("Priority", orDash(issue.priority)), line("Owner", orDash(owner ?? "No owner")),
+                      ...(assignees.length ? [line("Assignees", orDash(assignees.join(", ")))] : []),
                       line("Reporter", orDash(reporter))] },
           { widgets: [button("Open issue", appUrl(`/browse/${issue.key}`))] },
         ],
@@ -143,13 +151,19 @@ async function issueCreated(admin: Admin, issueId: string) {
   }, issue.key);
 }
 
-async function issueAssigned(admin: Admin, issueId: string) {
+/** An issue's new owner (`owner`), and the assignees a save added (`added`). */
+async function issueAssigned(admin: Admin, issueId: string, owner: boolean, added: string[]) {
   const { data: issue } = await admin.from("issues").select("key, project_id, assignee_id").eq("id", issueId).maybeSingle();
-  if (!issue?.assignee_id) return json({ ok: true, skipped: "unassigned" });
+  if (!issue) return json({ error: "not_found" }, 404);
   const webhook = await projectWebhook(admin, issue.project_id, "issue_assigned");
   if (!webhook) return json({ ok: true, skipped: "not wanted" });
-  return post(webhook, { text: `*${plain(issue.key)}* assigned to *${plain(await nameOf(admin, issue.assignee_id))}*` },
-    issue.key);
+  const [ownerName, names] = await Promise.all([owner ? nameOf(admin, issue.assignee_id) : null, namesOf(admin, added)]);
+  const said = [
+    ...(ownerName ? [`owned by *${plain(ownerName)}*`] : []),
+    ...(names.length ? [`assigned to ${names.map((n) => `*${plain(n)}*`).join(", ")}`] : []),
+  ];
+  if (!said.length) return json({ ok: true, skipped: "nobody" });
+  return post(webhook, { text: `*${plain(issue.key)}* is now ${said.join(" and ")}` }, issue.key);
 }
 
 async function statusChanged(admin: Admin, eventId: string) {

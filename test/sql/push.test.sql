@@ -142,7 +142,7 @@ select t.eq('…a mention for them, a comment for the other',
   (select string_agg(kind::text, ',' order by kind::text) from public.notifications), 'commented,mentioned');
 
 select t.login('amna');
-update public.issues set place = 'board' where title = 'Pushed';  -- where it can have a status
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where title = 'Pushed';  -- where it can have a status
 select t.superuser();
 delete from net.calls;
 delete from public.notifications;

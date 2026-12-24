@@ -4,7 +4,7 @@ import type { Issue, IssueLevel, IssuePlace, IssuePriority, IssueType, ProjectSt
 // What lists, boards and the worklog select. The description is only read by
 // the issue view (ISSUE_DETAIL_COLUMNS), since it can be large.
 export const ISSUE_COLUMNS =
-  'id, project_id, number, key, type_id, status_id, title, priority, assignee_id, reporter_id, parent_id, ' +
+  'id, project_id, number, key, type_id, status_id, title, priority, assignee_id, coassignee_ids, reporter_id, parent_id, ' +
   'place, cycle_id, release_id, story_points, start_date, due_date, labels, rank, custom, resolved_at, created_at, updated_at, ' +
   'flag_reason, flagged_by, flagged_at, active_since, status_since'
 export const ISSUE_DETAIL_COLUMNS = `${ISSUE_COLUMNS}, description, created_by`
@@ -18,6 +18,7 @@ export type IssueWrite = Partial<
     | 'title'
     | 'priority'
     | 'assignee_id'
+    | 'coassignee_ids'
     | 'reporter_id'
     | 'parent_id'
     | 'place'
@@ -89,6 +90,15 @@ export const isWaiting = (issue: Pick<Issue, 'place'>, status: Pick<ProjectStatu
 export const statusLabel = (issue: Pick<Issue, 'place'>, status: ProjectStatus | undefined) =>
   isWaiting(issue, status) ? PLACE_LABELS[issue.place] : status?.name ?? ''
 
+/**
+ * Everyone on an issue: its owner ('none' without one), then its assignees.
+ * What a quick filter by person looks among.
+ */
+export const peopleOn = (i: Pick<Issue, 'assignee_id' | 'coassignee_ids'>) => [i.assignee_id ?? 'none', ...i.coassignee_ids]
+
+/** The issues a person owns or is assigned to, as a query's or(…). */
+export const ownedOrAssigned = (personId: string) => `assignee_id.eq.${personId},coassignee_ids.cs.{${personId}}`
+
 const daysSince = (at: string, today: string) => Math.max(0, daysBetween(isoDate(new Date(at)), today))
 
 /**
@@ -132,7 +142,8 @@ export const issuePath = (key: string) => `/browse/${key}`
 // History (issue_events) in words: the issue's History and Work's Recent activity.
 export const HISTORY_FIELD_LABELS: Record<string, string> = {
   status: 'Status',
-  assignee: 'Assignee',
+  assignee: 'Owner',
+  coassignees: 'Assignees',
   priority: 'Priority',
   type: 'Type',
   place: 'Place',

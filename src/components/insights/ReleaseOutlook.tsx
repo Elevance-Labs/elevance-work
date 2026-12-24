@@ -1,7 +1,7 @@
 // A release's outlook in parts, shared by the Summary's release widget and
 // the release page's side panel: the progress bar, the headline figures
 // (days left, time gone, likely done, chance by the date) and what is in the
-// way (unassigned, not estimated, blocked).
+// way (no owner, not estimated, blocked).
 import { Link } from 'react-router-dom'
 import { Box, Grid, Link as MuiLink, Stack, Tooltip, Typography } from '@mui/material'
 import { CATEGORY_HEX, CATEGORY_LABELS, addDays, formatDate, formatPoints, todayIso } from '../../lib/constants'
@@ -78,7 +78,7 @@ export function ReleaseFigures({ h, release, narrow }: { h: ReleaseHealth; relea
   )
 }
 
-/** What is in the way: unassigned (a link to them), not estimated, blocked. */
+/** What is in the way: no owner (a link to them), not estimated, blocked. */
 export function ReleaseFlags({ h, blocked, project, release }: {
   h: ReleaseHealth
   blocked: number
@@ -90,8 +90,8 @@ export function ReleaseFlags({ h, blocked, project, release }: {
       <Typography variant="body2">
         {h.unassigned > 0
           ? <MuiLink component={Link} to={issuesHref(project, { releases: [release.id], assignees: ['none'], resolution: 'unresolved' })}>
-            {h.unassigned} unassigned</MuiLink>
-          : <Box component="span" sx={{ color: 'text.secondary' }}>All assigned</Box>}
+            {h.unassigned} without an owner</MuiLink>
+          : <Box component="span" sx={{ color: 'text.secondary' }}>All have an owner</Box>}
       </Typography>
       {h.unestimated > 0 && <Typography variant="body2">{h.unestimated} not estimated</Typography>}
       {blocked > 0 && <Typography variant="body2" sx={{ color: 'error.main' }}>{blocked} blocked</Typography>}

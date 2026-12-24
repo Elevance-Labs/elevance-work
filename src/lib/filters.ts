@@ -7,7 +7,7 @@ import type { Field, IssuePriority, ProjectStatus, StatusCategory } from './type
 
 const PLACES: string[] = ['triage', 'worklog', 'board', 'cycle']
 const NO_ID = '00000000-0000-0000-0000-000000000000'
-/** Nothing there: unassigned, no epic, no date… */
+/** Nothing there: no owner, no epic, no date… */
 export const NONE = 'none'
 /** The same for a custom field, whose own options may well be called "none". */
 export const NO_VALUE = '__none'
@@ -25,8 +25,12 @@ export interface IssueFilter {
   types: string[]
   statuses: string[]
   categories: StatusCategory[]
-  // Profile ids, plus 'me' and 'none' (unassigned).
+  // Profile ids, plus 'me' and 'none'. `assignees` is the owner (its key from
+  // before issues had both, kept for saved filters and links), `coassignees`
+  // the assignees, `involved` whoever is either.
   assignees: string[]
+  coassignees: string[]
+  involved: string[]
   reporters: string[]
   creators: string[]
   priorities: IssuePriority[]
@@ -72,6 +76,8 @@ export const EMPTY_FILTER: IssueFilter = {
   statuses: [],
   categories: [],
   assignees: [],
+  coassignees: [],
+  involved: [],
   reporters: [],
   creators: [],
   priorities: [],
@@ -99,7 +105,7 @@ export const EMPTY_FILTER: IssueFilter = {
 }
 
 const LIST_KEYS = [
-  'projects', 'types', 'statuses', 'categories', 'assignees', 'reporters', 'creators', 'priorities', 'places', 'cycles', 'releases',
+  'projects', 'types', 'statuses', 'categories', 'assignees', 'coassignees', 'involved', 'reporters', 'creators', 'priorities', 'places', 'cycles', 'releases',
   'epics', 'parents', 'labels', 'columns',
 ] as const
 const TEXT_KEYS = [
@@ -394,6 +400,15 @@ export function applyFilter<Q extends FilterableQuery<Q>>(query: Q, filter: Issu
   if (filter.priorities.length) q = q.in('priority', filter.priorities)
 
   q = idsOrNone(q, 'assignee_id', asMe(filter.assignees, ctx.me))
+  if (filter.coassignees.length) {
+    const ids = asMe(filter.coassignees.filter((v) => v !== NONE), ctx.me)
+    if (!filter.coassignees.includes(NONE)) q = q.overlaps('coassignee_ids', ids)
+    else q = ids.length ? q.or(`coassignee_ids.eq.{},coassignee_ids.ov.{${ids.join(',')}}`) : q.eq('coassignee_ids', '{}')
+  }
+  if (filter.involved.length) {
+    const ids = asMe(filter.involved, ctx.me).join(',')
+    q = q.or(`assignee_id.in.(${ids}),coassignee_ids.ov.{${ids}}`)
+  }
   q = idsOrNone(q, 'reporter_id', asMe(filter.reporters, ctx.me))
   q = idsOrNone(q, 'created_by', asMe(filter.creators, ctx.me))
 

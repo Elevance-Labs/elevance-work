@@ -143,6 +143,7 @@ function issue(n: number, project: 'WEB' | 'OPS', title: string, extra: Row = {}
     description: '',
     priority: 'medium',
     assignee_id: null,
+    coassignee_ids: [],
     reporter_id: 'p-sara',
     parent_id: null,
     place: project === 'WEB' ? 'worklog' : 'board',
@@ -429,6 +430,11 @@ function stampAges(row: Row, before: Row) {
   else if (!row.active_since && isActive(row)) row.active_since = now
 }
 
+// issues_guard: the assignees never include the owner.
+function withoutOwner(row: Row) {
+  row.coassignee_ids = [...new Set(row.coassignee_ids as string[])].filter((id) => id !== row.assignee_id)
+}
+
 // What the database's triggers fill in on insert.
 function insertDefaults(table: string, row: Row): Row {
   const now = new Date().toISOString()
@@ -447,7 +453,7 @@ function insertDefaults(table: string, row: Row): Row {
       const role = roleIn(row.project_id)
       const place = row.cycle_id ? 'cycle' : row.place ?? (role === 'admin' || role === 'manager' ? 'worklog' : 'triage')
       const made: Row = {
-        description: '', priority: 'medium', assignee_id: null, parent_id: null, release_id: null, story_points: null,
+        description: '', priority: 'medium', assignee_id: null, coassignee_ids: [], parent_id: null, release_id: null, story_points: null,
         start_date: null, due_date: null, labels: [], custom: {}, rank: maxRank + 1024, ...row,
         place, cycle_id: place === 'cycle' ? row.cycle_id : null,
         flag_reason: null, flagged_by: null, flagged_at: null,
@@ -456,6 +462,9 @@ function insertDefaults(table: string, row: Row): Row {
         // A sub-task sits with its parent.
         ...(level === 'subtask' && parent ? { place: parent.place, cycle_id: parent.cycle_id } : {}),
       }
+      // …and takes its owner when it's planned without one.
+      if (level === 'subtask' && parent && !waits(made.place)) made.assignee_id ??= parent.assignee_id
+      withoutOwner(made)
       waitingStatus(made, null)
       Object.assign(made, { status_since: now, active_since: isActive(made) ? now : null })
       return made
@@ -552,6 +561,7 @@ function resetApprovals(releaseId: unknown) {
 // What the database's triggers change on update.
 function updateEffects(table: string, row: Row, values: Row, before: Row) {
   if (table === 'issues') {
+    withoutOwner(row)
     if ('status_id' in values) row.resolved_at = categoryOf(values.status_id) === 'done' ? row.resolved_at ?? new Date().toISOString() : null
     // issues_guard: naming a cycle puts it in the cycle; leaving cycles drops it. Sub-tasks follow.
     if (values.cycle_id) row.place = 'cycle'
@@ -561,6 +571,8 @@ function updateEffects(table: string, row: Row, values: Row, before: Row) {
       {
         const was = { ...c }
         Object.assign(c, { place: row.place, cycle_id: row.cycle_id })
+        if (!waits(c.place)) c.assignee_id ??= row.assignee_id
+        withoutOwner(c)
         waitingStatus(c, was)
         stampAges(c, was)
       }
@@ -764,8 +776,8 @@ function splitTop(expr: string): string[] {
       continue
     }
     if (ch === '"') inQuotes = !inQuotes
-    if (!inQuotes && ch === '(') depth++
-    if (!inQuotes && ch === ')') depth--
+    if (!inQuotes && (ch === '(' || ch === '{')) depth++
+    if (!inQuotes && (ch === ')' || ch === '}')) depth--
     if (ch === ',' && depth === 0 && !inQuotes) {
       parts.push(cur)
       cur = ''
@@ -798,13 +810,17 @@ function read(row: Row, col: string): unknown {
   return path[2] && v !== null && typeof v !== 'string' ? JSON.stringify(v) : v
 }
 
+/** What an array filter names: a list, a Postgres array `{a,b}` or a json one. */
+const items = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : /^\{.*\}$/.test(String(value)) ? String(value).slice(1, -1).split(',').filter(Boolean) : JSON.parse(String(value))
+
 function test(row: Row, [col, op, value]: Filter): boolean {
   const v = read(row, col)
   // jsonb compares with json: a number with a number.
   if (/^\w+->[^>]/.test(col) && typeof value === 'string' && op !== 'cs') value = JSON.parse(value)
   switch (op) {
     case 'eq':
-      return v === value
+      return Array.isArray(v) ? `{${v.join(',')}}` === value : v === value
     case 'is':
       return v === value
     case 'neq':
@@ -820,7 +836,7 @@ function test(row: Row, [col, op, value]: Filter): boolean {
     case 'in':
       return (value as unknown[]).includes(v)
     case 'cs':
-      return Array.isArray(v) && (JSON.parse(String(value)) as unknown[]).every((x) => v.includes(x))
+      return Array.isArray(v) && items(value).every((x) => v.includes(x))
     case 'ilike': {
       // Only `%words%`, with what LIKE minds escaped.
       const words = String(value).slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase()
@@ -831,7 +847,7 @@ function test(row: Row, [col, op, value]: Filter): boolean {
       return !test(row, [col, inner, inner === 'in' && typeof operand === 'string' ? inList(operand) : operand])
     }
     case 'ov':
-      return Array.isArray(v) && (value as unknown[]).some((x) => v.includes(x))
+      return Array.isArray(v) && items(value).some((x) => v.includes(x))
     case 'fts': {
       const hay = `${row.key ?? ''} ${row.title ?? ''} ${String(row.description ?? '').replace(/<[^>]*>/g, ' ')}`.toLowerCase()
       return String(value).toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w))
@@ -858,6 +874,19 @@ class Query implements PromiseLike<Result> {
     private readonly op: Op,
     private readonly payload?: Row | Row[],
   ) {}
+
+  /** issues_guard: nothing goes to the Board or a cycle without an owner, or loses it there. */
+  private ownerRefused(input: Row[]): PgError | null {
+    const subtask = (r: Row) => r.type_id === TYPES.subtask.id
+    const placeOf = (r: Row) => (r.cycle_id ? 'cycle' : r.place ?? 'worklog')
+    const lacks = this.op === 'insert'
+      ? input.some((r) => !subtask(r) && !waits(placeOf(r)) && !r.assignee_id)
+      : this.op === 'update' && rowsIn('issues').filter(this.matches).some((r) => {
+        const to: Row = { ...r, ...input[0], ...('place' in input[0] && input[0].place !== 'cycle' && { cycle_id: null }) }
+        return !waits(placeOf(to)) && !to.assignee_id && (!!r.assignee_id || placeOf(to) !== r.place || to.cycle_id !== r.cycle_id)
+      })
+    return lacks ? { code: '23514', message: 'An issue on the Board or in a cycle needs an owner.' } : null
+  }
 
   select(columns = '*', opts?: { count?: 'exact'; head?: boolean }) {
     this.columns = columns
@@ -917,7 +946,7 @@ class Query implements PromiseLike<Result> {
     if (this.op === 'insert') captured.inserts.push({ table: this.name, rows: input })
     if (this.op === 'update') captured.updates.push({ table: this.name, values: input[0], filters: this.filters })
     if (this.op === 'delete') captured.deletes.push({ table: this.name, filters: this.filters })
-    const error = takeFailure(key)
+    const error = takeFailure(key) ?? (this.name === 'issues' ? this.ownerRefused(input) : null)
     if (error) return { data: null, error }
 
     let rows: Row[]

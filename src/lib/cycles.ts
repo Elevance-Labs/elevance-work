@@ -4,6 +4,7 @@
 // only admins and managers move it (issues_guard); sub-tasks sit with their
 // parent and epics stay in Triage or the Worklog.
 import { PLACE_LABELS, daysBetween, todayIso } from './constants'
+import { waitsIn } from './issues'
 import { featureOn } from './projectFeatures'
 import type { BoardColumn, Cycle, Issue, IssueLevel, IssuePlace, Project, ProjectStatus } from './types'
 
@@ -56,6 +57,13 @@ export function placeTargets(project: Pick<Project, 'disabled_features'>, cycles
 
 /** The issue write for a target: its place, and the cycle when it's one. */
 export const placePatch = (t: Pick<PlaceTarget, 'place' | 'cycleId'>) => ({ place: t.place, cycle_id: t.cycleId })
+
+/**
+ * Would this move put an issue with no owner on the Board or in a cycle
+ * (mirror of issues_guard, which refuses it)?
+ */
+export const needsOwner = (i: Pick<Issue, 'assignee_id' | 'place' | 'cycle_id'>, to: Pick<Issue, 'place' | 'cycle_id'>) =>
+  !i.assignee_id && !waitsIn(to.place) && placeKey(i) !== placeKey(to)
 
 /** Where an issue sits, in words: "Triage", "Board", "Cycle 4". */
 export function placeName(i: Pick<Issue, 'place' | 'cycle_id'>, cycles: Cycle[]) {

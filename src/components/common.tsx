@@ -60,10 +60,13 @@ export function PersonAvatar({
   person,
   size = 28,
   tooltip,
+  none = 'Unassigned',
 }: {
   person: Pick<Profile, 'full_name' | 'avatar_url'> | null | undefined
   size?: number
   tooltip?: boolean
+  // What nobody is called.
+  none?: string
 }) {
   const avatar = person ? (
     <Avatar
@@ -76,14 +79,14 @@ export function PersonAvatar({
     </Avatar>
   ) : (
     <Avatar
-      aria-label="Unassigned"
+      aria-label={none}
       sx={{ width: size, height: size, bgcolor: 'transparent', border: '1.5px dashed', borderColor: 'text.disabled' }}
     >
       {' '}
     </Avatar>
   )
   return tooltip ? (
-    <Tooltip title={person?.full_name ?? 'Unassigned'}>
+    <Tooltip title={person?.full_name ?? none}>
       <span style={{ display: 'inline-flex' }}>{avatar}</span>
     </Tooltip>
   ) : (
@@ -91,12 +94,12 @@ export function PersonAvatar({
   )
 }
 
-export function PersonName({ person, size = 24 }: { person: Profile | null | undefined; size?: number }) {
+export function PersonName({ person, size = 24, none = 'Unassigned' }: { person: Profile | null | undefined; size?: number; none?: string }) {
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-      <PersonAvatar person={person} size={size} />
+      <PersonAvatar person={person} size={size} none={none} />
       <Typography variant="body2" noWrap sx={{ color: person ? 'text.primary' : 'text.secondary' }}>
-        {person?.full_name ?? 'Unassigned'}
+        {person?.full_name ?? none}
       </Typography>
     </Stack>
   )

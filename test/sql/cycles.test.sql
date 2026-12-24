@@ -48,10 +48,10 @@ select t.new_issue('WEB', 'Planned', 'Task', '{"story_points": 2}');            
 select t.eq('what a manager adds goes to the worklog', (select place from public.issues where key = 'WEB-2'), 'worklog'::public.issue_place);
 update public.issues set place = 'worklog' where key = 'WEB-1';
 select t.eq('a manager accepts from Triage', (select place from public.issues where key = 'WEB-1'), 'worklog'::public.issue_place);
-update public.issues set cycle_id = t.cycle('WEB', 'current') where key = 'WEB-1';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), cycle_id = t.cycle('WEB', 'current') where key = 'WEB-1';
 select t.eq('naming a cycle puts it in the cycle',
   (select place || ':' || (cycle_id = t.cycle('WEB', 'current')) from public.issues where key = 'WEB-1'), 'cycle:true');
-update public.issues set place = 'board' where key = 'WEB-2';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-2';
 select t.eq('…and the board takes issues too', (select place::text || ':' || (cycle_id is null) from public.issues where key = 'WEB-2'), 'board:true');
 select t.throws('a cycle needs naming',
   $$update public.issues set place = 'cycle' where key = 'WEB-2'$$, '23514');
@@ -77,7 +77,7 @@ update public.issues set place = 'worklog' where key = 'WEB-1';
 select t.eq('leaving the cycle takes its sub-tasks along',
   (select string_agg(key || ':' || place || ':' || (cycle_id is null), ',' order by key) from public.issues where key in ('WEB-1', 'WEB-5')),
   'WEB-1:worklog:true,WEB-5:worklog:true');
-update public.issues set cycle_id = t.cycle('WEB', 'current') where key = 'WEB-1';
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), cycle_id = t.cycle('WEB', 'current') where key = 'WEB-1';
 select t.eq('…and back in', (select cycle_id from public.issues where key = 'WEB-5'), t.cycle('WEB', 'current'));
 select t.eq('history says where it went',
   (select string_agg(field || ':' || coalesce(from_value, '-') || '>' || coalesce(to_value, '-'), ',' order by created_at, field desc)

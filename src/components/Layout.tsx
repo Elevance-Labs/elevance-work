@@ -52,7 +52,7 @@ import NotificationsBell from './NotificationsBell'
 import ThemeModeSwitch from './ThemeModeSwitch'
 import { onWorkerMessage, routerPath } from '../pwa'
 import type { CreateDefaults } from './CreateIssueDialog'
-import { LayoutContext, type LayoutActions } from './layoutContext'
+import { FILLS_SCREEN, LayoutContext, type LayoutActions } from './layoutContext'
 
 // Both carry the rich text editor, so they load on first use; search and
 // Create (with the note and event dialogs) too.
@@ -177,6 +177,8 @@ export default function Layout() {
   const savedHere = pathname === '/issues' ? new URLSearchParams(search).get('saved') : null
   const pinnedHere = pinnedViews.find((v) => v.filter_id === savedHere) ?? pinnedViews.find((v) => viewSearch(v.filter.query) === viewHere)
   const phone = !wide
+  // A project's page is as tall as the screen: its content scrolls, not the page.
+  const fills = pathname.startsWith('/projects/')
 
   const item = (i: NavItem, selected: boolean) => (
     <Tooltip key={`${i.to}|${i.label}`} title={rail ? i.label : ''} placement="right">
@@ -256,7 +258,7 @@ export default function Layout() {
 
   return (
     <LayoutContext.Provider value={actions}>
-      <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+      <Box sx={{ display: 'flex', minHeight: '100vh', ...(fills && { [FILLS_SCREEN]: { minHeight: 0 } }) }}>
         <AppBar position="fixed" color="inherit" elevation={0} sx={{ zIndex: theme.zIndex.drawer + 1, borderBottom: 1, borderColor: 'divider', ...SAFE_SIDES }}>
           <Toolbar sx={{ gap: { xs: 0.75, sm: 1.5 }, ...(desktop && { pl: { xs: headerStart(rail) } }) }}>
             {!desktop && (
@@ -391,8 +393,11 @@ export default function Layout() {
           // A phone on its side: clear of the notch (beside the drawer from md).
           pl: { xs: 'calc(16px + env(safe-area-inset-left))', md: 3 },
           pr: { xs: 'calc(16px + env(safe-area-inset-right))', md: 'calc(24px + env(safe-area-inset-right))' },
+          // (That area keeps its own small gap at the foot, so it reaches the window's, or the bar.)
+          ...(fills && { [FILLS_SCREEN]: { height: '100dvh', display: 'flex', flexDirection: 'column',
+            pb: { xs: `calc(${BOTTOM_NAV_HEIGHT}px + env(safe-area-inset-bottom))`, md: 0 } } }),
         }}>
-          <Toolbar />
+          <Toolbar sx={{ flexShrink: 0 }} />
           {/* A page's first showing loads its chunk; the shell stays put. */}
           <Suspense fallback={<Loading />}>
             <Outlet />

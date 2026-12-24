@@ -29,7 +29,7 @@ select t.eq('…sending only its id',
   (select body ->> 'issue_id' from net.calls order by id desc limit 1), t.issue('WEB-3')::text);
 
 select t.login('amna');
-update public.issues set place = 'board' where key = 'WEB-3';  -- where it can have a status
+update public.issues set assignee_id = coalesce(assignee_id, t.pid('sara')), place = 'board' where key = 'WEB-3';  -- where it can have a status
 select t.login('sara');
 update public.issues set status_id = t.status('WEB', 'In Progress') where key = 'WEB-3';
 select t.superuser();

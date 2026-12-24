@@ -1,9 +1,9 @@
 // Work: your projects, then your issues. The projects you belong to (all of
 // them for a workspace admin; "All projects" adds the open ones) as cards
 // with their current cycle's progress, side by side on a phone. Under them
-// two tabs, kept in the address (?tab=): the open issues assigned to you,
+// two tabs, kept in the address (?tab=): the open issues you own or are assigned to,
 // and Recent activity on the issues you watch (you watch what you report,
-// are assigned or comment on), each with who last did what.
+// own, are assigned or comment on), each with who last did what.
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -26,7 +26,7 @@ import { useAuth, useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errorMessage, formatDate, timeAgo } from '../lib/constants'
 import { featureOn } from '../lib/projectFeatures'
-import { ISSUE_COLUMNS, activityLine, categoryOf } from '../lib/issues'
+import { ISSUE_COLUMNS, activityLine, categoryOf, ownedOrAssigned } from '../lib/issues'
 import type { Issue, Project, WatchedActivity } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { useIssueChanges } from '../workspace/issueEvents'
@@ -106,7 +106,7 @@ export default function Work() {
   }, [cycleIds])
 
   const loadMine = useCallback(async () => {
-    const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('assignee_id', me.id).is('resolved_at', null)
+    const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).or(ownedOrAssigned(me.id)).is('resolved_at', null)
       .order('priority').order('due_date', { nullsFirst: false }).limit(50)
     if (e) setError(errorMessage(e))
     setMine((data ?? []) as unknown as Issue[])
@@ -183,10 +183,10 @@ export default function Work() {
 
       {tab === 'mine' && (!mine ? <Loading /> : (
         <>
-          {!mine.length && <Typography variant="body2" sx={{ color: 'text.secondary', py: 2 }}>Nothing open is assigned to you.</Typography>}
+          {!mine.length && <Typography variant="body2" sx={{ color: 'text.secondary', py: 2 }}>You don’t own any open issues, and none are assigned to you.</Typography>}
           <Stack spacing={0.25}>{mine.map((i) => <IssueRow key={i.id} issue={i} />)}</Stack>
           {mine.length > 0 && (
-            <Button size="small" component={Link} to="/issues?assignees=me&resolution=unresolved" sx={{ mt: 1 }}>View in Issues</Button>
+            <Button size="small" component={Link} to="/issues?involved=me&resolution=unresolved" sx={{ mt: 1 }}>View in Issues</Button>
           )}
         </>
       ))}
@@ -195,7 +195,7 @@ export default function Work() {
         <>
           {!activity.length && (
             <Typography variant="body2" sx={{ color: 'text.secondary', py: 2 }}>
-              Nothing yet. You watch the issues you report, are assigned or comment on, and anything you watch from an issue.
+              Nothing yet. You watch the issues you report, own, are assigned or comment on, and anything you watch from an issue.
             </Typography>
           )}
           <Stack spacing={0.25} data-activity>

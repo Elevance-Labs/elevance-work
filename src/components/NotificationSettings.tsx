@@ -82,8 +82,8 @@ export default function NotificationSettings({ onClose }: { onClose: () => void 
       <DialogTitle id="notification-settings-title">Notifications</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2.5 }}>
-          You're notified when you're assigned an issue or someone @mentions you, and when an issue you watch gets a
-          comment or changes status. You watch an issue once you report it, are assigned it or comment on it; the eye
+          You're notified when you're made an issue's owner, assigned to it or @mentioned, and when an issue you watch gets a
+          comment or changes status. You watch an issue once you report it, own it, are assigned to it or comment on it; the eye
           on an issue changes that. They're always in the bell; here you choose which devices also get them when the
           app is closed.
         </Typography>
