@@ -1,6 +1,6 @@
 import { startTransition, useEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { ClickAwayListener, Dialog, DialogContent, Drawer, useMediaQuery, useTheme } from '@mui/material'
+import { alpha, Box, ClickAwayListener, Dialog, DialogContent, Drawer, useMediaQuery, useTheme } from '@mui/material'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errorMessage } from '../lib/constants'
@@ -85,10 +85,16 @@ export default function IssueDialog({ issueKey }: { issueKey: string }) {
 
   const view = <IssueView key={issueKey} issueKey={issueKey} onClose={close} panel={panel} viewMode={mode} onViewMode={chooseView} />
 
+  // The page behind steps back a little, still readable; the same for both.
+  const veil = { bgcolor: alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.3 : 0.12), backdropFilter: 'blur(1px)' }
+
   if (panel) {
     return (
       // Not modal: the page beside it stays usable. A click outside or Esc
       // closes it. (Menus and dialogs opened from inside count as inside.)
+      <>
+      {/* Only a look: clicks go through it. */}
+      <Box aria-hidden data-issue-veil sx={{ position: 'fixed', inset: 0, zIndex: theme.zIndex.modal - 2, pointerEvents: 'none', ...veil }} />
       <ClickAwayListener onClickAway={() => {
         if (!pressedInside.current) startTransition(() => setCloseAsked(issueKey))
       }}>
@@ -107,6 +113,7 @@ export default function IssueDialog({ issueKey }: { issueKey: string }) {
           {view}
         </Drawer>
       </ClickAwayListener>
+      </>
     )
   }
 
@@ -115,7 +122,7 @@ export default function IssueDialog({ issueKey }: { issueKey: string }) {
   // out its own scrolling between them.
   return (
     <Dialog open onClose={close} fullWidth maxWidth="lg" fullScreen={phone} aria-label={issueKey}
-      slotProps={{ paper: { sx: { minHeight: { md: '80vh' }, ...(phone && { backgroundImage: 'none' }) } } }}>
+      slotProps={{ backdrop: { sx: veil }, paper: { sx: { minHeight: { md: '80vh' }, ...(phone && { backgroundImage: 'none' }) } } }}>
       <DialogContent sx={phone ? { p: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } : { pt: 1.5 }}>
         {view}
       </DialogContent>

@@ -93,6 +93,12 @@ const columnBg = (over: boolean, isOver = false) => (t: Theme) => {
 
 const isOverLimit = (column: ColumnWithStatuses, issues: Issue[]) => column.wip_limit !== null && issues.length > column.wip_limit
 
+/**
+ * Every column's width, however many there are: it follows the window (and so
+ * the browser's zoom), and the board scrolls sideways past what fits.
+ */
+const COLUMN_WIDTH = 'clamp(272px, 20vw, 340px)'
+
 function ColumnHead({ column: c, issues }: { column: ColumnWithStatuses; issues: Issue[] }) {
   return (
     <Stack direction="row" spacing={1} sx={{ px: 2, py: 1, alignItems: 'center', flexShrink: 0 }}>
@@ -415,8 +421,8 @@ export default function IssueBoard({
   const offBoard = layout === 'board' ? issues.filter((i) => !columnOf.has(i.status_id)) : []
   // Everyone with work here, and you (when you can take some).
   const onIt = [...new Set([...(editable ? [me.id] : []), ...issues.flatMap(peopleOn)])]
-  const columnsTemplate = { xs: `repeat(${columns.length}, 272px)`, lg: `repeat(${columns.length}, minmax(220px, 1fr))` }
-  const columnsWidth = { xs: columns.length * 284 - 12, lg: columns.length * 232 - 12 }
+  const columnsTemplate = `repeat(${columns.length}, ${COLUMN_WIDTH})`
+  const columnsWidth = `calc(${columns.length} * ${COLUMN_WIDTH} + ${(columns.length - 1) * 12}px)`
   const createIn = columns.find((c) => c.statuses.length)
   const columnFor = (lane: Lane, c: ColumnWithStatuses) => (
     <Column key={c.id} lane={lane.key} column={c} issues={inColumn(lane.issues, c.id)}
@@ -517,7 +523,7 @@ export default function IssueBoard({
                 {columns.map((c) => columnFor(lanes[0], c))}
               </Box>
             ) : (
-              <Box sx={{ position: 'relative', minHeight: '100%', minWidth: columnsWidth }}>
+              <Box sx={{ position: 'relative', minHeight: '100%', width: columnsWidth }}>
                 {/* The columns' backgrounds, behind every lane. */}
                 <Box aria-hidden sx={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: columnsTemplate, gap: 1.5 }}>
                   {columns.map((c) => <Box key={c.id} sx={[{ borderRadius: 2 }, columnBg(isOverLimit(c, inColumn(visible, c.id)))]} />)}

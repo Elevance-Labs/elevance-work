@@ -444,6 +444,8 @@ signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/issues?issue=WEB-2')
 await settleLazy()
 check('an issue opens as a dialog at first', !!dialog()?.closest('.MuiDialog-root') && !!document.querySelector('.MuiBackdrop-root'))
+const dimmed = (el: Element | null) => !!el && getComputedStyle(el).backgroundColor.replace(/\s/g, '') === 'rgba(0,0,0,0.12)'
+check('…the page behind lightly tinted', dimmed(document.querySelector('.MuiDialog-root > .MuiBackdrop-root')))
 await click(button('How issues open', dialog()!))
 check('…the issue offers a dialog or a side panel', !!menuItem('Dialog') && !!menuItem('Side panel'))
 await click(menuItem('Side panel'))
@@ -451,6 +453,8 @@ check('…choosing saves it on your profile', lastUpdate('profiles')?.values.iss
   JSON.stringify(lastUpdate('profiles')?.filters) === '[["id","eq","p-sara"]]', JSON.stringify(lastUpdate('profiles')))
 check('…and it moves to a side panel, the page still usable', await waitFor(() => !!dialog()?.classList.contains('MuiDrawer-paper')) &&
   !document.querySelector('.MuiDialog-root') && !document.querySelector('.MuiBackdrop-root') && text().includes('Fix the footer links'))
+const veil = () => document.querySelector('[data-issue-veil]')
+check('…behind the same tint, which clicks go through', dimmed(veil()) && getComputedStyle(veil()!).pointerEvents === 'none')
 await settleLazy()
 check('…on a desktop two columns, as in the dialog', !dialog()?.querySelector('[data-issue-bar]') &&
   !dialog()?.querySelector('[data-activity]') && !!dialog()?.querySelector('.MuiGrid-grid-xs-8') && !!field('Status', dialog()!))
@@ -492,7 +496,7 @@ await settleLazy()
 await click(button('How issues open', dialog()!))
 await click(menuItem('Dialog'))
 check('…and the dialog can be chosen back', lastUpdate('profiles')?.values.issue_view === 'modal' &&
-  await waitFor(() => !!dialog()?.closest('.MuiDialog-root')))
+  await waitFor(() => !!dialog()?.closest('.MuiDialog-root')) && !veil())
 setScreen({ width: 1024 })
 await mountApp('/projects/WEB/issues?issue=WEB-2')
 await settleLazy()
