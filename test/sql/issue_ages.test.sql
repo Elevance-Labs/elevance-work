@@ -94,10 +94,10 @@ select t.eq('another To Do kept behind waiting work isn''t a change', t.ages('WE
 select set_config('test.uid', '', false);
 select set_config('app.importing', 'on', false);
 insert into public.cycles (project_id, number, name, state, start_date, end_date)
-values (t.project('OPS'), 1, 'Cycle 1', 'past', current_date - 40, current_date - 27),
-       (t.project('OPS'), 2, 'Cycle 2', 'past', current_date - 26, current_date - 13),
-       (t.project('OPS'), 3, 'Cycle 3', 'current', current_date - 12, current_date + 1),
-       (t.project('OPS'), 4, 'Cycle 4', 'upcoming', current_date + 2, current_date + 15);
+values (t.project('OPS'), 1, 'Cycle 1', 'past', t.today() - 40, t.today() - 27),
+       (t.project('OPS'), 2, 'Cycle 2', 'past', t.today() - 26, t.today() - 13),
+       (t.project('OPS'), 3, 'Cycle 3', 'current', t.today() - 12, t.today() + 1),
+       (t.project('OPS'), 4, 'Cycle 4', 'upcoming', t.today() + 2, t.today() + 15);
 update public.projects set disabled_features = '{}' where key = 'OPS';
 insert into public.issues (project_id, type_id, title, number, status_id, place, cycle_id, created_at)
 select t.project('OPS'), t.type(ty), ti, n, t.status('OPS', st), pl::public.issue_place, case when cy <> '' then t.cycle('OPS', cy) end, now() - interval '50 days'
@@ -133,7 +133,7 @@ select t.ok('import mode is left as it was', not public.importing());
 select t.eq('made on the Board: from then', t.ages('OPS-101'), '50 / 50');
 select t.eq('moved there, then started', t.ages('OPS-102'), '20 / 30');
 select t.eq('its first cycle counts, from the day it began, not the one it''s in',
-  (select ages like '35 / %' and split_part(ages, ' / ', 2)::int between 39 and 40 from t.ages('OPS-103') ages), true);
+  t.ages('OPS-103'), '35 / 40');
 select t.eq('taken out before the cycle began: no age; it waits since then', t.ages('OPS-104'), '43 / -');
 select t.eq('in an upcoming cycle: no age yet; its status since it was planned', t.ages('OPS-105'), '5 / -');
 select t.eq('never planned: waiting since it was made', t.ages('OPS-106'), '50 / -');

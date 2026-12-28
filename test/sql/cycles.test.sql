@@ -110,15 +110,15 @@ select t.new_issue('WEB', 'Quick fix', 'Bug', jsonb_build_object('cycle_id', t.c
 update public.issues set status_id = t.status('WEB', 'Done') where key = 'WEB-6';
 select t.superuser();
 -- Time passes: the current cycle ended yesterday, the upcoming one began today.
-update public.cycles set start_date = current_date - 14, end_date = current_date - 1 where id = t.cycle('WEB', 'current');
-update public.cycles set start_date = current_date, end_date = current_date + 6 where id = t.cycle('WEB', 'upcoming');
+update public.cycles set start_date = t.today() - 14, end_date = t.today() - 1 where id = t.cycle('WEB', 'current');
+update public.cycles set start_date = t.today(), end_date = t.today() + 6 where id = t.cycle('WEB', 'upcoming');
 select t.login('omar');
 select public.cycles_sync(t.project('WEB'));
 select t.eq('the ended cycle is past, the upcoming current, and there''s a new upcoming',
   (select string_agg(number || ':' || state, ',' order by number) from public.cycles where project_id = t.project('WEB')),
   '1:past,2:current,3:upcoming');
 select t.eq('…a week long, the new length',
-  (select (start_date - current_date, end_date - start_date + 1)::text from public.cycles where id = t.cycle('WEB', '3')), '(7,7)');
+  (select (start_date - t.today(), end_date - start_date + 1)::text from public.cycles where id = t.cycle('WEB', '3')), '(7,7)');
 select t.eq('open work rolled into the next cycle (sub-tasks with their parent); finished work stayed',
   (select string_agg(i.key || ':' || c.number, ',' order by i.key) from public.issues i join public.cycles c on c.id = i.cycle_id),
   'WEB-1:2,WEB-4:2,WEB-5:2,WEB-6:1');
@@ -151,8 +151,8 @@ select t.throws('…nor into cycles that are off',
   $$update public.issues set cycle_id = t.cycle('WEB', 'current') where key = 'WEB-2'$$, '23514');
 select t.eq('what''s there stays there', (select place from public.issues where key = 'WEB-2'), 'board'::public.issue_place);
 select t.superuser();
-update public.cycles set start_date = current_date - 7, end_date = current_date - 1 where id = t.cycle('WEB', 'current');
-update public.cycles set start_date = current_date, end_date = current_date + 6 where id = t.cycle('WEB', 'upcoming');
+update public.cycles set start_date = t.today() - 7, end_date = t.today() - 1 where id = t.cycle('WEB', 'current');
+update public.cycles set start_date = t.today(), end_date = t.today() + 6 where id = t.cycle('WEB', 'upcoming');
 select t.login('hina');
 select public.cycles_sync(t.project('WEB'));
 select t.eq('cycles off: time doesn''t move them on', (select state from public.cycles where number = 2), 'current'::public.cycle_state);

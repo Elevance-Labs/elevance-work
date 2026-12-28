@@ -14,8 +14,9 @@ trap cleanup EXIT
 
 initdb -D "$tmp/data" -U postgres -A trust >/dev/null
 # TCP only: the socket path under a long temp dir can exceed the OS limit.
+# UTC, as on Supabase and in CI, whatever this machine's own time zone.
 pg_ctl -D "$tmp/data" -l "$tmp/log" -w \
-  -o "-p $PGPORT -c listen_addresses=127.0.0.1 -c wal_level=logical -c unix_socket_directories=''" start >/dev/null
+  -o "-p $PGPORT -c listen_addresses=127.0.0.1 -c wal_level=logical -c timezone=UTC -c unix_socket_directories=''" start >/dev/null
 
 psql() { command psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 

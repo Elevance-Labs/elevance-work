@@ -54,8 +54,8 @@ select t.login('sara');
 select t.eq('it''s still worked on',
   t.rows($$update public.issues set status_id = t.status('WEB', 'In Progress') where key = 'WEB-5'$$), 1::bigint);
 select t.superuser();
-update public.cycles set start_date = current_date - 14, end_date = current_date - 1 where id = t.cycle('WEB', 'current');
-update public.cycles set start_date = current_date, end_date = current_date + 13 where id = t.cycle('WEB', 'upcoming');
+update public.cycles set start_date = t.today() - 14, end_date = t.today() - 1 where id = t.cycle('WEB', 'current');
+update public.cycles set start_date = t.today(), end_date = t.today() + 13 where id = t.cycle('WEB', 'upcoming');
 select t.login('hina');
 select public.cycles_sync(t.project('WEB'));
 select t.eq('…and rolls over with its cycle', (select cycle_id from public.issues where key = 'WEB-5'), t.cycle('WEB', '2'));

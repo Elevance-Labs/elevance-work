@@ -8,6 +8,11 @@ create table t.results (id serial primary key, name text not null, ok boolean no
 grant insert, select on t.results to authenticated, anon;
 grant usage on sequence t.results_id_seq to authenticated, anon;
 
+-- The company's day, as cycles_sync has it: cycles are dated by it, never by
+-- current_date, which is the server's (UTC) and a day behind for part of each day.
+create function t.today()
+returns date language sql stable as $$ select (now() at time zone 'Asia/Karachi')::date $$;
+
 create function t.ok(p_name text, p_ok boolean, p_detail text default null)
 returns void language sql as $$
   insert into t.results (name, ok, detail) values (p_name, coalesce(p_ok, false), p_detail);
