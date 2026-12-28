@@ -40,6 +40,7 @@ People** (`el-people`), on the same stack.
 | **Work** | Your projects as cards (all of them for a workspace admin; **All projects** adds the open ones, **Archived** the archived), each with its current cycle's progress; side by side, to scroll, on a phone. Under them, **My issues** (the open issues you own or are assigned to) and **Recent activity**: the issues you watch (you watch what you report, own, are assigned or comment on), most recently active first, each saying who last did what. Admins create projects here. |
 | **Home** | Up front, **the meeting you're in** (or the next one today, or the one that just ended), from your Google Calendar: how long it has left, a Join button, its guests, what's later today, and **your notes on it, open to type into**. Then four panels: an **agenda** for **Today** or **This week** (by day: your meetings, releases, your issues due and your todos, each marked differently, meetings you've taken notes on flagged, anything overdue pinned on top in red; click a meeting or release to open it); your **todos**; **My issues**, those you own or are assigned to; your **pinned notes**. **On a phone** Home is one compact view: the date (with what's overdue), the meeting now as one card with **Join** and **Note** (your note on it opens in a sheet), a strip of the next seven days (a dot where something's on), and the day you pick; the full calendar is one tap away. |
 | **Notifications** | In the app (live): made an issue's owner or assigned to it, mentioned, a comment or status change on something you watch, a todo list shared with you, a todo assigned to you. **On your devices** (push), even with the app closed, once you turn them on. The bell has two tabs, **Activity** and **Mentions** (only what @mentions you), each with its unread count; *Mark all read* and *Clear read* act on the tab shown. Opening an issue marks its notifications read. In **Google Chat**: per project, the events it picks, each issue in its own thread; plus a company space for releases. |
+| **Give Feedback** | A button at the foot of the navigation, above *Collapse* and *Install* (an icon when the navigation is folded; also in a phone's navigation): pick **Bug** or **Suggestion**, write a message, **Send**. It is posted to the team's Google Chat space with your name, email, title and workspace role. If it can't be sent it says so and keeps your words; the app stores no copy. |
 | **Admin** | People (add by company email, roles, deactivate), issue types, the company Chat space. Workspace admins reach it from the **Admin** button in the header, beside their avatar. |
 
 A project's header and tabs stay put while its page scrolls beneath them (on
@@ -67,7 +68,7 @@ menu button still opens the full navigation.
 Work, Support, People and Grow wear the same shell, so switching between them does not feel like changing product:
 
 - **Header**: the app switcher, the app's logo and name on the left; your avatar with your name and role on the right, opening a menu that starts with who you are.
-- **Navigation** on the left, with the current page tinted. (Work alone, for now, also has a bar of four tabs at the foot of a phone's screen, and an Admin button in the header.) **Collapse**, at its foot, folds it to a rail of icons (hover one for its name) and expands it again. The choice is remembered and shared by the four apps, so the screen keeps its shape as you switch.
+- **Navigation** on the left, with the current page tinted. (Work alone, for now, also has a bar of four tabs at the foot of a phone's screen, an Admin button in the header, and the *Give Feedback* button above Collapse.) **Collapse**, at its foot, folds it to a rail of icons (hover one for its name) and expands it again. The choice is remembered and shared by the four apps, so the screen keeps its shape as you switch.
 - **Type and colour**: Roboto, bold page titles, the same indigo, corners, buttons and table headings.
 - **Light or dark**: **account menu → Theme** picks *Light*, *Dark* or *System* (follow the device; the default). The choice is remembered in the browser and shared by the four apps.
 
@@ -249,6 +250,18 @@ to set up.)
 7. **Chat**: in a Google Chat space, *Apps & integrations → Webhooks → Add
    webhook*, and paste its address into a project's *Settings → Google
    Chat* (or, for the company space, *Admin → Workspace*).
+
+8. **Feedback** (bug reports and suggestions, from the button at the foot
+   of the navigation) goes to a space of its own. Make a webhook there the same
+   way; its address is a secret, so it is set on the function and never
+   committed:
+
+   ```bash
+   supabase secrets set FEEDBACK_CHAT_WEBHOOK_URL='<the webhook address>'
+   supabase functions deploy feedback
+   ```
+
+   Until it is set, sending says that feedback isn't set up yet.
 
 ### 4. Notifications on devices (optional)
 

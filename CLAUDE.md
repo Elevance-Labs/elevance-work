@@ -170,9 +170,9 @@ behaviour).
   foot, via `components/useNavCollapsed`, one localStorage key shared by the
   apps; the first load is the app's icon over a running bar, `Splash` in `components/common`)
   match Work, Support, People and Grow. A change to either belongs in all four.
-  One exception for now: the phone bottom bar (`components/BottomNav`) and
-  the Admin header button are Work's alone, to move to the siblings once
-  settled.
+  One exception for now: the phone bottom bar (`components/BottomNav`),
+  the Admin header button and the Give Feedback button above Collapse are
+  Work's alone, to move to the siblings once settled.
 - **A project's page scrolls below its tabs.** `Layout` makes `/projects/…`
   as tall as the screen and `ProjectLayout` owns the scroller
   (`data-project-page`), under `FILLS_SCREEN` (`components/layoutContext`; a
@@ -222,7 +222,7 @@ behaviour).
 | `src/pages/home/` | Dashboard (Home: wide panels, or `PhoneHome` below `md`), Todos, Notes. |
 | `src/pages/project/` | `ProjectLayout` (header, tabs, project context) and its tabs: Summary, Worklog, Board, Cycles, Timeline, Calendar (`ProjectCalendar`), Tests, Releases, ReleaseDetail, Docs, Settings (its sections a menu on the left, chips on a phone; incl. Features with the cycle length, Workflow with its moves builder, Board columns, and the test lists); a tab whose feature is off is hidden. The header is the project's name (no key, no role). `IssuesRedirect` (old `/issues` links → the workspace list filtered to the project). `NotesRedirect` (old `/notes` links). |
 | `src/pages/admin/` | `AdminLayout` (tabs) over People, issue types, workspace settings (workspace admins). |
-| `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `PeopleFilter` (the avatar quick filter, board and worklog, by owner or assignee: you first, No owner last if any has none, a +N menu), `CreateProject`, `NotificationsBell` (feed in two tabs, Activity and Mentions; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project, list and assignee pickers), `ThemeModeSwitch` (account menu: light / dark / system), `Reorder` (a short list put in order by dragging a row's handle, mouse, touch or keyboard: settings lists, the Summary's widgets; `useReorder` shows the new order while it saves; use it rather than up / down arrows), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
+| `src/components/` | Shell (`Layout`; `BottomNav`, the phone's four tabs), `IssueRow` (one issue on a line, optional second line), `PeopleFilter` (the avatar quick filter, board and worklog, by owner or assignee: you first, No owner last if any has none, a +N menu), `CreateProject`, `NotificationsBell` (feed in two tabs, Activity and Mentions; offers device notifications, says when they stopped), `NotificationSettings` (account menu: this device on / off / test, your devices), `usePushDevice` (this device's real state, checked with the server; `forgetPushDevice` on sign-out), `InstallApp` (install button, phone banner, steps), `FeedbackDialog` (report a bug or suggestion; its button is in `Layout`, at the navigation's foot), issue view, create dialog, pickers, cards, charts, docs list, rich text, `TodoList` (one view of a todo store: a list or smart view, what's due, or one issue's; the project, list and assignee pickers), `ThemeModeSwitch` (account menu: light / dark / system), `Reorder` (a short list put in order by dragging a row's handle, mouse, touch or keyboard: settings lists, the Summary's widgets; `useReorder` shows the new order while it saves; use it rather than up / down arrows), `SearchDialog` (Cmd/Ctrl+S), `CreateMenu` (the Create button and Cmd/Ctrl+K: 1 issue, 2 todo, 3 note). |
 | `src/components/home/` | Home's parts: `useAgenda` (meetings, releases, issues and todos due, overdue, noted meetings, ticking), `AgendaRow`, `NowPanel` / `NowCard` (the meeting now, wide / phone), `PhoneHome` (date line, meeting card with its note in a sheet, seven-day strip `?date=`, the day's agenda). |
 | `src/components/calendar/` | `CalendarView` (week / day / month, layers, period in the URL; the Calendar page and the project tab), `ItemDialogs` (a meeting with its guests and note, a release, a todo), `useItemDialog` (what a click opens: always a dialog; an issue via `?issue=`). |
 | `src/components/issue/` | `Flag` (the reason dialog, the flag button beside the issue's title: lit when flagged, opens why, edit, remove) and `flagging` (saving a flag, a card menu's Flag group, `flaggedSx`: the tint every list gives a flagged issue; `FlagMark` in `IssueBits` is its icon). `MoveDialog` (⋯ → Move…: where admins and managers send it; the view shows no Place field). `WaitingStatus` (the Status field in Triage / Worklog: where it waits, close, reopen) and `unplanning` (asks before started work moved back there loses its status). `owning` (asks who owns what's planned without an owner). The issue view (empty sections fold into quick-add buttons under the title; two columns from `lg` in the dialog and side panel alike, else one column in reading order; on a phone or in the side panel then a fixed top bar and comments / history as a sheet pinned to the foot; an unsaved description is kept as a draft, `lib/drafts`) and its parts: comments (threads one level deep; with their files and thumbs up / down), history, attachments (`AttachmentList`, shared with comments; `AttachmentViewer`: images, text, CSV, PDF, else download only), relations (children, links), test cases (the issue's own sheet; folded like the other sections while empty), development (GitHub links, read-only). |
@@ -239,7 +239,7 @@ behaviour).
 | `src/lib/` | Pure rules and the Supabase client (see §6). |
 | `supabase/migrations/` | Ordered, timestamped changes, applied by `supabase db push`. |
 | `supabase/schema.sql` | The **whole current database** in one file. Kept in step with the migrations. |
-| `supabase/functions/` | Edge Functions: `google-calendar`, `notify-chat`, `calendar-sync`, `github` (GitHub's webhook; its `parse.ts` is pure and read by the browser tests), `push-send` (Web Push; `webpush.ts` and `message.ts` are pure and read by the browser tests), `qa-api` (AI tools, the Playwright reporter and CI, by API token, no JWT: `mcp.ts` the MCP server and tool list, `ops.ts` the tools over a minimal `Db`, `markdown.ts` an issue as Markdown; all read by the browser tests, `ops` on the mock); `_shared/google.ts`. |
+| `supabase/functions/` | Edge Functions: `google-calendar`, `notify-chat`, `feedback` (bug reports and suggestions to Google Chat; `message.ts` is pure and read by the browser tests), `calendar-sync`, `github` (GitHub's webhook; its `parse.ts` is pure and read by the browser tests), `push-send` (Web Push; `webpush.ts` and `message.ts` are pure and read by the browser tests), `qa-api` (AI tools, the Playwright reporter and CI, by API token, no JWT: `mcp.ts` the MCP server and tool list, `ops.ts` the tools over a minimal `Db`, `markdown.ts` an issue as Markdown; all read by the browser tests, `ops` on the mock); `_shared/google.ts`. |
 | `scripts/` | `check-schema.sh`, `test-sql.sh` (both stub Supabase's auth and storage), `pg-sandbox.sh` (throwaway Postgres), `vapid-keys.mjs`. |
 | `test/` | Browser tests (jsdom + in-memory Supabase mock) and `test/sql/` (database tests). |
 | `.github/workflows/deploy.yml` | Lint, typecheck, tests, SQL tests, schema check, build, deploy. |
@@ -371,6 +371,7 @@ behaviour).
   unconfigured; "on" needs the server's confirmation), what the bell offers
   (`pushPrompt`, incl. *stopped*), VAPID key and subscription shapes, device
   labels. The browser calls are in `src/pwa.ts`.
+- `feedback.ts` — sending a bug report or suggestion through `feedback`.
 - `install.ts` — the device and browser (`detectDevice`), running installed
   or in a tab (`isStandalone`), the install steps for each (`installGuide`).
 - `todos.ts` — the todo views (Inbox, a list, Today / Tomorrow / This week:
@@ -496,6 +497,10 @@ Full detail in `supabase/schema.sql`.
 - Issue write → `issues_guard` → row → `issues_after_write` → history, watchers,
   notifications, `chat_notify` → pg_net → `notify-chat` → project webhook
   (threadKey = issue key).
+- Bug report or suggestion: `FeedbackDialog` → `feedback` function (the
+  person's session; who they are read from their profile, never the request)
+  → the Chat space in its `FEEDBACK_CHAT_WEBHOOK_URL` secret. Waited for, so
+  a failure is shown; nothing is stored.
 - Comment → `comments_after_write` → watchers, mentions, Chat.
 - Cycles: loading the workspace (`cycles_sync_all`) or a project's meta
   (`cycles_sync`) → an ended cycle closes (snapshot, open work rolled into

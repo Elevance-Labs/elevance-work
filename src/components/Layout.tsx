@@ -15,6 +15,7 @@ import {
   ListSubheader,
   Menu,
   MenuItem,
+  Snackbar,
   Toolbar,
   Tooltip,
   Typography,
@@ -27,6 +28,7 @@ import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined
 import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
 import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined'
 import FilterListOutlinedIcon from '@mui/icons-material/FilterListOutlined'
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
 import LogoutIcon from '@mui/icons-material/Logout'
@@ -62,6 +64,7 @@ const SearchDialog = lazy(() => import('./SearchDialog'))
 const CreateMenu = lazy(() => import('./CreateMenu'))
 const NotificationSettings = lazy(() => import('./NotificationSettings'))
 const ApiTokensDialog = lazy(() => import('./ApiTokens'))
+const FeedbackDialog = lazy(() => import('./FeedbackDialog'))
 
 // The same sizes as the other Elevance apps.
 const DRAWER_WIDTH = 248
@@ -137,6 +140,8 @@ export default function Layout() {
   const [create, setCreate] = useState<CreateDefaults | null>(null)
   const [notificationSettings, setNotificationSettings] = useState(false)
   const [apiTokens, setApiTokens] = useState(false)
+  const [feedback, setFeedback] = useState(false)
+  const [feedbackSent, setFeedbackSent] = useState(false)
   const openIssue = new URLSearchParams(search).get('issue')
 
   // Cmd/Ctrl+S searches (instead of saving the page); Cmd/Ctrl+K creates.
@@ -208,6 +213,10 @@ export default function Layout() {
       <ListSubheader disableSticky sx={{ bgcolor: 'transparent', lineHeight: '36px' }}>{title}</ListSubheader>
     )
   const listSx = { px: rail ? 1 : 1.5 }
+  const footButton = {
+    borderRadius: 2, py: 1, px: rail ? 0 : 1.25, gap: 1.5, color: 'text.secondary',
+    justifyContent: rail ? 'center' : 'flex-start', '&:hover': { bgcolor: 'action.hover' },
+  }
 
   const drawer = (
     <>
@@ -226,33 +235,48 @@ export default function Layout() {
         })}
       </List>
       {/* Pinned to the foot of the navigation, where it stays put whether the
-          navigation is folded or not. Not a page, so not a list item. Install
-          shares the row, after Collapse; on the rail it sits above it. */}
-      {desktop && (
-        <Box
-          sx={{
-            mt: 'auto', position: 'sticky', bottom: 0, p: 1, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
-            display: 'flex', flexDirection: rail ? 'column' : 'row', gap: 0.5,
-          }}
-        >
-          {rail && <InstallNavButton rail />}
-          <Tooltip title={rail ? navLabel : ''} placement="right">
-            <ButtonBase
-              onClick={toggleCollapsed}
-              aria-label={navLabel}
-              aria-expanded={!rail}
-              sx={{
-                flex: rail ? 'none' : 1, minWidth: 0, borderRadius: 2, py: 1, px: rail ? 0 : 1.25, gap: 1.5, color: 'text.secondary',
-                justifyContent: rail ? 'center' : 'flex-start', '&:hover': { bgcolor: 'action.hover' },
-              }}
-            >
-              {rail ? <KeyboardDoubleArrowRightIcon /> : <KeyboardDoubleArrowLeftIcon />}
-              {!rail && <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>Collapse</Typography>}
-            </ButtonBase>
-          </Tooltip>
-          {!rail && <InstallNavButton rail={false} />}
-        </Box>
-      )}
+          navigation is folded or not. Not pages, so not list items: reporting
+          a bug or suggestion, then (on a wide screen) a line and Collapse
+          under it. Install shares Collapse's row, after it; on the rail it
+          sits above it. */}
+      <Box
+        sx={{
+          mt: 'auto',
+          // On a phone it follows the pages (and keeps the drawer's own shade).
+          ...(desktop ? { position: 'sticky', bottom: 0, bgcolor: 'background.paper' } : { pb: 'env(safe-area-inset-bottom)' }),
+        }}
+      >
+        <Tooltip title={rail ? 'Give Feedback' : ''} placement="right">
+          <ButtonBase
+            onClick={() => {
+              setMobileOpen(false)
+              setFeedback(true)
+            }}
+            aria-label="Give Feedback"
+            sx={{ ...footButton, display: 'flex', width: 'calc(100% - 16px)', m: 1 }}
+          >
+            <FeedbackOutlinedIcon />
+            {!rail && <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>Give Feedback</Typography>}
+          </ButtonBase>
+        </Tooltip>
+        {desktop && (
+          <Box sx={{ p: 1, borderTop: 1, borderColor: 'divider', display: 'flex', flexDirection: rail ? 'column' : 'row', gap: 0.5 }}>
+            {rail && <InstallNavButton rail />}
+            <Tooltip title={rail ? navLabel : ''} placement="right">
+              <ButtonBase
+                onClick={toggleCollapsed}
+                aria-label={navLabel}
+                aria-expanded={!rail}
+                sx={{ ...footButton, flex: rail ? 'none' : 1, minWidth: 0 }}
+              >
+                {rail ? <KeyboardDoubleArrowRightIcon /> : <KeyboardDoubleArrowLeftIcon />}
+                {!rail && <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>Collapse</Typography>}
+              </ButtonBase>
+            </Tooltip>
+            {!rail && <InstallNavButton rail={false} />}
+          </Box>
+        )}
+      </Box>
     </>
   )
 
@@ -412,7 +436,24 @@ export default function Layout() {
         {choosing && <CreateMenu onIssue={() => setCreate({})} onClose={() => setChoosing(false)} />}
         {notificationSettings && <NotificationSettings onClose={() => setNotificationSettings(false)} />}
         {apiTokens && <ApiTokensDialog onClose={() => setApiTokens(false)} />}
+        {feedback && (
+          <FeedbackDialog
+            onClose={() => setFeedback(false)}
+            onSent={() => {
+              setFeedback(false)
+              setFeedbackSent(true)
+            }}
+          />
+        )}
       </Suspense>
+      <Snackbar
+        open={feedbackSent}
+        autoHideDuration={5000}
+        onClose={() => setFeedbackSent(false)}
+        message="Thanks, it’s been sent to the team."
+        // Above the bottom bar on a phone.
+        sx={{ mb: { xs: `calc(${BOTTOM_NAV_HEIGHT}px + env(safe-area-inset-bottom))`, md: 0 } }}
+      />
     </LayoutContext.Provider>
   )
 }

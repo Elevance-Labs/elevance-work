@@ -18,7 +18,7 @@ const still = { ...theme, motion: { ...theme.motion, reducedMotion: 'always' as 
 
 // What the app loads on demand besides its pages.
 const parts = import.meta.glob([
-  '../src/components/{IssueDialog,CreateIssueDialog,SearchDialog,CreateMenu,NotificationSettings,ApiTokens,RichText}.tsx',
+  '../src/components/{IssueDialog,CreateIssueDialog,SearchDialog,CreateMenu,NotificationSettings,ApiTokens,FeedbackDialog,RichText}.tsx',
   '../src/components/issue/IssueView.tsx',
   '../src/components/insights/{*Widget,CustomizeDialog}.tsx',
 ])
