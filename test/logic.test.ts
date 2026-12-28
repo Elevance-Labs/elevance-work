@@ -336,6 +336,15 @@ check('the four project roles: admins set up, managers release, members edit, vi
   can.manageProject('admin') && !can.manageProject('manager') &&
   can.manageReleases('manager') && can.deleteIssues('manager') && !can.manageReleases('member') && !can.deleteIssues('member') &&
   can.editIssues('member') && can.editIssues('manager') && !can.editIssues('viewer') && can.comment('viewer'))
+const [mine, theirs] = [people.m.id, 'someone-else']
+const commenter = people.m as never
+check('a comment is open for a while: its author edits it, its author or a manager deletes it',
+  can.editComment(mine, commenter, 'member', true) && !can.editComment(theirs, commenter, 'manager', true) &&
+  can.deleteComment(mine, commenter, 'member', true) && can.deleteComment(theirs, commenter, 'manager', true) &&
+  !can.deleteComment(theirs, commenter, 'member', true))
+check('…then only an admin does, anyone’s',
+  !can.editComment(mine, commenter, 'manager', false) && !can.deleteComment(mine, commenter, 'manager', false) &&
+  can.editComment(theirs, commenter, 'admin', false) && can.deleteComment(theirs, commenter, 'admin', false))
 const team = [
   { id: 'mg', app_role: 'member', active: true }, { id: 'v', app_role: 'member', active: true }, { id: 'out', app_role: 'member', active: true },
 ] as never[]

@@ -1489,10 +1489,16 @@ create table public.comments (
   body       text not null check (length(body) between 1 and 100000),
   created_at timestamptz not null default now(),
   edited_at  timestamptz,
-  -- For attachments.comment_id: a file names a comment on its own issue.
-  constraint comments_id_issue_key unique (id, issue_id)
+  -- The comment this one replies to, on the same issue and not a reply itself
+  -- (comments_guard). Deleting that one leaves its replies as comments.
+  parent_id  uuid,
+  -- For parent_id and attachments.comment_id: they name a comment on their own issue.
+  constraint comments_id_issue_key unique (id, issue_id),
+  constraint comments_parent_fkey foreign key (parent_id, issue_id)
+    references public.comments (id, issue_id) on delete set null (parent_id)
 );
 create index comments_issue_idx on public.comments (issue_id, created_at);
+create index comments_parent_idx on public.comments (parent_id) where parent_id is not null;
 
 -- A thumbs up or down on a comment: one per person per comment, goes with it.
 -- comment_reactions_guard stamps who and the comment's issue (for the policies).
@@ -2702,9 +2708,36 @@ create trigger issues_after_write
   after insert or update on public.issues
   for each row execute function public.issues_after_write();
 
+-- A comment is its author's to edit, and theirs or a manager's to delete, for
+-- 15 minutes; after that only a project's admins change it (COMMENT_EDIT_MS
+-- in src/lib/permissions.ts mirrors the limit). Whether it's locked for you.
+create function public.comment_locked(p_created_at timestamptz, p_issue uuid)
+returns boolean language sql stable set search_path = '' as $$
+  select auth.uid() is not null and p_created_at <= now() - interval '15 minutes'
+     and not public.can_admin_project((select project_id from public.issues where id = p_issue));
+$$;
+
 create function public.comments_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_parent public.comments;
 begin
+  if tg_op = 'DELETE' then
+    -- Its issue going (already gone here) takes its comments, however old.
+    if public.comment_locked(old.created_at, old.issue_id) and exists (select 1 from public.issues where id = old.issue_id) then
+      raise exception 'Only an admin can delete a comment after 15 minutes.' using errcode = '42501';
+    end if;
+    return old;
+  end if;
+  -- Replies are one level deep: to a comment on the same issue, never to a reply.
+  if tg_op = 'INSERT' and new.parent_id is not null then
+    select * into v_parent from public.comments where id = new.parent_id and issue_id = new.issue_id;
+    if not found then
+      raise exception 'The comment you are replying to is no longer there.' using errcode = '23514';
+    elsif v_parent.parent_id is not null then
+      raise exception 'A reply can''t be replied to: reply to the comment it is under.' using errcode = '23514';
+    end if;
+  end if;
   if tg_op = 'INSERT' and public.importing() then
     -- An import keeps the comment's own author and dates.
     return new;
@@ -2713,8 +2746,18 @@ begin
     new.created_at := now();
     new.edited_at := null;
   else
+    if new.parent_id is distinct from old.parent_id then
+      if new.parent_id is null and not exists (select 1 from public.comments where id = old.parent_id) then
+        -- Its comment was deleted: a comment of its own now, not an edit.
+        return new;
+      end if;
+      raise exception 'A reply stays under its comment.' using errcode = '42501';
+    end if;
     if new.issue_id <> old.issue_id or new.author_id is distinct from old.author_id then
       raise exception 'A comment stays on its issue and with its author.' using errcode = '42501';
+    end if;
+    if public.comment_locked(old.created_at, old.issue_id) then
+      raise exception 'Only an admin can edit a comment after 15 minutes.' using errcode = '42501';
     end if;
     new.edited_at := now();
   end if;
@@ -2723,7 +2766,7 @@ end;
 $$;
 
 create trigger comments_guard
-  before insert or update on public.comments
+  before insert or update or delete on public.comments
   for each row execute function public.comments_guard();
 
 create function public.comments_after_write()
@@ -2855,6 +2898,10 @@ begin
       select 1 from public.comments where id = new.comment_id and author_id = new.uploaded_by
     ) then
       raise exception 'You can only add files to your own comments.' using errcode = '42501';
+    end if;
+    -- Adding a file is an edit.
+    if exists (select 1 from public.comments where id = new.comment_id and public.comment_locked(created_at, issue_id)) then
+      raise exception 'Only an admin can add files to a comment after 15 minutes.' using errcode = '42501';
     end if;
   end if;
   if new.storage_path is not null then
@@ -3472,7 +3519,7 @@ grant select, delete on public.issue_watchers to authenticated;
 grant insert (issue_id, profile_id) on public.issue_watchers to authenticated;
 
 grant select, delete on public.comments to authenticated;
-grant insert (issue_id, body) on public.comments to authenticated;
+grant insert (issue_id, parent_id, body) on public.comments to authenticated;
 grant update (body) on public.comments to authenticated;
 
 grant select, delete on public.comment_reactions to authenticated;
@@ -3736,9 +3783,12 @@ create policy comments_select on public.comments for select to authenticated
   using (public.can_view_issue(issue_id));
 create policy comments_insert on public.comments for insert to authenticated
   with check (public.can_view_issue(issue_id));
+-- An admin edits anyone's comment (it stays its author's, marked edited); the time limit is comments_guard's.
 create policy comments_update on public.comments for update to authenticated
-  using (author_id = (select public.current_profile_id()))
-  with check (author_id = (select public.current_profile_id()));
+  using (author_id = (select public.current_profile_id())
+         or public.can_admin_project((select i.project_id from public.issues i where i.id = issue_id)))
+  with check (author_id = (select public.current_profile_id())
+              or public.can_admin_project((select i.project_id from public.issues i where i.id = issue_id)));
 create policy comments_delete on public.comments for delete to authenticated
   using (author_id = (select public.current_profile_id())
          or public.can_manage_project((select i.project_id from public.issues i where i.id = issue_id)));

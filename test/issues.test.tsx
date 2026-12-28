@@ -324,6 +324,46 @@ check('…and shows under the comment', withComment?.textContent?.includes('hero
   [...dialog()!.querySelectorAll('table th')].some((th) => th.textContent?.includes('Size')))
 check('…as well as with the issue’s attachments', dialog()?.textContent?.includes('in a comment'))
 
+// Editing and deleting: yours, for 15 minutes
+const item = (id: unknown) => dialog()!.querySelector<HTMLElement>(`[data-comment="${id}"]`)!
+check('your new comment can be edited and deleted', !!button('Edit', item(savedComment!.id)) && !!button('Delete', item(savedComment!.id)))
+check('…an old one can’t, by a member', !button('Edit', firstComment()) && !button('Delete', firstComment()))
+await click(button('Edit', item(savedComment!.id)))
+await write('Edit comment', '<p>Sizes, too late</p>', dialog()!)
+savedComment!.created_at = new Date(Date.now() - 15 * 60_000).toISOString()
+await click(button('Save', item(savedComment!.id)))
+check('…an edit begun in time but saved after it is refused, and says why',
+  await waitFor(() => !!item(savedComment!.id).textContent?.includes('Only an admin can edit a comment after 15 minutes')) &&
+  String(table('comments').find((c) => c.id === savedComment!.id)?.body).includes('1600'))
+await click(button('Cancel', item(savedComment!.id)))
+
+// Replies: one level, under their comment
+const thread = () => firstComment().parentElement!.querySelector<HTMLElement>('[role="group"][aria-label="Replies"]')
+await click(button('Reply', firstComment()))
+await write('Reply', '<p>Which one?</p>', thread()!)
+await click(button('Save', thread()!))
+const reply = lastInsert('comments')
+check('a reply is saved under its comment, however old that is', reply?.parent_id === 'c-1' && reply.issue_id === 'i-web-2', JSON.stringify(reply))
+check('…and shows there, its box closed', await waitFor(() => !!thread()?.textContent?.includes('Which one?') && !button('Save', thread()!)))
+await click(button('Reply', thread()!))
+await write('Reply', '<p>The sunset</p>', thread()!)
+await click(button('Save', thread()!))
+check('replying to a reply adds to the same thread', lastInsert('comments')?.parent_id === 'c-1' &&
+  await waitFor(() => [...thread()!.querySelectorAll('[data-comment]')].map((c) => c.textContent?.match(/Which one\?|The sunset/)?.[0]).join() === 'Which one?,The sunset'))
+
+// Deleting a comment keeps its replies
+const mention = table('comments').find((c) => String(c.body).includes('Over to'))!
+await click(button('Reply', item(mention.id)))
+await write('Reply', '<p>On it</p>', item(mention.id).parentElement!)
+await click(button('Save', item(mention.id).parentElement!))
+await waitFor(() => !!item(mention.id).parentElement!.textContent?.includes('On it'))
+await click(button('Delete', item(mention.id)))
+check('deleting a comment says its replies stay', dialog()?.textContent?.includes('Its replies stay'))
+await click(button('Delete', dialog()!))
+const kept = table('comments').find((c) => String(c.body).includes('On it'))
+check('…and they do, as comments', await waitFor(() => !item(mention.id) && !!item(kept?.id)) && kept?.parent_id === null &&
+  !item(kept?.id).closest('[aria-label="Replies"]'))
+
 // Sub-tasks
 await click(button('Add', [...dialog()!.querySelectorAll('h2')].find((h) => h.textContent?.startsWith('Sub-tasks'))!.closest('div')!.parentElement!))
 await typeInto('New sub-task', 'Alt text', dialog()!)

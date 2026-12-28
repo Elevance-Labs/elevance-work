@@ -17,6 +17,9 @@ const edits = (role: ProjectRole | null) => role === 'admin' || role === 'manage
 /** can_manage_project: admins and managers (releases, removing what others made). */
 const manages = (role: ProjectRole | null) => role === 'admin' || role === 'manager'
 
+/** How long a comment is open after it's posted; then only admins edit or delete it (comment_locked in the database). */
+export const COMMENT_EDIT_MS = 15 * 60_000
+
 export const can = {
   editIssues: edits,
   deleteIssues: manages,
@@ -37,9 +40,11 @@ export const can = {
   editTests: edits,
   /** Delete a test run and its results. */
   deleteRuns: manages,
-  /** A comment's author edits it; its author or a project admin or manager removes it. */
-  editComment: (authorId: string | null, me: Profile) => authorId === me.id,
-  deleteComment: (authorId: string | null, me: Profile, role: ProjectRole | null) => authorId === me.id || manages(role),
+  /** While it's open (COMMENT_EDIT_MS): a comment's author edits it; its author or a manager removes it. Admins: any, any time. */
+  editComment: (authorId: string | null, me: Profile, role: ProjectRole | null, open: boolean) =>
+    role === 'admin' || (open && authorId === me.id),
+  deleteComment: (authorId: string | null, me: Profile, role: ProjectRole | null, open: boolean) =>
+    role === 'admin' || (open && (authorId === me.id || manages(role))),
   deleteAttachment: (uploadedBy: string | null, me: Profile, role: ProjectRole | null) =>
     uploadedBy === me.id || manages(role),
   /** Files go with your own comments, if you may add files to the issue (attachments_guard and the policies check both). */

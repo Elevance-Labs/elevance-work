@@ -264,6 +264,8 @@ export interface Comment {
   body: string
   created_at: string
   edited_at: string | null
+  // The comment this one replies to (never itself a reply); null: not a reply.
+  parent_id: string | null
 }
 
 export type ReactionKind = 'up' | 'down'

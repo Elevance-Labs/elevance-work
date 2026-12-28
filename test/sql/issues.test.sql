@@ -185,6 +185,40 @@ select t.login('amna');
 select t.eq('a project admin may remove any comment',
   t.rows($$delete from public.comments where author_id = t.pid('omar')$$), 1::bigint);
 
+-- After 15 minutes only an admin edits or deletes a comment
+select t.login('sara');
+insert into public.comments (issue_id, body) values (t.issue('WEB-7'), '<p>Nearly</p>'), (t.issue('WEB-7'), '<p>Old</p>');
+select t.superuser();
+update public.comments set created_at = now() - interval '14 minutes' where body = '<p>Nearly</p>';
+update public.comments set created_at = now() - interval '15 minutes' where body = '<p>Old</p>';
+select t.login('sara');
+select t.eq('a comment is still edited within 15 minutes',
+  t.rows($$update public.comments set body = '<p>Nearly, edited</p>' where body = '<p>Nearly</p>'$$), 1::bigint);
+select t.eq('…and deleted', t.rows($$delete from public.comments where body = '<p>Nearly, edited</p>'$$), 1::bigint);
+select t.throws('after 15 minutes its author can''t edit it',
+  $$update public.comments set body = 'x' where body = '<p>Old</p>'$$, '42501', 'after 15 minutes');
+select t.throws('…or delete it',
+  $$delete from public.comments where body = '<p>Old</p>'$$, '42501', 'after 15 minutes');
+select t.throws('…nor say it is newer',
+  $$update public.comments set created_at = now() where body = '<p>Old</p>'$$, '42501');
+select t.superuser();
+update public.project_members set role = 'manager' where profile_id = t.pid('sara') and project_id = t.project('WEB');
+select t.login('sara');
+select t.throws('…nor can a manager',
+  $$delete from public.comments where body = '<p>Old</p>'$$, '42501', 'after 15 minutes');
+select t.superuser();
+update public.project_members set role = 'admin' where profile_id = t.pid('sara') and project_id = t.project('WEB');
+select t.login('sara');
+select t.eq('a project admin edits it', t.rows($$update public.comments set body = '<p>Old, edited</p>' where body = '<p>Old</p>'$$), 1::bigint);
+select t.superuser();
+update public.project_members set role = 'member' where profile_id = t.pid('sara') and project_id = t.project('WEB');
+select t.login('amna');
+select t.eq('a workspace admin edits someone else''s',
+  t.rows($$update public.comments set body = '<p>Tidied</p>' where body = '<p>Old, edited</p>'$$), 1::bigint);
+select t.eq('…which stays its author''s, marked edited',
+  (select author_id = t.pid('sara') and edited_at is not null from public.comments where body = '<p>Tidied</p>'), true);
+select t.eq('…and deletes it', t.rows($$delete from public.comments where body = '<p>Tidied</p>'$$), 1::bigint);
+
 -- ---------------- links and documents ----------------
 select t.login('sara');
 select t.eq('an issue links to another',

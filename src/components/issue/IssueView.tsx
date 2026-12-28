@@ -867,7 +867,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   const activityContent = tab === 'comments' ? (
     <Comments issueId={issue.id} comments={data.comments} attachments={data.attachments} role={role} mentionables={mentionables}
       reactions={data.reactions}
-      onChange={(comments) => setData((d) => d && { ...d, comments })}
+      onChange={(update) => setData((d) => d && { ...d, comments: update(d.comments) })}
       onReactionsChange={(update) => setData((d) => d && { ...d, reactions: update(d.reactions) })}
       onAttachmentsChange={(update) => setData((d) => d && { ...d, attachments: update(d.attachments) })} />
   ) : (

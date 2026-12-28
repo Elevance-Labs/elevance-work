@@ -182,7 +182,7 @@ const ISSUES: Row[] = [
 ]
 
 const COMMENTS: Row[] = [
-  { id: 'c-1', issue_id: 'i-web-2', author_id: 'p-amna', body: '<p>Use the new photo</p>', created_at: at('2026-10-15', '11:00'), edited_at: null },
+  { id: 'c-1', issue_id: 'i-web-2', author_id: 'p-amna', body: '<p>Use the new photo</p>', created_at: at('2026-10-15', '11:00'), edited_at: null, parent_id: null },
 ]
 
 // Amna agrees with her own comment.
@@ -470,7 +470,7 @@ function insertDefaults(table: string, row: Row): Row {
       return made
     }
     case 'comments':
-      return { edited_at: null, ...row, author_id: me()?.id }
+      return { edited_at: null, parent_id: null, ...row, author_id: me()?.id }
     // comment_reactions_guard: yours, on the comment's issue.
     case 'comment_reactions':
       return { ...row, profile_id: me()?.id, issue_id: find('comments', row.comment_id)?.issue_id, created_at: now }
@@ -876,6 +876,14 @@ class Query implements PromiseLike<Result> {
   ) {}
 
   /** issues_guard: nothing goes to the Board or a cycle without an owner, or loses it there. */
+  /** comments_guard: 15 minutes after a comment was posted, only an admin changes it. */
+  private lockedComment(): PgError | null {
+    if (this.op !== 'update' && this.op !== 'delete') return null
+    const locked = rowsIn('comments').filter(this.matches)
+      .some((c) => Date.now() - Date.parse(String(c.created_at)) >= 15 * 60_000 && roleIn(find('issues', c.issue_id)?.project_id) !== 'admin')
+    return locked ? { code: '42501', message: `Only an admin can ${this.op === 'update' ? 'edit' : 'delete'} a comment after 15 minutes.` } : null
+  }
+
   private ownerRefused(input: Row[]): PgError | null {
     const subtask = (r: Row) => r.type_id === TYPES.subtask.id
     const placeOf = (r: Row) => (r.cycle_id ? 'cycle' : r.place ?? 'worklog')
@@ -946,7 +954,7 @@ class Query implements PromiseLike<Result> {
     if (this.op === 'insert') captured.inserts.push({ table: this.name, rows: input })
     if (this.op === 'update') captured.updates.push({ table: this.name, values: input[0], filters: this.filters })
     if (this.op === 'delete') captured.deletes.push({ table: this.name, filters: this.filters })
-    const error = takeFailure(key) ?? (this.name === 'issues' ? this.ownerRefused(input) : null)
+    const error = takeFailure(key) ?? (this.name === 'issues' ? this.ownerRefused(input) : this.name === 'comments' ? this.lockedComment() : null)
     if (error) return { data: null, error }
 
     let rows: Row[]
@@ -975,7 +983,7 @@ class Query implements PromiseLike<Result> {
           if (this.name === 'issues' && 'flag_reason' in input[0] && (input[0].flag_reason || null) !== (r.flag_reason || null)) {
             const to = input[0].flag_reason as string | null
             const title = !to ? 'Flag removed' : r.flag_reason ? 'Flag reason changed' : 'Flag added'
-            rowsIn('comments').push({ id: `new-${nextId++}`, issue_id: r.id, author_id: me()?.id ?? null, edited_at: null,
+            rowsIn('comments').push({ id: `new-${nextId++}`, issue_id: r.id, author_id: me()?.id ?? null, edited_at: null, parent_id: null,
               body: `<p>🚩 <strong>${title}</strong></p>${to ? `<p>${to.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>` : ''}`,
               created_at: new Date().toISOString() })
           }
@@ -988,6 +996,8 @@ class Query implements PromiseLike<Result> {
       case 'delete':
         rows = rowsIn(this.name).filter(this.matches)
         db[this.name] = rowsIn(this.name).filter((r) => !this.matches(r))
+        // Its replies stay, as comments of their own.
+        if (this.name === 'comments') for (const r of rowsIn('comments').filter((x) => rows.some((c) => c.id === x.parent_id))) r.parent_id = null
         if (this.name === 'comments') db.comment_reactions = rowsIn('comment_reactions').filter((r) => !rows.some((c) => c.id === r.comment_id))
         // Its todos go back to the Inbox of whoever added them.
         if (this.name === 'todo_lists') for (const t of rowsIn('todos').filter((x) => rows.some((l) => l.id === x.list_id))) Object.assign(t, { list_id: null, assignee_id: null })

@@ -56,6 +56,19 @@ select t.throws('files go only with your own comments',
     select t.issue('WEB-1'), 'notes.txt', 'text/plain', 5, t.issue('WEB-1') || '/b/notes.txt', c.id
       from public.comments c where c.body = '<p>Mine</p>'$$, '42501');
 
+-- Adding a file is an edit: after 15 minutes, only an admin's.
+select t.superuser();
+update public.comments set created_at = now() - interval '15 minutes' where body = '<p>Screenshot attached</p>';
+select t.login('sara');
+select t.throws('a member adds no file to their comment after 15 minutes',
+  $$insert into public.attachments (issue_id, file_name, mime_type, size_bytes, storage_path, comment_id)
+    select t.issue('WEB-1'), 'notes.txt', 'text/plain', 5, t.issue('WEB-1') || '/b/notes.txt', c.id
+      from public.comments c where c.body = '<p>Screenshot attached</p>'$$, '42501', 'after 15 minutes');
+-- Open again, for the checks below (as an admin: the guard holds for whoever is signed in).
+select t.login('amna');
+select t.superuser();
+update public.comments set created_at = now() where body = '<p>Screenshot attached</p>';
+
 -- ---------------- reading ----------------
 select t.login('omar');
 select t.eq('a viewer of the project reads which comment a file came with',
