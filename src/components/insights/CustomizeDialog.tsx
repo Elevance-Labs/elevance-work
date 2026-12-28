@@ -1,15 +1,14 @@
 // A project admin chooses the Summary's widgets for everyone on the project:
 // which show, in what order, or back to the default.
 import { useState } from 'react'
-import { Box, Button, IconButton, Paper, Stack, Switch, Tooltip, Typography } from '@mui/material'
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
+import { Box, Button, Paper, Stack, Switch, Typography } from '@mui/material'
 import { supabase } from '../../lib/supabase'
 import { errorMessage } from '../../lib/constants'
-import { availableWidgets, defaultWidgets, layoutToSave, moveWidget, toggleWidget, widgetInfo, widgetsFor, type WidgetKey } from '../../lib/widgets'
+import { availableWidgets, defaultWidgets, layoutToSave, toggleWidget, widgetInfo, widgetsFor, type WidgetKey } from '../../lib/widgets'
 import type { Project } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { FormDialog } from '../common'
+import { DragHandle, ReorderList, ReorderRow } from '../Reorder'
 
 export default function CustomizeDialog({ project, onClose }: { project: Project; onClose: () => void }) {
   const { reload } = useWorkspace()
@@ -33,32 +32,21 @@ export default function CustomizeDialog({ project, onClose }: { project: Project
 
   const row = (key: WidgetKey, on: boolean, i: number) => {
     const info = widgetInfo(key)
-    return (
-      <Stack key={key} direction="row" spacing={1} sx={{ alignItems: 'center', px: 1.5, py: 1, borderTop: i ? 1 : 0, borderColor: 'divider' }}
-        data-customize={key}>
+    const line = { borderTop: i ? 1 : 0, borderColor: 'divider' }
+    const content = (
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', pl: on ? 0.5 : 1.5, pr: 1.5, py: 1 }}>
+        {on && <DragHandle name={info.title} />}
         <Switch size="small" checked={on} onChange={(e) => setShown(toggleWidget(shown, key, e.target.checked))}
           slotProps={{ input: { 'aria-label': info.title } }} />
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography variant="body2" sx={{ fontWeight: 500 }}>{info.title}</Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>{info.help}</Typography>
         </Box>
-        {on && (
-          <>
-            <Tooltip title="Move up">
-              <span><IconButton size="small" aria-label={`Move ${info.title} up`} disabled={i === 0} onClick={() => setShown(moveWidget(shown, key, -1))}>
-                <ArrowUpwardIcon fontSize="small" />
-              </IconButton></span>
-            </Tooltip>
-            <Tooltip title="Move down">
-              <span><IconButton size="small" aria-label={`Move ${info.title} down`} disabled={i === shown.length - 1}
-                onClick={() => setShown(moveWidget(shown, key, 1))}>
-                <ArrowDownwardIcon fontSize="small" />
-              </IconButton></span>
-            </Tooltip>
-          </>
-        )}
       </Stack>
     )
+    return on
+      ? <ReorderRow key={key} id={key} sx={line} data-customize={key}>{content}</ReorderRow>
+      : <Box key={key} sx={line} data-customize={key}>{content}</Box>
   }
 
   return (
@@ -67,14 +55,16 @@ export default function CustomizeDialog({ project, onClose }: { project: Project
         Reset to default
       </Button>}>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        Everyone on {project.name} sees these, in this order.
+        Everyone on {project.name} sees these, in this order: drag one by its handle to move it.
       </Typography>
       <Box>
         <Typography variant="overline" sx={{ color: 'text.secondary' }}>Shown</Typography>
-        <Paper variant="outlined">
-          {shown.map((k, i) => row(k, true, i))}
-          {!shown.length && <Typography variant="body2" sx={{ color: 'text.secondary', p: 1.5 }}>Nothing: turn a widget on below.</Typography>}
-        </Paper>
+        <ReorderList items={shown.map((k) => ({ id: k, name: widgetInfo(k).title }))} disabled={busy} onReorder={(ids) => setShown(ids as WidgetKey[])}>
+          <Paper variant="outlined">
+            {shown.map((k, i) => row(k, true, i))}
+            {!shown.length && <Typography variant="body2" sx={{ color: 'text.secondary', p: 1.5 }}>Nothing: turn a widget on below.</Typography>}
+          </Paper>
+        </ReorderList>
       </Box>
       {hidden.length > 0 && (
         <Box>

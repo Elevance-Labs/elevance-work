@@ -1,6 +1,6 @@
 // Releases (planning, releasing, notes copied into a new Google Doc), the project summary
 // and its widgets (the old reports among them), and the project's docs.
-import { setupDom, reporter, text, button, click, dialog, type, choose, freezeToday, waitFor, menuItem, settleLazy, write, field } from './setup'
+import { setupDom, reporter, text, button, click, dialog, type, choose, freezeToday, waitFor, menuItem, settleLazy, write, field, dragRow } from './setup'
 setupDom()
 
 const { mountApp, location } = await import('./app')
@@ -218,7 +218,10 @@ const toggle = (label: string) => dialog()!.querySelector<HTMLInputElement>(`inp
 await click(toggle('Velocity'))
 await click(toggle('Cycle report'))
 await click(toggle('Recent activity'))
-await click(button('Move Next release down', dialog()!))
+await dragRow('Next release', 2, { cancel: true, root: dialog()! })
+check('Esc while dragging puts the widget back and leaves the dialog open', !!dialog() &&
+  dialog()!.querySelector('[data-customize]')?.getAttribute('data-customize') === 'release')
+await dragRow('Next release', 1, { root: dialog()! })
 await click(button('Save', dialog()!))
 const saved = captured.updates.find((u) => u.table === 'projects')
 check('…saving the layout for everyone', JSON.stringify(saved?.values.summary_widgets) ===

@@ -707,8 +707,6 @@ check('the last thing done to an issue, in words',
     !widgetsLib.availableWidgets({ ...all, disabled_features: ['releases'] }).some((w) => w.key === 'release'))
   check('toggling adds at the end or removes', widgetsLib.toggleWidget(['flow'], 'people', true).join() === 'flow,people' &&
     widgetsLib.toggleWidget(['flow', 'people'], 'flow', false).join() === 'people')
-  check('moving swaps neighbours and stops at the ends', widgetsLib.moveWidget(['a', 'b', 'c'] as never[], 'c' as never, -1).join() === 'a,c,b' &&
-    widgetsLib.moveWidget(['a', 'b'] as never[], 'a' as never, -1).join() === 'a,b')
   check('the default saves as null, to follow later defaults', widgetsLib.layoutToSave(all, widgetsLib.defaultWidgets()) === null)
   check('a widget hidden only by a feature being off is kept when saving',
     JSON.stringify(widgetsLib.layoutToSave({ ...all, disabled_features: ['releases'], summary_widgets: ['release', 'flow'] }, ['people'])) ===

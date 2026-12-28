@@ -1,7 +1,7 @@
 // Settings: a project's details, people, workflow, board columns, fields and Chat space;
 // the workspace admin's people, issue types and workspace settings; and
 // creating a project.
-import { setupDom, reporter, text, button, click, dialog, type, choose, chooseLabelled, checkbox, labelled, freezeToday, waitFor } from './setup'
+import { setupDom, reporter, text, button, click, dialog, type, choose, chooseLabelled, checkbox, labelled, freezeToday, waitFor, dragRow } from './setup'
 setupDom()
 
 const { mountApp, location } = await import('./app')
@@ -70,11 +70,18 @@ await click(button('Save', dialog()!))
 check('a status can share another\'s column', JSON.stringify(lastUpdate('project_statuses')?.values) ===
   '{"name":"QA","category":"in_progress","column_id":"col-web-review"}', JSON.stringify(lastUpdate('project_statuses')))
 
-await click(button('Move In Review left'))
+await dragRow('In Review', -1)
 const reorder = captured.rpcs.find((r) => r.name === 'project_statuses_reorder')
 const ids = (reorder?.args?.p_ids ?? []) as string[]
 check('reordering sends every status, in the new order', reorder?.args?.p_project === 'pr-web' && ids.length === 5 &&
   JSON.stringify(ids.slice(0, 4)) === '["st-web-todo","st-web-review","st-web-doing","st-web-done"]', JSON.stringify(reorder))
+
+const statusRows = () => [...document.querySelectorAll('[data-reorder-row]')].map((r) => r.getAttribute('data-reorder-row')).slice(0, 4).join()
+check('…and the list shows it', await waitFor(() => statusRows() === 'st-web-todo,st-web-review,st-web-doing,st-web-done'), statusRows())
+failNext('rpc.project_statuses_reorder', { code: '42501', message: 'no' })
+await dragRow('In Review', 1)
+check('an order that wasn\'t saved goes back, and says so', await waitFor(() => statusRows() === 'st-web-todo,st-web-review,st-web-doing,st-web-done' &&
+  !!document.querySelector('.MuiAlert-root')), statusRows())
 
 failNext('project_statuses.delete', { code: '23503', message: 'update or delete on table "project_statuses" violates foreign key constraint' })
 await click(button('Delete In Progress'))
@@ -121,10 +128,15 @@ await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].fin
 check('a status is put in a column from its chip', JSON.stringify(lastUpdate('project_statuses')?.values) === '{"column_id":"col-web-doing"}' &&
   JSON.stringify(lastUpdate('project_statuses')?.filters) === '[["id","eq","st-web-review"]]', JSON.stringify(lastUpdate('project_statuses')))
 check('…and shows there', await waitFor(() => !!document.querySelector('[data-board-column="In Progress"]')?.textContent?.includes('In Review')))
-await click(button('Move Done left'))
+let blanked = false
+const watching = new MutationObserver(() => { blanked ||= !boardRows() })
+watching.observe(document.body, { childList: true, subtree: true })
+await dragRow('Done', -1)
 const colOrder = captured.rpcs.find((r) => r.name === 'board_columns_reorder')
 check('reordering sends every column, in the new order', JSON.stringify(colOrder?.args?.p_ids) ===
   '["col-web-todo","col-web-doing","col-web-done","col-web-review"]', JSON.stringify(colOrder))
+check('…and the list stays on the page while it saves', await waitFor(() => boardRows() === 'To Do,In Progress,Done,In Review') && !blanked, boardRows())
+watching.disconnect()
 await click(button('Add column'))
 await type('Name', 'Blocked', dialog()!)
 await type('WIP limit', '3', dialog()!)
@@ -152,6 +164,16 @@ const f = lastInsert('fields')
 check('a choice field is added with its options', f?.name === 'Browser' && f.kind === 'select' &&
   JSON.stringify(f.options) === '["Chrome","Safari"]' && f.required === true && f.issue_type_ids === null, JSON.stringify(f))
 check('…and listed', await waitFor(() => text().includes('Choice (one): Chrome, Safari')))
+await click(button('Add field'))
+await type('Name', 'Device')
+await click(button('Save', dialog()!))
+await waitFor(() => !!labelled('Reorder Device'))
+const fieldIds = () => [...document.querySelectorAll('[data-reorder-row]')].map((r) => r.getAttribute('data-reorder-row'))
+const before = fieldIds()
+await dragRow('Device', -1)
+const fieldOrder = captured.rpcs.find((r) => r.name === 'fields_reorder')
+check('fields are put in order by dragging too', before.length > 1 && JSON.stringify(fieldOrder?.args?.p_ids) ===
+  JSON.stringify([...before.slice(0, -2), before.at(-1), before.at(-2)]), JSON.stringify([before, fieldOrder]))
 
 // ---------------- Google Chat ----------------
 reset()

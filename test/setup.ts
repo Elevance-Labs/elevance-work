@@ -285,3 +285,36 @@ export async function chooseLabelled(label: string, option: string, root: Parent
   await settle()
   await click(options().find((o) => o.textContent?.trim() === option))
 }
+
+/**
+ * Drag a row of a `ReorderList` by its handle, from the keyboard: lift it, move
+ * it `by` rows (down, or up if negative), then drop it (or `cancel` with Esc).
+ * jsdom has no layout, so while it moves the rows measure as a stack.
+ */
+export async function dragRow(name: string, by: number, { cancel = false, root = doc() as ParentNode } = {}) {
+  const handle = labelled<HTMLElement>(`Reorder ${name}`, root)
+  const list = handle?.closest('[data-reorder-row]')?.parentElement
+  if (!handle || !list) throw new Error(`dragRow: no handle for "${name}"`)
+  const height = 40
+  const proto = win().Element.prototype
+  const measure = proto.getBoundingClientRect
+  const rect = (top: number, h: number) => ({ x: 0, y: top, top, left: 0, right: 400, bottom: top + h, width: 400, height: h, toJSON() {} }) as DOMRect
+  proto.getBoundingClientRect = function (this: Element) {
+    const rows = [...list.querySelectorAll('[data-reorder-row]')]
+    if (this === list) return rect(0, rows.length * height)
+    const i = rows.indexOf(this)
+    return i < 0 ? measure.call(this) : rect(i * height, height)
+  }
+  const press = async (code: string) => {
+    handle.dispatchEvent(new (win().KeyboardEvent)('keydown', { key: code === 'Space' ? ' ' : code, code, bubbles: true, cancelable: true }))
+    await settle(60)
+  }
+  try {
+    handle.focus()
+    await press('Space')
+    for (let i = 0; i < Math.abs(by); i++) await press(by > 0 ? 'ArrowDown' : 'ArrowUp')
+    await press(cancel ? 'Escape' : 'Space')
+  } finally {
+    proto.getBoundingClientRect = measure
+  }
+}

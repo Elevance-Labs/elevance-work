@@ -88,16 +88,6 @@ export function toggleWidget(list: WidgetKey[], key: WidgetKey, on: boolean): Wi
   return on ? [...rest, key] : rest
 }
 
-/** A layout with a widget moved one place up (-1) or down (+1). */
-export function moveWidget(list: WidgetKey[], key: WidgetKey, by: -1 | 1): WidgetKey[] {
-  const i = list.indexOf(key)
-  const j = i + by
-  if (i < 0 || j < 0 || j >= list.length) return list
-  const out = [...list]
-  ;[out[i], out[j]] = [out[j], out[i]]
-  return out
-}
-
 /**
  * What to save: the shown list, plus any saved keys hidden only because a
  * feature is off right now (so turning it back on restores them). The

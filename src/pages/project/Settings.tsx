@@ -34,8 +34,6 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material'
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import { useAuth } from '../../auth/AuthProvider'
@@ -62,9 +60,11 @@ import type {
   StatusCategory,
 } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
-import { invalidateProjectMeta, useProjectMeta } from '../../workspace/useProjectMeta'
+import { invalidateProjectMeta, useProjectMeta, type ProjectMeta } from '../../workspace/useProjectMeta'
 import { ConfirmDialog, FormDialog, Loading, PersonName } from '../../components/common'
 import { PersonPicker } from '../../components/pickers'
+import { DragHandle, ReorderList, ReorderRow } from '../../components/Reorder'
+import { useReorder } from '../../components/useReorder'
 import { TokenManager } from '../../components/ApiTokens'
 import { FEATURES, featureOn, withFeature } from '../../lib/projectFeatures'
 import { boardColumns } from '../../lib/cycles'
@@ -104,6 +104,18 @@ function useSaver() {
   }
   return { busy, error, saved, setError, run }
 }
+
+// The project's meta, and while it reloads after a change, what it was: a list
+// being put in order stays on the page.
+function useSteadyMeta(projectId: string) {
+  const meta = useProjectMeta(projectId)
+  const [last, setLast] = useState<{ projectId: string; meta: ProjectMeta } | null>(null)
+  if (meta && meta !== last?.meta) setLast({ projectId, meta })
+  return meta ?? (last?.projectId === projectId ? last.meta : null)
+}
+
+// The handle's column in a table put in order by dragging.
+const handleCell = { width: 0, pl: 0.5, pr: 0 }
 
 function Details() {
   const { project } = useProject()
@@ -390,42 +402,41 @@ function Workflow() {
     }
   }
 
-  async function moveStatus(i: number, by: number) {
-    const ids = statuses.map((x) => x.id)
-    ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
+  const sorting = useReorder(statuses, async (ids) => {
     if (await s.run(() => supabase.rpc('project_statuses_reorder', { p_project: project.id, p_ids: ids }))) await reload()
-  }
+  })
 
   return (
     <Box sx={{ maxWidth: 720 }}>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-        The statuses issues move through, in order. Issues can move from any status to any other; the category decides what counts as done.
+        The statuses issues move through, in order: drag one by its handle to move it. Issues can move from any status to any other; the category decides what counts as done.
         Each sits in one of the board's columns (several can share one). Issues in Triage and the Worklog have no status: they take
         the first {CATEGORY_LABELS.todo} one when they go to the board or a cycle.
       </Typography>
       {s.error && !editing && <Alert severity="error" sx={{ mb: 2 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
-      <Paper variant="outlined">
-        <Table size="small">
-          <TableHead><TableRow><TableCell>Status</TableCell><TableCell>Category</TableCell><TableCell>Board column</TableCell><TableCell /></TableRow></TableHead>
-          <TableBody>
-            {statuses.map((st, i) => (
-              <TableRow key={st.id}>
-                <TableCell>{st.name}</TableCell>
-                <TableCell>{CATEGORY_LABELS[st.category]}</TableCell>
-                <TableCell sx={{ color: st.column_id ? undefined : 'text.secondary' }}>
-                  {columns.find((c) => c.id === st.column_id)?.name ?? 'Not on the board'}
-                </TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  <IconButton size="small" aria-label={`Move ${st.name} left`} disabled={i === 0} onClick={() => moveStatus(i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" aria-label={`Move ${st.name} right`} disabled={i === statuses.length - 1} onClick={() => moveStatus(i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" aria-label={`Edit ${st.name}`} onClick={() => { s.setError(null); setEditing({ ...st, column: st.column_id ?? NO_COLUMN }) }}><EditOutlinedIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" aria-label={`Delete ${st.name}`} onClick={() => setDeleting(st)}><DeleteOutlineIcon fontSize="small" /></IconButton>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Paper>
+      <ReorderList items={sorting.items} disabled={sorting.saving} onReorder={sorting.reorder}>
+        <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
+          <Table size="small">
+            <TableHead><TableRow><TableCell sx={handleCell} /><TableCell>Status</TableCell><TableCell>Category</TableCell><TableCell>Board column</TableCell><TableCell /></TableRow></TableHead>
+            <TableBody>
+              {sorting.items.map((st) => (
+                <ReorderRow key={st.id} id={st.id} component={TableRow}>
+                  <TableCell sx={handleCell}><DragHandle name={st.name} /></TableCell>
+                  <TableCell>{st.name}</TableCell>
+                  <TableCell>{CATEGORY_LABELS[st.category]}</TableCell>
+                  <TableCell sx={{ color: st.column_id ? undefined : 'text.secondary' }}>
+                    {columns.find((c) => c.id === st.column_id)?.name ?? 'Not on the board'}
+                  </TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <IconButton size="small" aria-label={`Edit ${st.name}`} onClick={() => { s.setError(null); setEditing({ ...st, column: st.column_id ?? NO_COLUMN }) }}><EditOutlinedIcon fontSize="small" /></IconButton>
+                    <IconButton size="small" aria-label={`Delete ${st.name}`} onClick={() => setDeleting(st)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+                  </TableCell>
+                </ReorderRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Paper>
+      </ReorderList>
       <Button sx={{ mt: 2 }} variant="outlined" onClick={() => { s.setError(null); setEditing({ category: 'in_progress', column: NEW_COLUMN }) }}>Add status</Button>
       <FormDialog open={!!editing} title={editing?.id ? 'Edit status' : 'New status'} busy={s.busy} error={s.error} maxWidth="xs"
         onSubmit={save} onClose={() => setEditing(null)}>
@@ -459,7 +470,7 @@ function Workflow() {
 function Board() {
   const { project } = useProject()
   const { statusesOf, reload } = useWorkspace()
-  const meta = useProjectMeta(project.id)
+  const meta = useSteadyMeta(project.id)
   const statuses = statusesOf(project.id)
   const columns = boardColumns(meta?.columns ?? [], statuses)
   const offBoard = statuses.filter((st) => !st.column_id)
@@ -482,11 +493,9 @@ function Board() {
     }
   }
 
-  async function moveColumn(i: number, by: number) {
-    const ids = columns.map((c) => c.id)
-    ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
+  const sorting = useReorder(columns, async (ids) => {
     if (await s.run(() => supabase.rpc('board_columns_reorder', { p_project: project.id, p_ids: ids }))) await refresh()
-  }
+  })
 
   async function putStatus(status: ProjectStatus, columnId: string | null) {
     setStatusMenu(null)
@@ -502,34 +511,35 @@ function Board() {
   return (
     <Box sx={{ maxWidth: 720 }}>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-        The columns of the board and of every cycle, left to right. Put several statuses in one column to show them together;
+        The columns of the board and of every cycle, left to right: drag one by its handle to move it. Put several statuses in one column to show them together;
         a card dropped there takes the column’s first status (or keeps its own). Click a status to move it.
       </Typography>
       {s.error && !editing && <Alert severity="error" sx={{ mb: 2 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
-      <Paper variant="outlined">
-        <Table size="small">
-          <TableHead><TableRow><TableCell>Column</TableCell><TableCell>Statuses</TableCell><TableCell>WIP limit</TableCell><TableCell /></TableRow></TableHead>
-          <TableBody>
-            {columns.map((c, i) => (
-              <TableRow key={c.id} data-board-column={c.name}>
-                <TableCell>{c.name}</TableCell>
-                <TableCell>
-                  <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-                    {c.statuses.length ? c.statuses.map(statusChip) : <Typography variant="caption" sx={{ color: 'text.secondary' }}>None yet</Typography>}
-                  </Stack>
-                </TableCell>
-                <TableCell>{c.wip_limit ?? '—'}</TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  <IconButton size="small" aria-label={`Move ${c.name} left`} disabled={i === 0} onClick={() => moveColumn(i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" aria-label={`Move ${c.name} right`} disabled={i === columns.length - 1} onClick={() => moveColumn(i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" aria-label={`Edit ${c.name}`} onClick={() => { s.setError(null); setEditing(c) }}><EditOutlinedIcon fontSize="small" /></IconButton>
-                  <IconButton size="small" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><DeleteOutlineIcon fontSize="small" /></IconButton>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Paper>
+      <ReorderList items={sorting.items} disabled={sorting.saving} onReorder={sorting.reorder}>
+        <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
+          <Table size="small">
+            <TableHead><TableRow><TableCell sx={handleCell} /><TableCell>Column</TableCell><TableCell>Statuses</TableCell><TableCell>WIP limit</TableCell><TableCell /></TableRow></TableHead>
+            <TableBody>
+              {sorting.items.map((c) => (
+                <ReorderRow key={c.id} id={c.id} component={TableRow} data-board-column={c.name}>
+                  <TableCell sx={handleCell}><DragHandle name={c.name} /></TableCell>
+                  <TableCell>{c.name}</TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+                      {c.statuses.length ? c.statuses.map(statusChip) : <Typography variant="caption" sx={{ color: 'text.secondary' }}>None yet</Typography>}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>{c.wip_limit ?? '—'}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <IconButton size="small" aria-label={`Edit ${c.name}`} onClick={() => { s.setError(null); setEditing(c) }}><EditOutlinedIcon fontSize="small" /></IconButton>
+                    <IconButton size="small" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+                  </TableCell>
+                </ReorderRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Paper>
+      </ReorderList>
       {offBoard.length > 0 && (
         <Stack direction="row" spacing={1} sx={{ mt: 2, alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>Not on the board:</Typography>
@@ -569,12 +579,15 @@ function Board() {
 function Fields() {
   const { project } = useProject()
   const { issueTypes, typeById } = useWorkspace()
-  const meta = useProjectMeta(project.id)
+  const meta = useSteadyMeta(project.id)
   const [editing, setEditing] = useState<Partial<Field> | null>(null)
   const [deleting, setDeleting] = useState<Field | null>(null)
   const s = useSaver()
+  const fields = meta?.fields ?? []
+  const sorting = useReorder(fields, async (ids) => {
+    if (await s.run(() => supabase.rpc('fields_reorder', { p_project: project.id, p_ids: ids }))) await invalidateProjectMeta(project.id)
+  })
   if (!meta) return <Loading />
-  const fields = meta.fields
   const choice = editing?.kind === 'select' || editing?.kind === 'multi_select'
 
   async function save() {
@@ -594,39 +607,35 @@ function Fields() {
     }
   }
 
-  async function moveField(i: number, by: number) {
-    const ids = fields.map((f) => f.id)
-    ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
-    if (await s.run(() => supabase.rpc('fields_reorder', { p_project: project.id, p_ids: ids }))) await invalidateProjectMeta(project.id)
-  }
-
   return (
     <Box sx={{ maxWidth: 820 }}>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-        Extra fields on this project's issues, shown in the create dialog and down the side of every issue.
+        Extra fields on this project's issues, shown in the create dialog and down the side of every issue, in this order: drag one by its
+        handle to move it.
       </Typography>
       {s.error && !editing && <Alert severity="error" sx={{ mb: 2 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
       {fields.length > 0 && (
-        <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
-          <Table size="small">
-            <TableHead><TableRow><TableCell>Field</TableCell><TableCell>Kind</TableCell><TableCell>Applies to</TableCell><TableCell /></TableRow></TableHead>
-            <TableBody>
-              {fields.map((f, i) => (
-                <TableRow key={f.id}>
-                  <TableCell>{f.name}{f.required && <Chip size="small" label="Required" sx={{ ml: 1 }} />}</TableCell>
-                  <TableCell>{FIELD_KIND_LABELS[f.kind]}{f.options.length ? `: ${f.options.join(', ')}` : ''}</TableCell>
-                  <TableCell>{f.issue_type_ids ? f.issue_type_ids.map((id) => typeById(id)?.name).join(', ') : 'Every type'}</TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    <IconButton size="small" aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => moveField(i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
-                    <IconButton size="small" aria-label={`Move ${f.name} down`} disabled={i === fields.length - 1} onClick={() => moveField(i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                    <IconButton size="small" aria-label={`Edit ${f.name}`} onClick={() => { s.setError(null); setEditing(f) }}><EditOutlinedIcon fontSize="small" /></IconButton>
-                    <IconButton size="small" aria-label={`Delete ${f.name}`} onClick={() => setDeleting(f)}><DeleteOutlineIcon fontSize="small" /></IconButton>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Paper>
+        <ReorderList items={sorting.items} disabled={sorting.saving} onReorder={sorting.reorder}>
+          <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
+            <Table size="small">
+              <TableHead><TableRow><TableCell sx={handleCell} /><TableCell>Field</TableCell><TableCell>Kind</TableCell><TableCell>Applies to</TableCell><TableCell /></TableRow></TableHead>
+              <TableBody>
+                {sorting.items.map((f) => (
+                  <ReorderRow key={f.id} id={f.id} component={TableRow}>
+                    <TableCell sx={handleCell}><DragHandle name={f.name} /></TableCell>
+                    <TableCell>{f.name}{f.required && <Chip size="small" label="Required" sx={{ ml: 1 }} />}</TableCell>
+                    <TableCell>{FIELD_KIND_LABELS[f.kind]}{f.options.length ? `: ${f.options.join(', ')}` : ''}</TableCell>
+                    <TableCell>{f.issue_type_ids ? f.issue_type_ids.map((id) => typeById(id)?.name).join(', ') : 'Every type'}</TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      <IconButton size="small" aria-label={`Edit ${f.name}`} onClick={() => { s.setError(null); setEditing(f) }}><EditOutlinedIcon fontSize="small" /></IconButton>
+                      <IconButton size="small" aria-label={`Delete ${f.name}`} onClick={() => setDeleting(f)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+                    </TableCell>
+                  </ReorderRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Paper>
+        </ReorderList>
       )}
       <Button sx={{ mt: 2 }} variant="outlined" onClick={() => { s.setError(null); setEditing({ kind: 'text', options: [] }) }}>Add field</Button>
       <FormDialog open={!!editing} title={editing?.id ? 'Edit field' : 'New field'} busy={s.busy} error={s.error} onSubmit={save} onClose={() => setEditing(null)}>
