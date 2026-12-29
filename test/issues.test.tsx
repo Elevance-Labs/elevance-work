@@ -9,7 +9,7 @@ import {
 setupDom()
 
 const { mountApp, location } = await import('./app')
-const { reset, signInAs, captured, failNext, table, PEOPLE, TODAY } = await import('./mockSupabase')
+const { reset, signInAs, captured, failNext, latency, table, PEOPLE, TODAY } = await import('./mockSupabase')
 
 const { check, done } = reporter()
 freezeToday(TODAY)
@@ -196,6 +196,10 @@ check('there, the owner can’t be cleared', await waitFor(() => !!field('Owner'
 // ---------------- the issue view ----------------
 reset()
 signInAs(PEOPLE.member)
+const pastRelease = (id: string, name: string, day: string, status = 'released') =>
+  ({ ...table('releases')[0], id, name, release_date: day, status, released_at: `${day}T10:00:00Z` })
+table('releases').push(pastRelease('rl-08', 'v0.8', '2026-08-01'), pastRelease('rl-09', 'v0.9', '2026-09-01'),
+  pastRelease('rl-07', 'v0.7', '2026-07-01', 'archived'))
 await mountApp('/projects/WEB/issues?issue=WEB-2')
 await settleLazy()
 check('an old project Issues address is the workspace list, filtered to the project, the issue still open',
@@ -235,6 +239,39 @@ check('a member sees no Place field either', !dialog()?.textContent?.includes('P
 const releaseField = field('Release', dialog()!)
 check('the release shows the days it has left', !!releaseField?.textContent?.includes('9 days left') &&
   releaseField?.getAttribute('data-release-due') === 'later', releaseField?.textContent ?? 'no release field')
+// Its menu: the open releases, the released ones on request, the latest first.
+const openRelease = async () => {
+  const box = field('Release', dialog()!)?.querySelector('[role="combobox"]')
+  box?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  await waitFor(() => options().length > 0)
+}
+const releaseRows = () => options().map((o) => o.textContent).join()
+const releaseSaves = captured.updates.length
+await openRelease()
+check('the release menu offers the open releases, not the past ones', releaseRows() === 'None,v1.0,Show past releases (2)', releaseRows())
+await click(menuItem('Show past releases (2)'))
+check('…which a click shows, the latest first, in the same menu',
+  releaseRows() === 'None,v1.0,Hide past releases,v0.9 (released),v0.8 (released)', releaseRows())
+check('…saving nothing', captured.updates.length === releaseSaves)
+await click(menuItem('v0.8 (released)'))
+check('…and one can be chosen', lastUpdate('issues')?.values.release_id === 'rl-08', JSON.stringify(lastUpdate('issues')))
+await waitFor(() => !options().length && !!field('Release', dialog()!)?.textContent?.includes('v0.8 (released)'))
+await openRelease()
+check('an issue’s own past release is offered with the open ones', releaseRows() === 'None,v1.0,v0.8 (released),Show past releases (2)', releaseRows())
+await click(menuItem('v0.8 (released)'))
+await waitFor(() => !options().length)
+latency.writeMs = 1500
+await openRelease()
+await click(menuItem('v1.0'))
+const shownRelease = () => field('Release', dialog()!)?.querySelector('[role="combobox"]')?.textContent
+check('a chosen release shows while it is still being saved', shownRelease() === 'v1.0' &&
+  table('issues').find((i) => i.id === 'i-web-2')?.release_id === 'rl-08', shownRelease() ?? '')
+await waitFor(() => table('issues').find((i) => i.id === 'i-web-2')?.release_id === 'rl-1', 4000)
+latency.writeMs = 0
+await settle()
+failNext('issues.update', { code: '23514', message: 'Not that release.' })
+await choose('Release', 'None', dialog()!)
+check('…and a refused one goes back, saying why', await waitFor(() => shownRelease() === 'v1.0') && !!dialog()?.textContent?.includes('Not that release.'), shownRelease() ?? '')
 await choose('Release', 'None', dialog()!)
 check('…and the release', lastUpdate('issues')?.values.release_id === null)
 
@@ -247,6 +284,17 @@ await click(button('Change epic', dialog()!))
 await click(button('Remove epic'))
 check('the epic is removed from the breadcrumb', lastUpdate('issues')?.values.parent_id === null, JSON.stringify(lastUpdate('issues')))
 check('…which then offers to add one', await waitFor(() => !!button('Add epic', dialog()!)))
+await click(button('Add epic', dialog()!))
+const epicPopover = () => [...document.querySelectorAll('.MuiPopover-root')].at(-1)!
+const epicsFound = () => options().map((o) => o.textContent).join()
+await type('Epic', 'aunc SITE', epicPopover())
+check('an epic is found by any part of its title', await waitFor(() => epicsFound() === 'WEB-1Launch the new site'), epicsFound())
+table('issues').find((i) => i.id === 'i-web-1')!.description = '<p>Processes orders</p>'
+await type('Epic', 'proces', epicPopover())
+check('…not by its description', await waitFor(() => !options().length), epicsFound())
+document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+await click(epicPopover().querySelector('.MuiBackdrop-root'))
+await waitFor(() => !document.querySelector('.MuiPopover-root'))
 
 const titleEl = [...dialog()!.querySelectorAll('h1')].find((h) => h.textContent === 'Hero banner')
 await click(titleEl)

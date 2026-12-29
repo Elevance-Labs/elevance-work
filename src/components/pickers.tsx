@@ -4,6 +4,7 @@ import { Autocomplete, Box, Chip, MenuItem, Stack, TextField, Typography } from 
 import { supabase } from '../lib/supabase'
 import { ISSUE_COLUMNS, parseIssueKey } from '../lib/issues'
 import { PRIORITIES, PRIORITY_LABELS } from '../lib/constants'
+import { titlePatterns } from '../lib/search'
 import type { Issue, IssuePriority, IssueType, Profile, ProjectStatus } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PersonAvatar } from './common'
@@ -207,7 +208,8 @@ export function TypeSelect({
 }
 
 /**
- * Find an issue by key or words. `projectId` narrows the search; `filter`
+ * Find an issue by its key or by any part of its title (never its
+ * description: only key and title show, so such a match would look wrong). `projectId` narrows the search; `filter`
  * drops what can't be picked (e.g. the issue itself, or the wrong level).
  */
 export function IssuePicker({
@@ -240,7 +242,7 @@ export function IssuePicker({
       const text = input.trim()
       const key = parseIssueKey(text)
       if (key) q = q.eq('key', `${key.projectKey}-${key.number}`)
-      else if (text) q = q.textSearch('search', text, { type: 'websearch', config: 'simple' })
+      else for (const pattern of titlePatterns(text)) q = q.ilike('title', pattern)
       const { data } = await q.order('updated_at', { ascending: false }).limit(20)
       if (!cancelled) setOptions(((data ?? []) as unknown as Issue[]).filter((i) => !exclude.includes(i.id)))
     }, 200)

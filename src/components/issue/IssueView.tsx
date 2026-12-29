@@ -53,7 +53,6 @@ import { errorMessage, formatDayTime, timeAgo } from '../../lib/constants'
 import { ISSUE_COLUMNS, ISSUE_DETAIL_COLUMNS, issuePath, parentLevelFor, peopleOn, waitsIn, type IssueWrite } from '../../lib/issues'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
 import { featureOn } from '../../lib/projectFeatures'
-import { releaseCountdown } from '../../lib/releases'
 import { escapeTo } from '../../lib/search'
 import { clearDraft, draftKey, readDraft, writeDraft } from '../../lib/drafts'
 import type {
@@ -82,6 +81,7 @@ import { FlagButton, FlagDialog } from './Flag'
 import History from './History'
 import WaitingStatus from './WaitingStatus'
 import MoveDialog from './MoveDialog'
+import ReleaseField from './ReleaseField'
 import { useUnplanning } from './unplanning'
 import { Children, Links, type LinkedIssue } from './Relations'
 
@@ -715,11 +715,8 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Box>
   )
 
-  // How long the issue's release has: whoever works on it sees the days left.
   // With Releases off for the project the field is hidden; its value stays.
   const releasesOn = featureOn(project, 'releases')
-  const release = meta?.releases.find((r) => r.id === issue.release_id)
-  const releaseDue = release ? releaseCountdown(release) : null
 
   // Every other field. One column beside the issue; in one column, two per
   // row from tablet width (a wide field keeps its row), one on a phone.
@@ -764,16 +761,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       </Grid>
       {meta && releasesOn && (
         <Grid size={12}>
-          <TextField select label="Release" value={issue.release_id ?? ''} disabled={!editable} fullWidth
-            helperText={releaseDue?.text} data-release-due={releaseDue?.tone}
-            slotProps={{ formHelperText: { sx: { mx: 0, fontWeight: releaseDue?.tone === 'later' ? undefined : 600,
-              color: releaseDue && { overdue: 'error.main', soon: 'warning.main', later: 'text.secondary', done: 'success.main' }[releaseDue.tone] } } }}
-            onChange={(e) => save({ release_id: e.target.value || null })}>
-            <MenuItem value="">None</MenuItem>
-            {meta.releases.filter((r) => r.status !== 'archived' || r.id === issue.release_id).map((r) => (
-              <MenuItem key={r.id} value={r.id}>{r.name}{r.status === 'released' ? ' (released)' : ''}</MenuItem>
-            ))}
-          </TextField>
+          <ReleaseField value={issue.release_id} releases={meta.releases} disabled={!editable} onChange={(id) => save({ release_id: id })} />
         </Grid>
       )}
       <Grid size={6}>

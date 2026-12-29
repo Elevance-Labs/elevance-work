@@ -17,6 +17,9 @@ export function matchesWords(q: string, ...texts: (string | null | undefined)[])
   return words.every((w) => hay.includes(w))
 }
 
+/** Each word of what is typed, as a pattern to find anywhere in a title (`ilike`). */
+export const titlePatterns = (text: string) => wordsOf(text).map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`)
+
 // A title that starts with the query comes before one that merely contains it.
 const startsFirst = (q: string, title: string) => (title.toLowerCase().startsWith(q.trim().toLowerCase()) ? 0 : 1)
 

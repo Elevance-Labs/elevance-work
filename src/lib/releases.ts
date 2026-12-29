@@ -38,6 +38,22 @@ export function releaseCountdown(release: Release, today = todayIso()): ReleaseC
   return { text: `${days} day${days === 1 ? '' : 's'} left (${on})`, tone: days <= 3 ? 'soon' : 'later' }
 }
 
+/**
+ * What an issue's Release field offers: the open releases first, and the past
+ * (released) ones apart, the latest first. The issue's own release is always
+ * offered, whatever became of it; an archived one only so.
+ */
+export function releaseChoices(releases: Release[], chosen: string | null, pastShown: boolean) {
+  const when = (r: Release) => r.released_at ?? r.release_date
+  const past = releases.filter((r) => r.status === 'released').sort((a, b) => when(b).localeCompare(when(a)))
+  const own = releases.filter((r) => r.id === chosen && (r.status === 'archived' || (r.status === 'released' && !pastShown)))
+  return {
+    offered: [...releases.filter((r) => r.status === 'unreleased'), ...own],
+    // Nothing more to show when the only one is the issue's own.
+    past: past.some((r) => r.id !== chosen) ? past : [],
+  }
+}
+
 // Bugs read as fixes; everything else by its type's name, in this order.
 const SECTION_ORDER = ['Epic', 'Story', 'Feature', 'Improvement', 'Task', 'Bug']
 

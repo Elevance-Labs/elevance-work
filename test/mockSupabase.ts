@@ -922,6 +922,7 @@ class Query implements PromiseLike<Result> {
   'in' = (col: string, values: readonly unknown[]) => this.where(col, 'in', [...values])
   not = (col: string, op: FilterOp, value: unknown) => this.where(col, 'not', [op, value])
   overlaps = (col: string, values: readonly unknown[]) => this.where(col, 'ov', [...values])
+  ilike = (col: string, pattern: string) => this.where(col, 'ilike', pattern)
   textSearch = (col: string, q: string) => this.where(col, 'fts', q)
   or = (expr: string) => this.where('', 'or', parseOr(expr))
   order(col: string, { ascending = true, nullsFirst = !ascending }: { ascending?: boolean; nullsFirst?: boolean } = {}) {

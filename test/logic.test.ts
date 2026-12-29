@@ -19,10 +19,10 @@ const { rankBetween, rankForIndex, parseIssueKey, normaliseLabels, activityLine,
 const { docTypeFromUrl, embedUrl } = await import('../src/lib/googleDocs')
 const { storageName } = await import('../src/lib/attachments')
 const { sanitizeHtml, mentionedIds, isBlankHtml } = await import('../src/lib/richText')
-const { releaseNotes, notesText, releaseCountdown, draftNotesHtml, htmlToPlainText, releaseApproval, approvalLabel } = await import('../src/lib/releases')
+const { releaseNotes, notesText, releaseCountdown, draftNotesHtml, htmlToPlainText, releaseChoices, releaseApproval, approvalLabel } = await import('../src/lib/releases')
 const { roleIn, can, assignable, canApprove } = await import('../src/lib/permissions')
 const { suggestKey } = await import('../src/lib/projects')
-const { matchesWords, searchTodos, searchNotes, isShortcut, isPlainKey } = await import('../src/lib/search')
+const { matchesWords, titlePatterns, searchTodos, searchNotes, isShortcut, isPlainKey } = await import('../src/lib/search')
 const { viewSearch } = await import('../src/lib/filters')
 const todosLib = await import('../src/lib/todos')
 const backlogLib = await import('../src/lib/worklog')
@@ -418,6 +418,18 @@ check('…all approved: cleared and locked', releaseApproval(unrel, ap('approved
   releaseApproval(unrel, ap('approved', 'approved')).cleared)
 check('…and once released, no longer locked', !releaseApproval({ status: 'released' }, ap('approved')).locked)
 
+// ---------------- the releases an issue is offered ----------------
+const madeRelease = (id: string, status: string, day: string) => ({ id, status, release_date: day, released_at: status === 'unreleased' ? null : `${day}T10:00:00Z` }) as never
+const rels = [madeRelease('old', 'released', '2026-08-01'), madeRelease('new', 'released', '2026-09-01'), madeRelease('gone', 'archived', '2026-07-01'), madeRelease('open', 'unreleased', '2026-10-30')]
+const offers = (chosen: string | null, shown = false, from = rels) => {
+  const c = releaseChoices(from, chosen, shown)
+  return `${c.offered.map((r) => r.id).join()}|${c.past.map((r) => r.id).join()}`
+}
+check('an issue is offered the open releases, the past ones apart, latest first', offers(null) === 'open|new,old', offers(null))
+check('…its own past release with the open ones until the past ones show', offers('old') === 'open,old|new,old' && offers('old', true) === 'open|new,old')
+check('…its own archived one always, no other', offers('gone') === 'open,gone|new,old' && offers('gone', true) === 'open,gone|new,old')
+check('…and no past ones when the only one is its own', offers('old', false, [rels[0], rels[3]]) === 'open,old|')
+
 // ---------------- a release's days left ----------------
 const relRow = (extra: object) => ({ status: 'unreleased', release_date: '2026-10-30', released_at: null, ...extra }) as never
 const due = (extra: object, today = '2026-10-21') => releaseCountdown(relRow(extra), today)
@@ -461,6 +473,7 @@ const sorted = [aNote({ id: 'old-pin', pinned: true, updated_at: '2026-10-01' })
 check('pinned notes come first, then the latest edited', sorted.join() === 'new-pin,old-pin,new', sorted.join())
 
 // ---------------- search ----------------
+check('a title is searched for each word typed, taken literally', titlePatterns(' Veh  50%_a ').join() === '%veh%,%50\\%\\_a%', titlePatterns(' Veh  50%_a ').join())
 check('every word must match, in any of the texts, ignoring case', matchesWords('hero PHOTO', 'Choose the hero', 'a photo') &&
   !matchesWords('hero video', 'Choose the hero photo') && !matchesWords('  ', 'anything'))
 const todoHit = (title: string, extra: Record<string, unknown> = {}) =>
