@@ -5,11 +5,10 @@
 // for no one). A token is shown once, when made; after that only its prefix.
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, Divider, IconButton, MenuItem, Stack, TextField, Tooltip, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, Divider, IconButton, MenuItem, Stack, TextField, Typography,
   useMediaQuery, useTheme,
 } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
-import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errorMessage, formatDate, timeAgo } from '../lib/constants'
@@ -19,33 +18,7 @@ import {
 import type { ApiToken } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ConfirmDialog, Loading } from './common'
-
-function Copyable({ label, text, multiline }: { label: string; text: string; multiline?: boolean }) {
-  const [copied, setCopied] = useState(false)
-  return (
-    <Box>
-      <Stack direction="row" sx={{ alignItems: 'center', mb: 0.5 }}>
-        <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, flexGrow: 1 }}>{label}</Typography>
-        <Tooltip title={copied ? 'Copied' : 'Copy'}>
-          <IconButton size="small" aria-label={`Copy ${label.toLowerCase()}`}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(text)
-                setCopied(true)
-                setTimeout(() => setCopied(false), 2000)
-              } catch {
-                // Refused: it can still be selected and copied by hand.
-              }
-            }}>
-            <ContentCopyIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </Stack>
-      <Box component="pre" data-copyable={label} sx={{ m: 0, p: 1, borderRadius: 1, bgcolor: 'background.muted', fontFamily: 'monospace',
-        fontSize: 12.5, whiteSpace: multiline ? 'pre' : 'pre-wrap', overflowWrap: 'anywhere', overflowX: 'auto' }}>{text}</Box>
-    </Box>
-  )
-}
+import Copyable from './Copyable'
 
 /** A person's own tokens, or (with `projectId` and `ci`) a project's CI tokens. */
 export function TokenManager({ projectId, ci = false }: { projectId?: string; ci?: boolean }) {

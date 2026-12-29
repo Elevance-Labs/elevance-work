@@ -30,6 +30,7 @@ import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined'
 import FilterListOutlinedIcon from '@mui/icons-material/FilterListOutlined'
+import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined'
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 import MenuIcon from '@mui/icons-material/Menu'
@@ -44,6 +45,7 @@ import { useAuth, useMe } from '../auth/AuthProvider'
 import { APP_NAME, APP_ROLE_LABELS } from '../lib/constants'
 import { isShortcut, shortcutLabel } from '../lib/search'
 import { viewSearch } from '../lib/filters'
+import { HELP_HOME, withHelp } from '../lib/help'
 import { usePinnedViews } from '../workspace/usePinnedViews'
 import AppSwitcher from './AppSwitcher'
 import BottomNav, { BOTTOM_NAV_HEIGHT } from './BottomNav'
@@ -65,6 +67,7 @@ const CreateMenu = lazy(() => import('./CreateMenu'))
 const NotificationSettings = lazy(() => import('./NotificationSettings'))
 const ApiTokensDialog = lazy(() => import('./ApiTokens'))
 const FeedbackDialog = lazy(() => import('./FeedbackDialog'))
+const HelpDialog = lazy(() => import('./help/HelpDialog'))
 
 // The same sizes as the other Elevance apps.
 const DRAWER_WIDTH = 248
@@ -143,6 +146,7 @@ export default function Layout() {
   const [feedback, setFeedback] = useState(false)
   const [feedbackSent, setFeedbackSent] = useState(false)
   const openIssue = new URLSearchParams(search).get('issue')
+  const openHelp = new URLSearchParams(search).get('help')
 
   // Cmd/Ctrl+S searches (instead of saving the page); Cmd/Ctrl+K creates.
   useEffect(() => {
@@ -214,7 +218,7 @@ export default function Layout() {
     )
   const listSx = { px: rail ? 1 : 1.5 }
   const footButton = {
-    borderRadius: 2, py: 1, px: rail ? 0 : 1.25, gap: 1.5, color: 'text.secondary',
+    borderRadius: 2, py: 1, px: rail ? 0 : 1, gap: 1, color: 'text.secondary',
     justifyContent: rail ? 'center' : 'flex-start', '&:hover': { bgcolor: 'action.hover' },
   }
 
@@ -235,10 +239,10 @@ export default function Layout() {
         })}
       </List>
       {/* Pinned to the foot of the navigation, where it stays put whether the
-          navigation is folded or not. Not pages, so not list items: reporting
-          a bug or suggestion, then (on a wide screen) a line and Collapse
-          under it. Install shares Collapse's row, after it; on the rail it
-          sits above it. */}
+          navigation is folded or not. Not pages, so not list items: a line,
+          then the Help Center and reporting a bug or suggestion side by
+          side; then (on a wide screen) a line, Collapse and Install. On the
+          rail each is an icon, one above the other. */}
       <Box
         sx={{
           mt: 'auto',
@@ -246,19 +250,29 @@ export default function Layout() {
           ...(desktop ? { position: 'sticky', bottom: 0, bgcolor: 'background.paper' } : { pb: 'env(safe-area-inset-bottom)' }),
         }}
       >
-        <Tooltip title={rail ? 'Give Feedback' : ''} placement="right">
-          <ButtonBase
-            onClick={() => {
-              setMobileOpen(false)
-              setFeedback(true)
-            }}
-            aria-label="Give Feedback"
-            sx={{ ...footButton, display: 'flex', width: 'calc(100% - 16px)', m: 1 }}
-          >
-            <FeedbackOutlinedIcon />
-            {!rail && <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>Give Feedback</Typography>}
-          </ButtonBase>
-        </Tooltip>
+        <Box sx={{ p: 1, borderTop: 1, borderColor: 'divider', display: 'flex', flexDirection: rail ? 'column' : 'row', gap: 0.5 }}>
+          <Tooltip title={rail ? 'Help Center' : ''} placement="right">
+            <ButtonBase component={Link} to={{ pathname, search: withHelp(search, HELP_HOME) }} onClick={() => setMobileOpen(false)}
+              aria-label="Help Center" sx={{ ...footButton, flex: rail ? 'none' : 1, minWidth: 0 }}>
+              <HelpOutlineIcon />
+              {!rail && <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>Help</Typography>}
+            </ButtonBase>
+          </Tooltip>
+          {!rail && <Divider orientation="vertical" flexItem sx={{ my: 0.75 }} />}
+          <Tooltip title={rail ? 'Give Feedback' : ''} placement="right">
+            <ButtonBase
+              onClick={() => {
+                setMobileOpen(false)
+                setFeedback(true)
+              }}
+              aria-label="Give Feedback"
+              sx={{ ...footButton, flex: rail ? 'none' : 1, minWidth: 0 }}
+            >
+              <FeedbackOutlinedIcon />
+              {!rail && <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>Feedback</Typography>}
+            </ButtonBase>
+          </Tooltip>
+        </Box>
         {desktop && (
           <Box sx={{ p: 1, borderTop: 1, borderColor: 'divider', display: 'flex', flexDirection: rail ? 'column' : 'row', gap: 0.5 }}>
             {rail && <InstallNavButton rail />}
@@ -431,6 +445,7 @@ export default function Layout() {
       {phone && <BottomNav />}
       <Suspense fallback={null}>
         {openIssue && <IssueDialog issueKey={openIssue} />}
+        {openHelp !== null && <HelpDialog value={openHelp} onAction={(what) => (what === 'tokens' ? setApiTokens(true) : setFeedback(true))} />}
         {create && <CreateIssueDialog defaults={create} onClose={() => setCreate(null)} />}
         {searching && <SearchDialog onClose={() => setSearching(false)} />}
         {choosing && <CreateMenu onIssue={() => setCreate({})} onClose={() => setChoosing(false)} />}

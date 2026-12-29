@@ -1,9 +1,10 @@
 // Search (Cmd/Ctrl+S, or the box in the header): one box, results grouped as
 // Issues, Todos and Notes, a few of each. Issues come from the database as
 // you type; notes are only your own, todos yours and your shared lists'.
+// Help Center guides follow, by what they're about.
 // Arrow keys move, Enter opens.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Box,
   Dialog,
@@ -18,11 +19,14 @@ import {
 } from '@mui/material'
 import CheckBoxIcon from '@mui/icons-material/CheckBox'
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank'
+import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined'
 import SearchIcon from '@mui/icons-material/Search'
 import StickyNote2Icon from '@mui/icons-material/StickyNote2'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
+import { GUIDES } from '../help'
 import { formatDate } from '../lib/constants'
+import { findGuides, withHelp } from '../lib/help'
 import { ISSUE_COLUMNS, parseIssueKey } from '../lib/issues'
 import { noteColor, noteHeading } from '../lib/notes'
 import { SEARCH_LIMIT, searchNotes, searchTodos } from '../lib/search'
@@ -31,7 +35,7 @@ import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { FlagMark, IssueStatus, TypeIcon } from './IssueBits'
 import { useIssueHref } from './useIssueHref'
 
-type Group = 'Issues' | 'Todos' | 'Notes' | ''
+type Group = 'Issues' | 'Todos' | 'Notes' | 'Help' | ''
 interface Result {
   id: string
   group: Group
@@ -51,6 +55,7 @@ interface Local {
 export default function SearchDialog({ onClose }: { onClose: () => void }) {
   const me = useMe()
   const navigate = useNavigate()
+  const { pathname, search } = useLocation()
   const issueHref = useIssueHref()
   const { typeById, projectById } = useWorkspace()
   const [q, setQ] = useState('')
@@ -126,6 +131,12 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
         })
       }
     }
+    for (const g of findGuides(GUIDES, text, SEARCH_LIMIT)) {
+      out.push({
+        id: `help:${g.slug}`, group: 'Help', icon: <HelpOutlineIcon fontSize="small" />,
+        primary: g.title, secondary: g.summary, go: go(`${pathname}${withHelp(search, g.slug)}`),
+      })
+    }
     if (!parseIssueKey(text)) {
       out.push({
         id: 'all-issues', group: '', icon: <SearchIcon fontSize="small" />,
@@ -182,7 +193,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
       </Box>
       {!text ? (
         <Typography variant="body2" sx={{ p: 2, color: 'text.secondary' }}>
-          Type to search issues, and your todos and notes. A key like WEB-12 opens that issue.
+          Type to search issues, your todos and notes, and the Help Center’s guides. A key like WEB-12 opens that issue.
         </Typography>
       ) : (
         <List id="search-results" role="listbox" ref={listRef} dense sx={{ maxHeight: '60vh', overflow: 'auto', py: 0 }}>
