@@ -14,6 +14,8 @@ select t.eq('…and back on',
   t.rows($$update public.projects set disabled_features = '{board}' where key = 'OPS'$$), 1::bigint);
 select t.eq('any of them can be off, Board, Cycles and Tests together',
   t.rows($$update public.projects set disabled_features = '{board,tests,cycles}' where key = 'OPS'$$), 1::bigint);
+select t.eq('Development is one of them',
+  t.rows($$update public.projects set disabled_features = '{development}' where key = 'OPS'$$), 1::bigint);
 select t.throws('Issues is no longer a feature',
   $$update public.projects set disabled_features = '{issues}' where key = 'OPS'$$, '23514');
 select t.throws('only known features can be turned off',
@@ -47,7 +49,7 @@ select t.eq('a workspace admin can, anywhere',
 
 select public.project_create('NEW', 'New');
 select t.eq('a new project starts with every feature off',
-  (select disabled_features from public.projects where key = 'NEW'), '{board,cycles,timeline,calendar,tests,releases,docs}'::text[]);
+  (select disabled_features from public.projects where key = 'NEW'), '{board,cycles,timeline,calendar,tests,development,releases,docs}'::text[]);
 select public.project_create('PICK', 'Picked', 'private', '', '{timeline,calendar,tests,releases,docs}');
 select t.eq('…unless it says which to leave off',
   (select disabled_features from public.projects where key = 'PICK'), '{timeline,calendar,tests,releases,docs}'::text[]);

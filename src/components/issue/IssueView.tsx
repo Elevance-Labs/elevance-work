@@ -277,6 +277,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   const type = typeById(issue.type_id)
   const level = type?.level ?? 'standard'
   const testsOn = featureOn(project, 'tests')
+  const development = featureOn(project, 'development') && <Development key={issue.id} issue={issue} links={data.devLinks} />
 
   // A section with something in it shows; an empty one only once asked for
   // from the quick-add buttons (and only to whoever can add to it).
@@ -843,7 +844,8 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         <IssueTestCases key={issue.id} issue={issue} project={project} role={role} shown={show('tests')}
           autoStart={revealed.includes('tests')} onCount={setTestCount} />
       )}
-      <Development links={data.devLinks} />
+      {/* Wide, it is beside the issue, under its status. */}
+      {narrow && development}
       <Attachments issueId={issue.id} attachments={data.attachments} role={role} inputId={attachInputId} collapsed={!show('attach')}
         onChange={(attachments) => setData((d) => d && { ...d, attachments })} />
       {show('docs') && (
@@ -1019,6 +1021,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
           <Grid size={4}>
             <Stack spacing={2} sx={{ position: 'sticky', top: panelScroll ? 72 : 0 }}>
               {statusBlock}
+              {development && <Box sx={{ pb: 1 }}>{development}</Box>}
               {fieldsGrid}
               <Divider />
               {stamps}

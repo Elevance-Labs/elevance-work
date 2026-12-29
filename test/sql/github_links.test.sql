@@ -23,6 +23,10 @@ select t.throws('a state must be one a pull request has',
   $$insert into public.issue_dev_links (issue_id, kind, repo, ref, url, state)
     select id, 'pull_request', 'Elevance-Labs/site', '8', 'https://github.com/x', 'exploded' from public.issues where key = 'WEB-2'$$, '23514');
 
+select t.eq('a pull request keeps the branch it merges',
+  t.rows($$update public.issue_dev_links set branch = 'web-2-hero' where kind = 'pull_request'$$), 1::bigint);
+select t.throws('…never an empty one', $$update public.issue_dev_links set branch = '' where kind = 'pull_request'$$, '23514');
+
 -- ---------------- reading ----------------
 select t.login('sara');
 select t.eq('a project member reads an issue''s links', (select count(*) from public.issue_dev_links), 2::bigint);

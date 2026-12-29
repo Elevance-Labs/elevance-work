@@ -222,7 +222,7 @@ await click(checkbox('Cycles'))
 await click(button('Create', dialog()!))
 const create = captured.rpcs.find((r) => r.name === 'project_create')
 check('it is created through project_create, with every feature off but what was turned on', create?.args?.p_key === 'MA' &&
-  create.args.p_name === 'Mobile App' && JSON.stringify(create.args.p_disabled_features) === '["board","tests","timeline","calendar","releases","docs"]' &&
+  create.args.p_name === 'Mobile App' && JSON.stringify(create.args.p_disabled_features) === '["board","tests","timeline","calendar","development","releases","docs"]' &&
   create.args.p_visibility === 'private', JSON.stringify(create))
 check('…and opens on its summary and worklog, with its cycles', await waitFor(() =>
   [...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent).join() === 'Summary,Worklog,Cycles,Settings'),

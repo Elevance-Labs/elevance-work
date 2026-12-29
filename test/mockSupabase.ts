@@ -393,6 +393,8 @@ function rowsOf(table: string): Row[] {
       return { ...i, epic_id: level(parent) === 'epic' ? parent!.id : level(parent) === 'standard' ? parent!.parent_id : null }
     })
   }
+  // Each with its issue, which the Development tab filters by.
+  if (table === 'issue_dev_links') return rowsIn(table).map((l) => ({ ...l, issue: find('issues', l.issue_id) ?? null }))
   if (table === 'saved_filter_pins') return rowsIn(table).filter((p) => p.profile_id === me()?.id)
   // api_tokens_select: yours; a project's CI tokens to its admins.
   if (table === 'api_tokens') {
@@ -804,6 +806,9 @@ function parseOr(expr: string): Filter[] {
 
 /** A column's value, or a key of a json one: `custom->id` as it is, `custom->>id` as text. */
 function read(row: Row, col: string): unknown {
+  // An embedded row's column (`issue.project_id`), where rowsOf puts the embed on.
+  const embed = /^([a-z_]+)\.([a-z_]+)$/.exec(col)
+  if (embed) return (row[embed[1]] as Row | null)?.[embed[2]] ?? null
   const path = /^(\w+)->(>?)(.+)$/.exec(col)
   if (!path) return row[col] ?? null
   const v = (row[path[1]] as Row | null)?.[path[3]] ?? null
@@ -1074,7 +1079,7 @@ const RPCS: Record<string, (args: Row) => unknown> = {
     const p = { id, key: p_key, name: p_name, visibility: p_visibility ?? 'private', description: p_description ?? '',
       lead_id: me()?.id, color: '#3f51b5', issue_counter: 0, archived_at: null, created_at: new Date().toISOString(),
       // Every feature off unless it says.
-      disabled_features: p_disabled_features ?? ['board', 'cycles', 'timeline', 'calendar', 'tests', 'releases', 'docs'], summary_widgets: null, test_counter: 0, test_run_counter: 0, cycle_weeks: 2, restricted_workflow: false,
+      disabled_features: p_disabled_features ?? ['board', 'cycles', 'timeline', 'calendar', 'tests', 'development', 'releases', 'docs'], summary_widgets: null, test_counter: 0, test_run_counter: 0, cycle_weeks: 2, restricted_workflow: false,
       ...structuredClone(TEST_LISTS) }
     rowsIn('projects').push(p)
     rowsIn('project_members').push({ project_id: id, profile_id: me()?.id, role: 'admin' })
@@ -1276,6 +1281,17 @@ export const supabase = {
     insert: (payload: Row | Row[]) => new Query(name, 'insert', payload),
     update: (payload: Row) => new Query(name, 'update', payload),
     delete: () => new Query(name, 'delete'),
+    // The `github` function's: a row the conflict columns already name is changed, else added.
+    upsert: async (rows: Row[], { onConflict }: { onConflict: string }) => {
+      const error = takeFailure(`${name}.upsert`)
+      if (error) return { data: null, error }
+      for (const r of rows) {
+        const there = rowsIn(name).find((x) => onConflict.split(',').every((c) => x[c] === r[c]))
+        if (there) Object.assign(there, r)
+        else rowsIn(name).push({ id: `new-${nextId++}`, ...r })
+      }
+      return { data: null, error: null }
+    },
   }),
   rpc,
   storage: { from: storageBucket },

@@ -16,6 +16,7 @@
 // Env: GITHUB_WEBHOOK_SECRET (the webhook's secret; a long random string).
 import { adminClient, json, secretMatches } from "../_shared/google.ts";
 import { parse } from "./parse.ts";
+import { type Db, record } from "./record.ts";
 
 const MAX_BODY = 5_000_000;
 
@@ -36,39 +37,17 @@ Deno.serve(async (req) => {
     return json({ error: "Bad signature" }, 401);
   }
 
+  // GitHub's default is a form; said here, so the webhook's first ping shows it rather than every push failing.
+  if (!(req.headers.get("content-type") ?? "").includes("application/json")) {
+    return json({ error: "Set the webhook's content type to application/json" }, 415);
+  }
+
   const event = req.headers.get("x-github-event") ?? "";
   if (event === "ping") return json({ ok: true });
 
   try {
-    const { links, removed } = parse(event, JSON.parse(body));
-    const admin = adminClient();
-
-    for (const gone of removed) {
-      const { error } = await admin.from("issue_dev_links").delete().eq("kind", "branch").eq("repo", gone.repo).eq("ref", gone.ref);
-      if (error) throw error;
-    }
-    if (!links.length) return json({ linked: 0, removed: removed.length });
-
-    // Only keys that are issues: text that merely looks like one (UTF-8, SHA-256) links nothing.
-    const keys = [...new Set(links.map((l) => l.key))];
-    const { data: issues, error: readError } = await admin.from("issues").select("id, key").in("key", keys);
-    if (readError) throw readError;
-    const idOf = new Map((issues ?? []).map((i) => [i.key as string, i.id as string]));
-
-    const now = new Date().toISOString();
-    const rows = links.flatMap((l) => {
-      const issue_id = idOf.get(l.key);
-      if (!issue_id) return [];
-      return [{
-        issue_id, kind: l.kind, repo: l.repo, ref: l.ref, title: l.title, url: l.url, state: l.state, author: l.author,
-        happened_at: l.happened_at ?? now, updated_at: now,
-      }];
-    });
-    if (rows.length) {
-      const { error } = await admin.from("issue_dev_links").upsert(rows, { onConflict: "issue_id,kind,repo,ref" });
-      if (error) throw error;
-    }
-    return json({ linked: rows.length, removed: removed.length });
+    // The client's own types are deeper than Db needs to say.
+    return json(await record(adminClient() as unknown as Db, parse(event, JSON.parse(body))));
   } catch (e) {
     console.error("github:", e);
     // GitHub retries nothing on its own, but shows the failure against the delivery, where it can be redelivered.

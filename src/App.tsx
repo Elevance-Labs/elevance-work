@@ -49,6 +49,7 @@ export default function App() {
             {/* No Issues tab: the workspace list, filtered to the project. */}
             <Route path="issues" element={<pages.projectIssuesRedirect.Page />} />
             <Route path="tests" element={<pages.projectTests.Page />} />
+            <Route path="development" element={<pages.projectDevelopment.Page />} />
             <Route path="releases" element={<pages.releases.Page />} />
             <Route path="releases/:releaseId" element={<pages.releaseDetail.Page />} />
             <Route path="timeline" element={<pages.timeline.Page />} />

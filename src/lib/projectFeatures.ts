@@ -18,6 +18,7 @@ export const FEATURES: FeatureInfo[] = [
   { key: 'tests', label: 'Tests', help: 'End-to-end test cases and their runs. Off hides them, on issues too; tools can still record.' },
   { key: 'timeline', label: 'Timeline', help: 'Epics on a calendar of months.' },
   { key: 'calendar', label: 'Calendar', help: 'The project’s dates beside your meetings.' },
+  { key: 'development', label: 'Development', help: 'GitHub pull requests, branches and commits that name an issue’s key. Off hides them on issues too; they are still recorded.' },
   { key: 'releases', label: 'Releases', help: 'Versions, their notes and dates. Off hides the release field on issues; the values are kept.' },
   { key: 'docs', label: 'Docs', help: 'Google Docs, Sheets, Slides and Drive files linked to the project.' },
 ]
@@ -44,6 +45,7 @@ const TAB_OF: Record<string, ProjectFeature> = {
   board: 'board',
   cycles: 'cycles',
   tests: 'tests',
+  development: 'development',
   timeline: 'timeline',
   calendar: 'calendar',
   releases: 'releases',

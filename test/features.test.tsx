@@ -20,7 +20,7 @@ reset()
 web().disabled_features = ['timeline', 'releases', 'docs']
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
-check('a feature turned off has no tab', tabs().join() === 'Summary,Worklog,Board,Cycles,Calendar,Tests', tabs().join())
+check('a feature turned off has no tab', tabs().join() === 'Summary,Worklog,Board,Cycles,Calendar,Tests,Development', tabs().join())
 
 for (const path of ['/projects/WEB/releases', '/projects/WEB/releases/rl-1', '/projects/WEB/docs', '/projects/WEB/timeline']) {
   reset()
@@ -34,7 +34,7 @@ reset()
 web().disabled_features = ['board', 'cycles', 'tests']
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
-check('Board, Cycles and Tests go too; the worklog stays', tabs().join() === 'Summary,Worklog,Timeline,Calendar,Releases,Docs', tabs().join())
+check('Board, Cycles and Tests go too; the worklog stays', tabs().join() === 'Summary,Worklog,Timeline,Calendar,Development,Releases,Docs', tabs().join())
 check('there is no Issues tab', !tabs().includes('Issues'))
 for (const path of ['/projects/WEB/board', '/projects/WEB/cycles', '/projects/WEB/tests']) {
   reset()

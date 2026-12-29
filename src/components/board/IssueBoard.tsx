@@ -36,19 +36,22 @@ import { addDays, errorMessage, nowIso, todayIso } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, peopleOn, rankForIndex, sumPoints } from '../../lib/issues'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
-import type { Cycle, Issue } from '../../lib/types'
+import { featureOn } from '../../lib/projectFeatures'
+import type { Cycle, DevLink, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
 import { emitIssueChange, useIssueChanges } from '../../workspace/issueEvents'
 import { FILLS_SCREEN, PAGE_GAP, stickyHead, useLayout } from '../layoutContext'
 import { Loading } from '../common'
 import { BoardCard, WorklogRow, type MoveGroup } from '../IssueCard'
+import { PullMark } from '../DevLinkBits'
 import { StatusLozenge } from '../IssueBits'
 import PeopleFilter from '../PeopleFilter'
 import { useFlagMenu } from '../issue/flagging'
 import { useOwning } from '../issue/owning'
 import { useUnplanning } from '../issue/unplanning'
 import { useProject } from '../../pages/project/projectContext'
+import { usePulls } from './usePulls'
 
 // 'none': one set of columns on the board; groups by status in a list.
 type GroupBy = 'none' | 'owner' | 'epic'
@@ -125,6 +128,7 @@ function Column({
   column,
   issues,
   movesFor,
+  pulls,
   editable,
   inLane,
   onCreate,
@@ -133,6 +137,7 @@ function Column({
   column: ColumnWithStatuses
   issues: Issue[]
   movesFor: (i: Issue) => MoveGroup[]
+  pulls: Map<string, DevLink>
   editable: boolean
   inLane: boolean
   onCreate?: () => void
@@ -153,7 +158,7 @@ function Column({
       <Box data-cards sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 1, pt: inLane ? 1 : 0, '& > *': { flexShrink: 0 },
         ...(!inLane && { flexGrow: 1, [FILLS_SCREEN]: { minHeight: 0, overflowY: 'auto' } }) }}>
         <SortableContext id={id} items={issues.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-          {issues.map((i) => <BoardCard key={i.id} issue={i} moves={movesFor(i)} draggable={editable} />)}
+          {issues.map((i) => <BoardCard key={i.id} issue={i} moves={movesFor(i)} draggable={editable} pull={pulls.get(i.id)} />)}
         </SortableContext>
       </Box>
       {/* At the column's foot, always in reach: the cards scroll above it. */}
@@ -202,6 +207,7 @@ export default function IssueBoard({
   const [people, setPeople] = useState<string[]>([])
   const [onlyFlagged, setOnlyFlagged] = useState(false)
   const [dragging, setDragging] = useState<Issue | null>(null)
+  const pulls = usePulls(issues, featureOn(project, 'development'))
 
   const columns = useMemo(() => boardColumns(meta?.columns ?? [], statuses), [meta, statuses])
   const columnOf = useMemo(() => {
@@ -426,7 +432,7 @@ export default function IssueBoard({
   const createIn = columns.find((c) => c.statuses.length)
   const columnFor = (lane: Lane, c: ColumnWithStatuses) => (
     <Column key={c.id} lane={lane.key} column={c} issues={inColumn(lane.issues, c.id)}
-      movesFor={movesFor} editable={editable} inLane={groupBy !== 'none'}
+      movesFor={movesFor} pulls={pulls} editable={editable} inLane={groupBy !== 'none'}
       onCreate={editable && c.id === createIn?.id && groupBy === 'none' && (!cycle || cycle.state !== 'past')
         ? () => openCreate({ projectId: project.id, place: cycle ? 'cycle' : 'board', cycleId, statusId: c.statuses[0].id })
         : undefined} />
@@ -500,7 +506,7 @@ export default function IssueBoard({
                   </Tooltip>
                 )}
               </Stack>
-              {g.rows.map((i) => <WorklogRow key={i.id} issue={i} moves={movesFor(i)} draggable={false} />)}
+              {g.rows.map((i) => <WorklogRow key={i.id} issue={i} moves={movesFor(i)} draggable={false} extra={<PullMark pull={pulls.get(i.id)} size={18} />} />)}
             </Paper>
           ))}
           {issues.length > 0 && !visible.length && (
@@ -551,7 +557,7 @@ export default function IssueBoard({
               </Box>
             )}
           </Box>
-          <DragOverlay>{dragging && <BoardCard issue={dragging} moves={[]} overlay />}</DragOverlay>
+          <DragOverlay>{dragging && <BoardCard issue={dragging} moves={[]} overlay pull={pulls.get(dragging.id)} />}</DragOverlay>
         </DndContext>
       )}
       {flags.dialog}

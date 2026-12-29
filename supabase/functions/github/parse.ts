@@ -17,12 +17,17 @@ export interface FoundLink {
   state: "open" | "draft" | "merged" | "closed" | null;
   author: string | null;
   happened_at: string | null;
+  // A pull request's own branch, when it is in the same repository (not a fork's).
+  branch: string | null;
 }
 
 export interface Parsed {
   links: FoundLink[];
   // Branches that no longer exist: their links go.
   removed: { repo: string; ref: string }[];
+  // The pull request a delivery is about: an issue it no longer names (its
+  // title was edited) loses its link, which would otherwise stay "open" for good.
+  pull: { repo: string; ref: string } | null;
 }
 
 const KEY = /(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9})-(\d{1,7})(?![A-Za-z0-9])/g;
@@ -52,13 +57,13 @@ type Payload = any;
 function branchLinks(repo: string, repoUrl: string, branch: string, author: string | null, at: string | null): FoundLink[] {
   return issueKeys(branch).map((key) => ({
     key, kind: "branch", repo, ref: clip(branch, 300), title: clip(branch, 200), url: branchUrl(repoUrl, branch),
-    state: null, author, happened_at: at,
+    state: null, author, happened_at: at, branch: null,
   }));
 }
 
 /** The links a delivery adds, and the branches it says are gone. Anything unrecognised is nothing. */
 export function parse(event: string, payload: Payload): Parsed {
-  const none: Parsed = { links: [], removed: [] };
+  const none: Parsed = { links: [], removed: [], pull: null };
   const repo = clip(payload?.repository?.full_name, 200);
   const repoUrl = https(payload?.repository?.html_url);
   if (!repo || !repoUrl) return none;
@@ -67,7 +72,7 @@ export function parse(event: string, payload: Payload): Parsed {
   if (event === "push") {
     const branch = branchOf(payload.ref);
     if (!branch) return none;
-    if (payload.deleted) return { links: [], removed: [{ repo, ref: branch }] };
+    if (payload.deleted) return { ...none, removed: [{ repo, ref: branch }] };
     const links = branchLinks(repo, repoUrl, branch, sender, payload.head_commit?.timestamp ?? null);
     for (const commit of (Array.isArray(payload.commits) ? payload.commits : []).slice(0, MAX_COMMITS)) {
       const url = https(commit?.url);
@@ -75,18 +80,18 @@ export function parse(event: string, payload: Payload): Parsed {
       for (const key of issueKeys(commit.message)) {
         links.push({
           key, kind: "commit", repo, ref: clip(commit.id, 300), title: firstLine(commit.message), url, state: null,
-          author: commit.author?.username ?? commit.author?.name ?? null, happened_at: commit.timestamp ?? null,
+          author: commit.author?.username ?? commit.author?.name ?? null, happened_at: commit.timestamp ?? null, branch: null,
         });
       }
     }
-    return { links, removed: [] };
+    return { ...none, links };
   }
 
   if (event === "create" && payload.ref_type === "branch" && typeof payload.ref === "string") {
-    return { links: branchLinks(repo, repoUrl, payload.ref, sender, null), removed: [] };
+    return { ...none, links: branchLinks(repo, repoUrl, payload.ref, sender, null) };
   }
   if (event === "delete" && payload.ref_type === "branch" && typeof payload.ref === "string") {
-    return { links: [], removed: [{ repo, ref: payload.ref }] };
+    return { ...none, removed: [{ repo, ref: payload.ref }] };
   }
 
   if (event === "pull_request") {
@@ -95,12 +100,15 @@ export function parse(event: string, payload: Payload): Parsed {
     if (!pr || !url || typeof pr.number !== "number") return none;
     const state = pr.merged ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "open";
     const keys = [...new Set([...issueKeys(pr.title), ...issueKeys(pr.head?.ref)])].slice(0, MAX_KEYS);
+    const ref = String(pr.number);
+    const branch = pr.head?.repo?.full_name === payload.repository.full_name ? clip(pr.head?.ref, 300) || null : null;
     return {
+      ...none,
+      pull: { repo, ref },
       links: keys.map((key) => ({
-        key, kind: "pull_request", repo, ref: String(pr.number), title: clip(pr.title, 200), url, state,
-        author: pr.user?.login ?? null, happened_at: pr.updated_at ?? null,
+        key, kind: "pull_request", repo, ref, title: clip(pr.title, 200), url, state,
+        author: pr.user?.login ?? null, happened_at: pr.updated_at ?? null, branch,
       })),
-      removed: [],
     };
   }
   return none;

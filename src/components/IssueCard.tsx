@@ -11,8 +11,9 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import { formatDate, todayIso } from '../lib/constants'
 import { isWaiting } from '../lib/issues'
 import type { PickMode } from '../lib/worklog'
-import type { Issue } from '../lib/types'
+import type { DevLink, Issue } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
+import { PullMark } from './DevLinkBits'
 import { AgeMark, FlagMark, IssuePeople, Labels, Points, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
 import { flaggedSx } from './issue/flagging'
 import { useIssueHref } from './useIssueHref'
@@ -76,7 +77,14 @@ function onControl(e: MouseEvent) {
   return !!hit && hit !== e.currentTarget
 }
 
-export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: Issue; moves: MoveGroup[]; draggable?: boolean; overlay?: boolean }) {
+export function BoardCard({ issue, moves, draggable = true, overlay, pull }: {
+  issue: Issue
+  moves: MoveGroup[]
+  draggable?: boolean
+  overlay?: boolean
+  // Its pull request on GitHub, if it has one (lib/devLinks leadingPull).
+  pull?: DevLink | null
+}) {
   const { typeById, statusById } = useWorkspace()
   const href = useIssueHref()
   const navigate = useNavigate()
@@ -126,6 +134,7 @@ export function BoardCard({ issue, moves, draggable = true, overlay }: { issue: 
           {issue.key}
         </Typography>
         <FlagMark issue={issue} size={16} />
+        <PullMark pull={pull} />
         <AgeMark issue={issue} />
         <Points value={issue.story_points} />
         <PriorityIcon priority={issue.priority} size={18} />

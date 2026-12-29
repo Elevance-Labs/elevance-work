@@ -4,7 +4,7 @@
 export type AppRole = 'admin' | 'member'
 export type ProjectRole = 'admin' | 'manager' | 'member' | 'viewer'
 export type ProjectVisibility = 'private' | 'open'
-export type ProjectFeature = 'board' | 'cycles' | 'timeline' | 'calendar' | 'tests' | 'releases' | 'docs'
+export type ProjectFeature = 'board' | 'cycles' | 'timeline' | 'calendar' | 'tests' | 'development' | 'releases' | 'docs'
 export type StatusCategory = 'todo' | 'in_progress' | 'done'
 export type IssueLevel = 'epic' | 'standard' | 'subtask'
 export type IssuePriority = 'highest' | 'high' | 'medium' | 'low' | 'lowest'
@@ -297,6 +297,8 @@ export interface DevLink {
   author: string | null
   happened_at: string
   updated_at: string
+  // A pull request's own branch, when it is in the same repo.
+  branch: string | null
 }
 
 export interface Attachment {

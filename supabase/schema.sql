@@ -199,7 +199,7 @@ create table public.projects (
   -- being moved into it): no data changes.
   disabled_features text[] not null default '{}'
     constraint projects_disabled_features_check check (
-      disabled_features <@ array['board', 'cycles', 'timeline', 'calendar', 'tests', 'releases', 'docs']),
+      disabled_features <@ array['board', 'cycles', 'timeline', 'calendar', 'tests', 'development', 'releases', 'docs']),
   -- The Summary's widgets, in order; null is the default. Only
   -- the keys' shape is checked: the app ignores keys it doesn't know.
   summary_widgets text[]
@@ -416,7 +416,7 @@ create trigger projects_guard
 create function public.project_create(
   p_key text, p_name text, p_visibility public.project_visibility default 'private',
   p_description text default '',
-  p_disabled_features text[] default '{board,cycles,timeline,calendar,tests,releases,docs}')
+  p_disabled_features text[] default '{board,cycles,timeline,calendar,tests,development,releases,docs}')
 returns public.projects
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -1471,6 +1471,8 @@ create table public.issue_dev_links (
   author      text,
   happened_at timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
+  -- Pull requests only: the branch it merges, when that is in the same repo.
+  branch      text check (length(branch) between 1 and 300),
   unique (issue_id, kind, repo, ref)
 );
 
