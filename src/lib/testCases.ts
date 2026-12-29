@@ -70,7 +70,7 @@ export const SHEET_COLUMNS: Record<SheetColumn, ColumnSpec> = {
   status: { label: 'Status', width: 120, editable: false, aliases: ['status', 'pass/fail', 'outcome', 'actual status'] },
   result: { label: 'Reason', width: 260, editable: false,
     aliases: ['reason', 'result', 'comment', 'comments', 'remarks', 'notes', 'actual result', 'actual results', 'failure reason'] },
-  // Linked through qa-api (set_automation); never typed.
+  // Linked through the api function (set_automation); never typed.
   script: { label: 'Automated', width: 200, editable: false, aliases: ['automated', 'automation', 'script', 'spec', 'playwright'] },
 }
 

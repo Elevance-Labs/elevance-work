@@ -1,7 +1,7 @@
 // A project's test cases: every case, as a sheet, filtered from the address
 // (?q=&type=&level=&status=&area=&for=ISSUE-KEY), optionally grouped
 // (?group=type|level|area|issue), with how they stand. Or its test runs
-// (?view=runs), as qa-api recorded them.
+// (?view=runs), as the api function recorded them.
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, IconButton, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material'

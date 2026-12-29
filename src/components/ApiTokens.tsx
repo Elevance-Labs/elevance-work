@@ -1,10 +1,11 @@
-// API tokens for qa-api: yours (account menu → API tokens; an AI tool or the
-// Playwright reporter acts as you, with your role in each project), or a
-// project's CI tokens (project settings → Tests; a member of that project,
+// The apps connected to you (ChatGPT, Claude: allowed on pages/Authorize,
+// disconnected here), and API tokens for the api function: yours (account
+// menu → Apps and API tokens; a script or AI tool acts as you, with your role
+// in each project), or a project's CI tokens (project settings → Tests; a member of that project,
 // for no one). A token is shown once, when made; after that only its prefix.
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, IconButton, MenuItem, Stack, TextField, Tooltip, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, Divider, IconButton, MenuItem, Stack, TextField, Tooltip, Typography,
   useMediaQuery, useTheme,
 } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
@@ -12,7 +13,9 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errorMessage, formatDate, timeAgo } from '../lib/constants'
-import { EXPIRY_CHOICES, SCOPE_CHOICES, mcpConfig, qaApiUrl, tokenExport } from '../lib/qaApi'
+import {
+  EXPIRY_CHOICES, SCOPE_CHOICES, TEST_SCOPE_CHOICES, apiUrl, canWrite, connectorUrl, mcpConfig, testsOnly, tokenExport,
+} from '../lib/api'
 import type { ApiToken } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ConfirmDialog, Loading } from './common'
@@ -51,7 +54,7 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
   const [tokens, setTokens] = useState<ApiToken[] | null>(null)
   const [name, setName] = useState('')
   const [project, setProject] = useState(ci ? projectId ?? '' : '')
-  const [scope, setScope] = useState<'write' | 'read'>('write')
+  const [scope, setScope] = useState(ci ? 'tests' : 'all')
   const [days, setDays] = useState<string>('90')
   const [made, setMade] = useState<{ token: string; name: string } | null>(null)
   const [revoking, setRevoking] = useState<ApiToken | null>(null)
@@ -59,6 +62,10 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
   const [error, setError] = useState<string | null>(null)
   // Expiry is judged against when this was opened.
   const [openedAt] = useState(() => Date.now())
+
+  // A token for one project reaches only its tests.
+  const choices = project ? TEST_SCOPE_CHOICES : SCOPE_CHOICES
+  const access = choices.find((c) => c.value === scope) ?? choices[0]
 
   const load = useCallback(async () => {
     let q = supabase.from('api_tokens')
@@ -79,7 +86,7 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
     setError(null)
     const { data, error: e } = await supabase.rpc('api_token_create', {
       p_name: name.trim(), p_project: project || null, p_ci: ci,
-      p_scopes: SCOPE_CHOICES.find((s) => s.value === scope)!.scopes, p_days: days ? Number(days) : null,
+      p_scopes: access.scopes, p_days: days ? Number(days) : null,
     })
     setBusy(false)
     if (e || !data) return setError(errorMessage(e, "The token wasn't made."))
@@ -105,7 +112,7 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {ci
           ? 'A CI token lets a pipeline publish test runs to this project (as "Cloud"), with a member’s rights here and nowhere else.'
-          : 'A token lets an AI tool (Claude Code, Cursor…) or the Playwright reporter read issues and write test cases and runs as you, with your role in each project. Keep it in your shell, never in a repository.'}
+          : 'A token lets a script, Claude Code or the Playwright reporter work as you, with your role in each project. It can’t delete anything or change settings. Keep it in your shell, never in a repository.'}
       </Typography>
 
       {made ? (
@@ -117,7 +124,7 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
             <Copyable label="Token" text={made.token} />
             <Copyable label="In your shell profile" text={tokenExport(made.token)} />
             {!ci && <Copyable label="Claude Code: .mcp.json in the repo" text={mcpConfig()} multiline />}
-            {ci && <Copyable label="The reporter's address" text={qaApiUrl()} />}
+            {ci && <Copyable label="The reporter's address" text={apiUrl()} />}
           </Stack>
         </Alert>
       ) : (
@@ -133,8 +140,8 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
               {projects.filter((p) => !p.archived_at).map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
             </TextField>
           )}
-          <TextField select label="Access" value={scope} onChange={(e) => setScope(e.target.value as 'write' | 'read')} sx={{ minWidth: 150 }}>
-            {SCOPE_CHOICES.map((s) => <MenuItem key={s.value} value={s.value}>{s.label}</MenuItem>)}
+          <TextField select label="Access" value={access.value} onChange={(e) => setScope(e.target.value)} sx={{ minWidth: 150 }}>
+            {choices.map((s) => <MenuItem key={s.value} value={s.value}>{s.label}</MenuItem>)}
           </TextField>
           <TextField select label="Expires" value={days} onChange={(e) => setDays(e.target.value)} sx={{ minWidth: 130 }}>
             {EXPIRY_CHOICES.map((c) => <MenuItem key={c.label} value={c.days === null ? '' : String(c.days)}>{c.label}</MenuItem>)}
@@ -155,7 +162,8 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>{t.name}</Typography>
                   <Typography variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>{t.prefix}…</Typography>
-                  {!t.scopes.includes('tests:write') && <Chip size="small" label="Read only" sx={{ height: 20 }} />}
+                  {!ci && testsOnly(t.scopes) && <Chip size="small" label="Tests" sx={{ height: 20 }} />}
+                  {!canWrite(t.scopes) && <Chip size="small" label="Read only" sx={{ height: 20 }} />}
                   {!ci && t.project_id && <Chip size="small" label={projectById(t.project_id)?.name ?? 'One project'} sx={{ height: 20 }} />}
                   {t.revoked_at ? <Chip size="small" label="Revoked" sx={{ height: 20 }} />
                     : !active(t) ? <Chip size="small" label="Expired" sx={{ height: 20 }} /> : null}
@@ -178,15 +186,82 @@ export function TokenManager({ projectId, ci = false }: { projectId?: string; ci
   )
 }
 
-/** Account menu → API tokens. */
+interface Connected {
+  id: string
+  name: string
+  since: string
+}
+
+/** The address an app connects to, and the apps you let in. */
+function ConnectedApps() {
+  const [apps, setApps] = useState<Connected[] | null>(null)
+  const [leaving, setLeaving] = useState<Connected | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    const { data, error: e } = await supabase.auth.oauth.listGrants()
+    if (e) setError('Your connected apps couldn’t be read.')
+    setApps((data ?? []).map((g) => ({ id: g.client.id, name: g.client.name || 'An app', since: g.granted_at })))
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function disconnect() {
+    if (!leaving) return
+    setBusy(true)
+    const { error: e } = await supabase.auth.oauth.revokeGrant({ clientId: leaving.id })
+    setBusy(false)
+    setLeaving(null)
+    if (e) return setError(errorMessage(e, `${leaving.name} wasn’t disconnected.`))
+    setError(null)
+    load()
+  }
+
+  return (
+    <Stack spacing={2}>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        Let ChatGPT or Claude find, write and groom issues, releases, todos and notes as you. Add a custom connector there with this
+        address, and sign in when it asks.
+      </Typography>
+      <Copyable label="Connector address" text={connectorUrl()} />
+      {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+      {!apps ? <Loading minHeight={40} /> : apps.length > 0 && (
+        <Stack spacing={1} role="list" aria-label="Connected apps">
+          {apps.map((a) => (
+            <Stack key={a.id} role="listitem" data-app={a.name} direction="row" spacing={1.5}
+              sx={{ alignItems: 'center', p: 1.25, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+              <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>{a.name}</Typography>
+                <Typography variant="caption" sx={{ color: 'text.secondary' }}>Connected {timeAgo(a.since)}</Typography>
+              </Box>
+              <Button size="small" color="error" onClick={() => setLeaving(a)}>Disconnect</Button>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+      <ConfirmDialog open={!!leaving} title={`Disconnect ${leaving?.name}?`} destructive confirmLabel="Disconnect" busy={busy}
+        message="It can’t come back without asking you again. What it is doing right now can go on for up to an hour."
+        onConfirm={disconnect} onClose={() => setLeaving(null)} />
+    </Stack>
+  )
+}
+
+/** Account menu → Apps and API tokens. */
 export default function ApiTokensDialog({ onClose }: { onClose: () => void }) {
   const theme = useTheme()
   const phone = useMediaQuery(theme.breakpoints.down('sm'))
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={phone}>
-      <DialogTitle sx={{ pr: 7 }}>API tokens</DialogTitle>
+      <DialogTitle sx={{ pr: 7 }}>Apps and API tokens</DialogTitle>
       <IconButton aria-label="Close" onClick={onClose} sx={{ position: 'absolute', top: 12, right: 12 }}><CloseIcon /></IconButton>
       <DialogContent>
+        <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, mb: 1 }}>Apps</Typography>
+        <ConnectedApps />
+        <Divider sx={{ my: 3 }} />
+        <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, mb: 1 }}>API tokens</Typography>
         <TokenManager />
       </DialogContent>
     </Dialog>

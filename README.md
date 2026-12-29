@@ -25,12 +25,13 @@ People** (`el-people`), on the same stack.
 | **Cycles** | Linear-style time boxes: back to back, each as long as the project says (1–8 weeks, *Settings → Features*; a new length starts with the upcoming cycle). Nobody creates one: the first starts on the Monday of the week Cycles are turned on, each ends at the company's midnight after its last day, the next begins at once, and **open work rolls into the next cycle** (finished work stays in the one it was done in). The bar shows the cycle in view (the **current** one at first) with its dates, days left, goal and progress (a bar of its issues: done in green, in progress in blue, to do in gray); the **Cycle** select on its right opens the **upcoming** one being planned or a **past** one. Its issues show as a **list** grouped by status (or by owner or epic) or on the **board** in its columns: the switch beside *Group by*, remembered on this device, with the Board's filters, which stay when you open another cycle. Admins and managers push work in from the worklog and can name a cycle and set its goal. Reopening an issue from a past cycle sends it back to the worklog. |
 | **Timeline** | A project's epics against the calendar: a bar from each epic's start to its due date, shaded by how much of it is done, with its issues underneath on request and the project's cycles and releases marked along the top (each release by name, from its start to its date, with a line down the timeline on its day; click one to open it). A project with releases but no epics still gets a timeline. Weeks, months or quarters. People who can edit **drag a bar to move it, or an end to change one date** (or use the arrow keys: Shift for the due date, Alt for the start). An epic with no dates of its own borrows the stretch its issues cover, drawn dashed, until it is dragged. On a phone it is a read-only list, releases first. |
 | **Worklog** | Lists in rank order. **Triage**: what's been proposed; what a member adds lands here unless they add it to the worklog (sub-tasks go with their parent), for an admin or manager to **accept** (move it to the worklog, the board or a cycle) or **decline** (it's deleted). **Worklog**: accepted work waiting to be planned (also anything left on a Board or in Cycles that were turned off). Work in either has **no status**: where it waits is its status, until it goes to the Board or a cycle and starts at the first To Do one. Admins and managers can **close** worklog issues without planning them (*Close as* in a row's menu, or the issue's Status field). With **Cycles** on, the **current and upcoming cycle** sit between the two with their open issues (what's done is counted; the cycle's name opens it). Admins and managers drag between and within them, create inline, and push issues on to the **Board** or the **current or upcoming cycle**; members propose issues to Triage or add them to the worklog, and set epics and flags. **Quick filters** narrow every list: words, people's avatars (owner or assignee), *Only my issues* (the same, for you), *Recently updated* (the last day), *Flagged*. The **Epics** panel (the Epics button, or press **E**; remembered per browser) lists the open epics with their progress (done epics on request), *Issues without epic* and *Create epic*: click one to filter the lists to it, or drop a row on it to move the row there. Each row shows its epic as a chip: click it (or use the row's menu) to change the epic, open it or remove it; each epic in the panel has an icon that opens it. Clicking a row opens the issue. Admins and managers **select** rows to move them together: tick their checkboxes (or Cmd/Ctrl-click to add or drop one, Shift-click for a range), then use the selection's bar (*Move to*, *Epic*, *Decline* for triage), a selected row's menu, or drag one of them: the rest follow. Esc clears the selection. |
-| **Tests** | Each project's **end-to-end test cases** as a sheet that works like Google Sheets: a key each (`WEB-T12`), a summary, description (the steps), expected result, **type** and **level** (from the project's lists), impacted areas, and the issue it was written for. Type into any cell (Enter saves and goes down, Tab goes right), type a summary in the last row to add a case, drag a row's number (or Alt+Shift+↑↓) to reorder, Cmd/Ctrl+Z to undo. **Copy and paste with Google Sheets** both ways: a block pasted over cells changes them, rows past the end become new cases, and a pasted **header row** (Summary, Steps, Expected result, Type, Level, Impacted areas, Status, Reason…) matches the columns by name, so a QA sheet comes in with one paste. **Results:** in the Status column press **P**, **F**, **B** or **S** (or the Mark buttons) to record pass, fail, blocked or skipped for every selected case, on the **environment** you pick (Local, Dev, Staging, Prod…); a fail or block asks why. Each case shows its latest result, who recorded it and when; its full history is a click away. Filter by type, level, status (or *not run*), area, issue and text, and **group by** type, level, impacted area or issue: each group has a header with its counts that folds it away, or selects its cases to mark them at once (a case with several areas is under each; a case moves only within its group). The filter and grouping are in the URL. Live as others edit. **On an issue**, its own cases, as the same sheet. **From AI tools, test reporters and CI**: QA working in a development repo with Claude Code (or any MCP or HTTP tool) read a ticket, save reviewed cases, link the Playwright tests that automate them and publish real runs, through the `qa-api` function and their own **API token** (see *QA automation* below). A **Runs** view lists each run (environment; a person's local run or the cloud's; repo, branch, commit; counts); a case shows the script that automates it (flagged once the case changes after it), and its history lists every result with its run and every change, marked *API* with the reason given. |
+| **Tests** | Each project's **end-to-end test cases** as a sheet that works like Google Sheets: a key each (`WEB-T12`), a summary, description (the steps), expected result, **type** and **level** (from the project's lists), impacted areas, and the issue it was written for. Type into any cell (Enter saves and goes down, Tab goes right), type a summary in the last row to add a case, drag a row's number (or Alt+Shift+↑↓) to reorder, Cmd/Ctrl+Z to undo. **Copy and paste with Google Sheets** both ways: a block pasted over cells changes them, rows past the end become new cases, and a pasted **header row** (Summary, Steps, Expected result, Type, Level, Impacted areas, Status, Reason…) matches the columns by name, so a QA sheet comes in with one paste. **Results:** in the Status column press **P**, **F**, **B** or **S** (or the Mark buttons) to record pass, fail, blocked or skipped for every selected case, on the **environment** you pick (Local, Dev, Staging, Prod…); a fail or block asks why. Each case shows its latest result, who recorded it and when; its full history is a click away. Filter by type, level, status (or *not run*), area, issue and text, and **group by** type, level, impacted area or issue: each group has a header with its counts that folds it away, or selects its cases to mark them at once (a case with several areas is under each; a case moves only within its group). The filter and grouping are in the URL. Live as others edit. **On an issue**, its own cases, as the same sheet. **From AI tools, test reporters and CI**: QA working in a development repo with Claude Code (or any MCP or HTTP tool) read a ticket, save reviewed cases, link the Playwright tests that automate them and publish real runs, through the `api` function and their own **API token** (see *The API* below). A **Runs** view lists each run (environment; a person's local run or the cloud's; repo, branch, commit; counts); a case shows the script that automates it (flagged once the case changes after it), and its history lists every result with its run and every change, marked *API* with the reason given. |
+| **ChatGPT, Claude and scripts** | Connect ChatGPT or Claude (account menu → *Apps and API tokens* has the address) and groom by asking: search, read, create (an epic with its stories in one go), change, move, order, flag, link and comment on issues; plan releases; save filters; keep your todos and notes. It works as you, everything by name, and is told what was refused and why. It can't delete anything or change settings. Scripts do the same with an **API token**. See *The API* below. |
 | **Development** | A project's **GitHub** work beside its issues: open pull requests and drafts first, then merged and closed ones, branches with no pull request yet, and the latest 100 commits. Filter by words, repository or author (kept in the URL). Anything that names an issue's key is there by itself; nothing is linked by hand. Cards on the board and rows in a cycle carry a small pull request icon in its state's colour. Needs GitHub connected once (*Setup*, step 5). |
 | **Issues list** | Every issue you can see (a project has no Issues tab of its own; old `/projects/KEY/issues` links land here, filtered to it). **Filter by any field**: project, type, status, owner, assignees and priority are always there, owner and assignees each on their own; **More** adds the rest (*Owner or assignee* for either, cycle, epic, parent, release, place, labels, effort, reporter, who created it, start / due / created / updated / resolved dates, resolution, flagged, **age** and **age in status** in days, which find open work only, and each project's **custom fields**). Cycles are chosen by name or as **Current** / **Upcoming**, which follow the calendar. Statuses several projects share are one choice. **Group** by type, status, owner, assignees, priority, cycle, release, epic, effort, project, reporter, labels or a custom field: each group shows its count and effort and folds away (an issue with several assignees or labels is under each; up to 3,000 issues). **Columns** picks what each row shows, custom fields, *Age* and *Age in status* included; each column shows its own field only (labels and a flag's reason are in theirs). All of it is in the URL, so a list is a link to share. **Save** it by name, filter, order, grouping and columns together, and say **who can see it**: only you, specific people (anyone in the company), or the people on the projects it filters by (it follows the filter's projects). Only its owner changes, shares or deletes it; anyone who opens it can change what they see for themselves. **Pin** any filter you can see to the navigation, under *Issues*: pins are your own. CSV download. |
 | **Releases** | Plan versions (a release date is required, a start date optional), track progress, release (moving unfinished work on), **archive** any release (unarchiving puts it back as released or unreleased, as it was; archiving never skips its approval) or delete it. A release's page leads with its internal **description**, then its **release notes**, rich text written for people outside the team (public one day), started from a **draft of what is done** grouped by type; copy them as text, or **Open in Google Docs** (copies them with their formatting and opens a new Google Doc to paste into). Its issues follow. Down the right: its status and dates, its **approval**, and its **outlook**: the Summary's release judgement (progress, time gone against work done, the forecast, what has no owner, is unestimated or blocked). On a phone the status and approval come first. **Approvals**: a project's managers name approvers (anyone who can see the project). Each approves or rejects once, a rejection saying why; the decision stands until approval is asked for again. Approved by everyone, the release is **locked**: its details, notes and approvers don't change until a manager asks for approval again. A release with approvers goes out only once all of them approved. **Adding an issue to the release or taking one out asks them all again.** The releases list shows where each one's approval stands. |
 | **Summary** | Per project, what to act on rather than counts. Each widget loads by itself (only once it scrolls into view) and says so if it can't, without holding up the rest. **Next release** (most prominent): how much is done by issues and effort, days left, the time gone against the work done, and a **forecast**: the team's weekly finished counts over the last eight weeks replayed 2,000 times against what is left, giving the date it is 50% and 85% likely to be done and the chance of making the release date. *On track* at 80% or more, *At risk* from 50%, *Off track* below, *Overdue* past the date; with less than three weeks of finished work it is *At risk* when more than 20 points more of its time than of its work has gone. Also what has no owner, is unestimated or blocked. **Cycle health** (with Cycles): the burndown, and the pace so far carried to the end date: *On track* if nothing would be left, *At risk* if up to 15% of the starting scope would, else *Will spill ~N*; a finished cycle says what *spilled* (rolled over); plus work added since it started and what the last cycle spilled. **Cycle time & throughput**: issues finished each week and the median time from first in progress to done, over 12 weeks. **Needs attention**: open work that is flagged (with its reason), blocked by an open issue, overdue, in progress longer than 85% of recent work took (two weeks until five things have finished), or in the current cycle or next release with no owner or no estimate. **Time in status**: per status, how many sit there now, how many passed through and how long they stayed (median and total), for the current cycle or a period; the slowest in-progress status is flagged as the bottleneck. **People**: per owner (assignees don't count), what they finished (issues, effort), their **on-time** rate and cycle time, all time or a period. On time means done by the due date; with no due date, done within its cycle without ever rolling over; issues with neither aren't judged. **Leaderboard**: this cycle (without Cycles: the last 30 days), by effort, then on-time rate. **Epics in progress**: progress against their dates (*Overdue*, *At risk* when time runs more than 20 points ahead of work, *On track*). **Recent activity**. Only *standard* issues count as work (epics and sub-tasks don't). Project admins **Customize** the summary for everyone: which widgets, in what order (drag them by their handles), or back to the default; the classic reports are widgets to add: **velocity** and the **cycle report** (with Cycles), **created vs resolved** and **cumulative flow**. |
-| **Project features** | A project's admins can turn off what it doesn't use (*Settings → Features*): **Board**, **Cycles**, **Timeline**, **Calendar**, **Releases**, **Docs**, **Development**, **Tests** (the order of their tabs); Triage and the Worklog are always there. All start off for a new project. Off hides the tab for everyone (its address opens the summary) and changes no data; nothing new can be pushed onto a Board or into Cycles that are off (what's already there is listed in the worklog), and cycles don't move on while off (they catch up when turned back on). With **Tests** off, issues don't show their test cases either (tools can still record through `qa-api`). With **Development** off, issues and cards show nothing from GitHub either (it is still recorded). With **Releases** off the release field is hidden on issues (each keeps its value, back when it is turned on), and the release widget and release dates on the calendars go too. |
+| **Project features** | A project's admins can turn off what it doesn't use (*Settings → Features*): **Board**, **Cycles**, **Timeline**, **Calendar**, **Releases**, **Docs**, **Development**, **Tests** (the order of their tabs); Triage and the Worklog are always there. All start off for a new project. Off hides the tab for everyone (its address opens the summary) and changes no data; nothing new can be pushed onto a Board or into Cycles that are off (what's already there is listed in the worklog), and cycles don't move on while off (they catch up when turned back on). With **Tests** off, issues don't show their test cases either (tools can still record through the API). With **Development** off, issues and cards show nothing from GitHub either (it is still recorded). With **Releases** off the release field is hidden on issues (each keeps its value, back when it is turned on), and the release widget and release dates on the calendars go too. |
 | **Docs** | Links to a project's Google Docs, Sheets, Slides and Drive files: **New** opens Google's own page for a new Doc, Sheet or Slides in a tab (made in your own Drive), then asks for its link; **Link existing** takes a pasted link. Preview them in the app, open them in Google. Only the link is kept; share the file with the team in Google. Also per issue. |
 | **Calendar** | Your **meetings**, from your own **Google Calendar** (read-only, visible only to you, connected by signing in), with what the app itself dates alongside: **epics** across their start to due dates, the **issues you own or are assigned to** with a start or due date, **releases** and **your todos**. No cycles. Each is a layer you can turn off (remembered on this device), and the view can be narrowed to one project. A **week** by default (a day on phones) as a timeline of one-hour slots, like Google Calendar; or a **day** or **month**. **Clicking anything opens it in a dialog**: a meeting shows its details, guests and a Join button, with **your notes on it**; a release its dates and progress; a todo lets you tick it off or move it; an issue opens over the page. Nothing is created on the calendar: meetings are made in Google Calendar. |
 | **Project calendar** | Each project's **Calendar** tab: its releases and epics and your todos on it; its other dated issues and your meetings on request. |
@@ -327,28 +328,76 @@ added: earlier branches and pull requests appear the next time they change.
 Deleting a branch removes its link; commits stay, and so do pull requests,
 unless one is renamed so it no longer names the issue.
 
-### 6. QA automation (optional)
+### 6. The API: ChatGPT, Claude and scripts (optional)
 
-QA work in each development repo with Claude Code (or any tool that speaks MCP
-or HTTP), against the `qa-api` function: read a ticket, save reviewed test
-cases, link Playwright tests to them, publish runs. Deploy it once:
+One function, `api`, lets the apps a person allows work here **as them**:
+find, write and groom issues, releases, cycles' goals, tests and saved
+filters, and their own todos and notes. ChatGPT and Claude connect to it as a
+custom connector (MCP) and each person signs in; scripts, Claude Code, the
+Playwright reporter and CI use an **API token** instead.
 
-```bash
-supabase functions deploy qa-api --no-verify-jwt
-```
+1. **Deploy** it, after `supabase db push` (its migration comes first):
 
-It needs no secrets of its own: callers bring an **API token**, made in the
-app (account menu → *API tokens*, a person's own; project settings → *Tests*,
-a project's CI tokens). Only a hash of a token is stored, and it is shown
-once. The tools are `POST https://<ref>.supabase.co/functions/v1/qa-api/v1/<tool>`
-(JSON body) or the MCP server at `…/qa-api/mcp`; `GET …/qa-api/v1/tools`
-lists them.
+   ```bash
+   supabase functions deploy api --no-verify-jwt
+   supabase functions deploy google-calendar
+   supabase functions deploy feedback
+   ```
 
-What QA keep in each product repo (Claude Code's `.mcp.json` pointing at
-`…/qa-api/mcp`, their skills and testing rules, and a Playwright reporter
-that posts runs through `start_run` / `record_results` / `finish_run`) lives
-in that repo, not here. A new token's dialog shows the `.mcp.json` and shell
-lines to paste.
+   The last two only gain a check that refuses connected apps. If the older
+   `qa-api` function is deployed, move whatever uses it to the address below,
+   then remove it: `supabase functions delete qa-api`. Tokens already made
+   keep working, for tests as before.
+
+2. **Let apps sign people in.** In the Supabase dashboard, *Authentication →
+   OAuth Server* (in beta at Supabase): enable it, set the **Authorization
+   Path** to `/`, and allow **dynamic client registration**, which is how
+   ChatGPT and Claude introduce themselves. The path is added to the *Site
+   URL* (Authentication → URL Configuration), which must be the app's own
+   address, e.g. `https://<org>.github.io/elevance-work`: its page is where
+   people are asked.
+
+3. **Connect.** The address, also under account menu → *Apps and API
+   tokens*:
+
+   ```
+   https://<ref>.supabase.co/functions/v1/api/mcp
+   ```
+
+   - **ChatGPT Business** (on the web; not in its mobile app): a workspace
+     admin or owner opens *Plugins → + → Add custom MCP server*, enters the
+     address, picks OAuth, and publishes it to the workspace. ChatGPT asks
+     before each change unless told otherwise.
+   - **Claude** (Pro and up): *Customize → Connectors → + Add → Add custom
+     connector*, with OAuth and automatic registration (DCR).
+
+   Each person is then sent to the app, signs in, sees who is asking and
+   where the answer goes, and allows it.
+
+4. **Tokens for everything** (only if scripts should reach more than tests)
+   need the key the project signs sessions with, so that the function can act
+   as the token's person:
+
+   ```bash
+   supabase secrets set API_JWT_KEY='<key>'
+   ```
+
+   It is an ES256 private key as JWK (`supabase gen signing-key --algorithm
+   ES256`, imported under *Project Settings → JWT Keys*), or the legacy JWT
+   secret while the project still uses it. It can sign in as anyone: keep it
+   only there. Without it, ChatGPT, Claude and tokens for tests still work.
+
+The same tools are plain HTTP, `POST …/functions/v1/api/v1/<tool>` with the
+arguments as a JSON body and `Authorization: Bearer elw_…`;
+`GET …/functions/v1/api/v1/tools` lists them with what each takes.
+
+**QA automation.** In each product repo, QA work with Claude Code (or any
+tool that speaks MCP or HTTP): read a ticket, save reviewed test cases, link
+Playwright tests to them, publish runs. Its `.mcp.json` points at `…/api/mcp`
+with a token from the environment (a new token's dialog shows both to paste);
+their skills, testing rules and the reporter that posts runs through
+`start_run` / `record_results` / `finish_run` live in that repo, not here. A
+pipeline uses a project's **CI token** (project settings → *Tests*).
 
 ### 7. Deploying
 
@@ -536,13 +585,21 @@ A database change is a new migration **and** the same end state in
   block always has a reason. Deleting a case deletes its results. Keys
   (`WEB-T12`) are numbered per project and never reused, ready to tag
   automated tests with.
-- **API tokens** act as the person who made them, with their role in each
-  project (or only one project, if limited to it); a project's **CI token**
-  acts for no one, as a member of that project only. A token is shown once;
-  revoke it from the same place, and it stops at once. Expired, revoked, or
-  its owner deactivated: it stops. Tokens never reach the browser except
-  when made.
-- **Test runs** are written only by `qa-api`. A run is on one of the
+- **Connected apps** (ChatGPT, Claude) act as whoever connected them, with
+  their role in each project, and what they do is in that person's name.
+  The database limits them further: an app is nobody's admin (no settings,
+  people, tokens or webhooks), deletes nothing, and can't read your Google
+  Calendar. An app only gets in once its person allows it, on a page that
+  shows where the answer goes and warns when that isn't an address we know:
+  an app can call itself anything. Disconnect one from *Apps and API tokens*;
+  what it already holds stops working within the hour.
+- **API tokens** act as the person who made them, under the same limits:
+  for **everything** they can reach, or only **tests**, and each to read or
+  also write. One limited to a project reaches only its tests; a project's
+  **CI token** acts for no one, as a member of that project only. A token is
+  shown once, and only its hash is kept; revoke it from the same place, and
+  it stops at once. Expired, revoked, or its owner deactivated: it stops.
+- **Test runs** are written only by the `api` function. A run is on one of the
   project's environments, by a person's token (*local*, theirs) or a CI
   token (*cloud*); its results can't be added once it is finished. A
   failure always has a reason: the reporter's own, or its error's first

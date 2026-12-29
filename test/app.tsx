@@ -21,6 +21,7 @@ const still = { ...theme, motion: { ...theme.motion, reducedMotion: 'always' as 
 const parts = import.meta.glob([
   '../src/components/{IssueDialog,CreateIssueDialog,SearchDialog,CreateMenu,NotificationSettings,ApiTokens,FeedbackDialog,RichText}.tsx',
   '../src/components/issue/IssueView.tsx',
+  '../src/pages/Authorize.tsx',
   '../src/components/insights/{*Widget,CustomizeDialog}.tsx',
 ])
 

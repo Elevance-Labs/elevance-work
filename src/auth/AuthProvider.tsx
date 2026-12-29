@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase } from '../lib/supabase'
 import { COMPANY_DOMAIN } from '../lib/constants'
 import { SSO_PARAM, ssoHint } from '../lib/suite'
+import { takeAuthorization } from '../lib/connect'
 import { CALENDAR_SIGN_IN, calendarSignInPrompt, takeCalendarGrant } from '../lib/googleCalendar'
 import type { Profile } from '../lib/types'
 import { forgetPushDevice } from '../components/usePushDevice'
@@ -43,6 +44,8 @@ function takeSsoHint(): string | null {
   return hint
 }
 const handedOver = takeSsoHint()
+// An app asking to be connected: kept for after signing in (pages/Authorize).
+takeAuthorization()
 
 // Back from Google with a code to exchange: a fresh sign-in, whose profile
 // may be bound only now. Read as the module loads, before the exchange takes

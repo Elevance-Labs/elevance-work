@@ -1,9 +1,10 @@
--- qa-api's side of the database: API tokens (made, seen, used, revoked),
--- what a token may do in a project, runs and their results written by the
+-- The api function's side of the database: API tokens (made, seen, used,
+-- revoked), what a token may do in a project, what an app acting for someone
+-- may and may not do (via_api), runs and their results written by the
 -- function (service role: postgres with nobody signed in, here), the author
 -- it names, and a test case's history.
 
--- As the qa-api function: the service role, nobody signed in.
+-- As the api function: the service role, nobody signed in.
 create function pg_temp.as_function() returns void language plpgsql as $$
 begin
   execute 'reset role';
@@ -22,7 +23,11 @@ select (public.api_token_create('Sara WEB only', t.project('WEB'))) ->> 'token' 
 select t.throws('a member doesn''t make a project''s CI token',
   $$select public.api_token_create('CI', t.project('WEB'), true)$$, '42501');
 select t.throws('a token lasts a year at most', $$select public.api_token_create('Long', null, false, '{tests:read}', 400)$$, '22023');
-select t.throws('scopes are tests:read and tests:write', $$select public.api_token_create('Odd', null, false, '{admin}')$$, '23514');
+select t.throws('a scope is one it knows', $$select public.api_token_create('Odd', null, false, '{admin}')$$, '23514');
+
+select t.throws('a token for one project reaches only its tests',
+  $$select public.api_token_create('WEB all', t.project('WEB'), false, '{read,write}')$$, '22023');
+select (public.api_token_create('Sara everything', null, false, '{read,write}')) ->> 'token' as sara_all_token \gset
 
 select t.login('omar');
 select (public.api_token_create('Omar')) ->> 'token' as omar_token \gset
@@ -45,25 +50,27 @@ select t.throws('clients don''t write tokens directly',
 
 -- ---------------- using them (the function) ----------------
 select t.login('sara');
-select t.throws('the token lookup is the function''s alone', format('select * from public.qa_token_use(%L)', :'sara_token'), '42501');
+select t.throws('the token lookup is the function''s alone', format('select * from public.api_token_use(%L)', :'sara_token'), '42501');
 select pg_temp.as_function();
-select t.eq('a token is known by its hash', (select profile_id from public.qa_token_use(:'sara_token')), t.pid('sara'));
+select t.eq('a token is known by its hash', (select profile_id from public.api_token_use(:'sara_token')), t.pid('sara'));
+select t.eq('…and so is who it acts as', (select user_id from public.api_token_use(:'sara_all_token')), (select user_id from public.profiles where id = t.pid('sara')));
+select t.eq('…with everything she reaches', (select scopes from public.api_token_use(:'sara_all_token')), '{read,write}'::text[]);
 select t.eq('…and its use noted', (select last_used_at is not null from public.api_tokens where name = 'Sara laptop'), true);
-select t.eq('a wrong token is nobody', (select count(*) from public.qa_token_use('elw_' || repeat('0', 64))), 0::bigint);
+select t.eq('a wrong token is nobody', (select count(*) from public.api_token_use('elw_' || repeat('0', 64))), 0::bigint);
 
-select t.eq('a person''s token has their own role', public.qa_role((select id from public.api_tokens where name = 'Sara laptop'), t.project('WEB')), 'member'::public.project_role);
-select t.eq('…in every project', public.qa_role((select id from public.api_tokens where name = 'Sara laptop'), t.project('OPS')), 'member'::public.project_role);
-select t.eq('…a viewer''s stays a viewer''s', public.qa_role((select id from public.api_tokens where name = 'Omar'), t.project('WEB')), 'viewer'::public.project_role);
-select t.eq('…a token for one project works only there', public.qa_role((select id from public.api_tokens where name = 'Sara WEB only'), t.project('OPS')), null::public.project_role);
-select t.eq('a CI token is a member of its project', public.qa_role((select id from public.api_tokens where name = 'WEB CI'), t.project('WEB')), 'member'::public.project_role);
-select t.eq('…and nothing elsewhere', public.qa_role((select id from public.api_tokens where name = 'WEB CI'), t.project('OPS')), null::public.project_role);
+select t.eq('a person''s token has their own role', public.api_token_role((select id from public.api_tokens where name = 'Sara laptop'), t.project('WEB')), 'member'::public.project_role);
+select t.eq('…in every project', public.api_token_role((select id from public.api_tokens where name = 'Sara laptop'), t.project('OPS')), 'member'::public.project_role);
+select t.eq('…a viewer''s stays a viewer''s', public.api_token_role((select id from public.api_tokens where name = 'Omar'), t.project('WEB')), 'viewer'::public.project_role);
+select t.eq('…a token for one project works only there', public.api_token_role((select id from public.api_tokens where name = 'Sara WEB only'), t.project('OPS')), null::public.project_role);
+select t.eq('a CI token is a member of its project', public.api_token_role((select id from public.api_tokens where name = 'WEB CI'), t.project('WEB')), 'member'::public.project_role);
+select t.eq('…and nothing elsewhere', public.api_token_role((select id from public.api_tokens where name = 'WEB CI'), t.project('OPS')), null::public.project_role);
 
 update public.api_tokens set expires_at = now() - interval '1 day' where name = 'Sara WEB only';
-select t.eq('an expired token stops', (select count(*) from public.qa_token_use(:'sara_web_token')), 0::bigint);
+select t.eq('an expired token stops', (select count(*) from public.api_token_use(:'sara_web_token')), 0::bigint);
 select t.login('amna');
 update public.profiles set active = false where email = 'omar@elevancelabs.com';
 select pg_temp.as_function();
-select t.eq('so does a deactivated person''s', (select count(*) from public.qa_token_use(:'omar_token')), 0::bigint);
+select t.eq('so does a deactivated person''s', (select count(*) from public.api_token_use(:'omar_token')), 0::bigint);
 select t.login('amna');
 update public.profiles set active = true where email = 'omar@elevancelabs.com';
 
@@ -161,4 +168,37 @@ select t.eq('…and its cases show what they had before', (select last_status fr
 select t.login('sara');
 select public.api_token_revoke((select id from public.api_tokens where name = 'Sara laptop'));
 select pg_temp.as_function();
-select t.eq('a revoked token stops for good', (select count(*) from public.qa_token_use(:'sara_token')), 0::bigint);
+select t.eq('a revoked token stops for good', (select count(*) from public.api_token_use(:'sara_token')), 0::bigint);
+-- ---------------- an app acting for someone (OAuth, or a token's session) ----------------
+select t.login('sara');
+select t.eq('in the app, nobody acts for you', public.via_api(), false);
+select t.eq('a todo made in the app', t.rows($$insert into public.todos (title) values ('Ring the bank')$$), 1::bigint);
+insert into public.notes (title) values ('Mine');
+update public.notes set archived_at = now() where title = 'Mine';
+
+select t.login_app('sara');
+select t.eq('through an app, the session says so', public.via_api(), true);
+select t.eq('…it reads what she reads', (select count(*) from public.todos), 1::bigint);
+select t.eq('…and writes as her', t.new_issue('WEB', 'From ChatGPT'), 'WEB-2');
+select t.eq('…in her name, by her role (to Triage)',
+  (select format('%s %s', created_by = t.pid('sara'), place) from public.issues where key = 'WEB-2'), 't triage');
+select t.eq('…history too', (select actor_id from public.issue_events where issue_id = t.issue('WEB-2') and field = 'created'), t.pid('sara'));
+select t.throws('…a member still plans nothing', $$update public.issues set place = 'board' where key = 'WEB-2'$$, '42501');
+insert into public.issue_web_links (issue_id, url) values (t.issue('WEB-2'), 'https://a.example');
+select t.eq('it deletes no web link, even her own', t.rows('delete from public.issue_web_links'), 0::bigint);
+select t.eq('it deletes no todo', t.rows('delete from public.todos'), 0::bigint);
+select t.eq('…and no note, archived or not', t.rows('delete from public.notes'), 0::bigint);
+select t.throws('…makes no token', $$select public.api_token_create('More', null, false, '{read}')$$, '42501');
+select t.throws('…and takes no notifications', $$select public.save_push_subscription('https://push.test/x', 'k', 'a')$$, '42501');
+
+select t.login_app('amna');
+select t.eq('an admin''s app still manages', t.rows($$update public.issues set place = 'worklog' where key = 'WEB-2'$$), 1::bigint);
+select t.eq('…but deletes no issue', t.rows($$delete from public.issues where key = 'WEB-2'$$), 0::bigint);
+select t.eq('…is nobody''s admin', public.is_admin() or public.can_admin_project(t.project('WEB')), false);
+select t.eq('…changes no project''s settings', t.rows($$update public.projects set name = 'x' where key = 'WEB'$$), 0::bigint);
+select t.eq('…deletes no project', t.rows($$delete from public.projects$$), 0::bigint);
+select t.eq('…nobody''s role in one', t.rows($$update public.project_members set role = 'admin'$$), 0::bigint);
+select t.eq('…reads no webhook', (select count(*) from public.workspace_settings), 0::bigint);
+select t.eq('…and changes no one else', t.rows($$update public.profiles set full_name = 'x' where email like 'sara%'$$), 0::bigint);
+select t.login('amna');
+select t.eq('back in the app, she is an admin and deletes', t.rows($$delete from public.issues where key = 'WEB-2'$$), 1::bigint);

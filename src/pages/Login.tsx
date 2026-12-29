@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { Logo } from '../components/common'
 import { APP_NAME, COMPANY_DOMAIN } from '../lib/constants'
 
-export default function Login() {
+export default function Login({ connecting = false }: { connecting?: boolean }) {
   const { signIn, error } = useAuth()
 
   return (
@@ -16,7 +16,7 @@ export default function Login() {
             <Box>
               <Typography variant="h5" component="h1">{APP_NAME}</Typography>
               <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
-                Sign in with your @{COMPANY_DOMAIN} Google account
+                Sign in with your @{COMPANY_DOMAIN} Google account{connecting ? ' to connect an app' : ''}
               </Typography>
             </Box>
             {error && (

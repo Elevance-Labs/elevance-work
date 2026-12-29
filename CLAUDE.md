@@ -30,7 +30,7 @@ behaviour).
   **tests** (each project's end-to-end test cases, `WEB-T12`, edited as a
   spreadsheet; grouped by type, level, area or issue; manual results per
   environment; also on their issue; a feature (off hides it); written by AI
-  tools, the Playwright reporter and CI through `qa-api` with API tokens:
+  tools, the Playwright reporter and CI through `api` with API tokens:
   runs, script links, a case's history),
   **issue lists and saved filters** (any field, custom ones too; grouping and columns saved along; private, for named people, or for the filtered projects' people; pinned to the navigation per person), **calendar** (meetings only from each
   person's own Google Calendar, read-only; beside them epics, issues,
@@ -139,14 +139,22 @@ behaviour).
   tokens, used only for their owner's own calendar), `releases.google_event_id`, and
   `issue_dev_links` (the `github` function; no client write grants),
   `test_runs` and the results in them, a case's script link, and cases or
-  results named for a token's person (the `qa-api` function: the triggers
+  results named for a token's person (the `api` function: the triggers
   take the author it names only when nobody is signed in). `api_tokens`
   only through `api_token_create` / `api_token_revoke` (only a hash is
-  kept; `qa_token_use` / `qa_role` are the function's alone). History
+  kept; `api_token_use` / `api_token_role` are the function's alone). History
   (`issue_events`), `cycles`, `cycle_issues` and `notifications` only by triggers / RPCs
   (`send_test_notification` is the one a person causes, to themselves).
   `push_subscriptions` only through `save_push_subscription` (which also hands
   a shared browser to whoever turned it on last); clients never read the keys.
+- **An app acting for a person is held back by the database.** A session with
+  a `client_id` claim (ChatGPT or Claude by OAuth, or one the `api` function
+  mints for a token) is `via_api()`: `is_admin` and `can_admin_project` say
+  no, and restrictive `*_delete_not_via_api` policies refuse deletes. Such a
+  session can reach PostgREST directly, so the limits must be in SQL: a new
+  table people can delete from gets that policy, and an RPC an app mustn't
+  use refuses `via_api()`. The `api` function refuses the app's own sessions;
+  the functions the app calls refuse apps' (`viaApi` in `_shared/jwt.ts`).
 - **Column grants are the write allow-list.** A new column is not writable from
   the app until added to the `grant insert / update (...)` list — and must not be
   if clients mustn't set it.
@@ -220,7 +228,7 @@ behaviour).
 | Path | Role |
 |---|---|
 | `src/pages/` | One file per route. Fetches its own data, owns page state. Every page but Home loads as its own chunk (`src/lazyPages.ts`, through `components/lazyPage`: reloads once if a deploy removed a chunk; the sidebar's pages are preloaded when idle). |
-| `src/pages/` (top) | `Work` (project cards, My issues / Recent activity, `?tab=`), Issues, Calendar, BrowseIssue, Login. |
+| `src/pages/` (top) | `Work` (project cards, My issues / Recent activity, `?tab=`), Issues, Calendar, BrowseIssue, Login, `Authorize` (an app asks to be connected). |
 | `src/pages/home/` | Dashboard (Home: wide panels, or `PhoneHome` below `md`), Todos, Notes. |
 | `src/pages/project/` | `ProjectLayout` (header, tabs, project context) and its tabs: Summary, Worklog, Board, Cycles, Timeline, Calendar (`ProjectCalendar`), Tests, Development (GitHub's work beside its issues), Releases, ReleaseDetail, Docs, Settings (its sections a menu on the left, chips on a phone; incl. Features with the cycle length, Workflow with its moves builder, Board columns, and the test lists); a tab whose feature is off is hidden. The header is the project's name (no key, no role). `IssuesRedirect` (old `/issues` links → the workspace list filtered to the project). `NotesRedirect` (old `/notes` links). |
 | `src/pages/admin/` | `AdminLayout` (tabs) over People, issue types, workspace settings (workspace admins). |
@@ -241,14 +249,14 @@ behaviour).
 | `src/lib/` | Pure rules and the Supabase client (see §6). |
 | `supabase/migrations/` | Ordered, timestamped changes, applied by `supabase db push`. |
 | `supabase/schema.sql` | The **whole current database** in one file. Kept in step with the migrations. |
-| `supabase/functions/` | Edge Functions: `google-calendar`, `notify-chat`, `feedback` (bug reports and suggestions to Google Chat; `message.ts` is pure and read by the browser tests), `link-preview` (a linked page's title and icon; `page.ts` is pure, `preview.ts` reads over a `Network` handed in; both read by the browser tests), `calendar-sync`, `github` (GitHub's webhook; `parse.ts` is pure, `record.ts` writes over a minimal `Db`; both read by the browser tests, `record` on the mock), `push-send` (Web Push; `webpush.ts` and `message.ts` are pure and read by the browser tests), `qa-api` (AI tools, the Playwright reporter and CI, by API token, no JWT: `mcp.ts` the MCP server and tool list, `ops.ts` the tools over a minimal `Db`, `markdown.ts` an issue as Markdown; all read by the browser tests, `ops` on the mock); `_shared/google.ts`. |
+| `supabase/functions/` | Edge Functions: `google-calendar`, `notify-chat`, `feedback` (bug reports and suggestions to Google Chat; `message.ts` is pure and read by the browser tests), `link-preview` (a linked page's title and icon; `page.ts` is pure, `preview.ts` reads over a `Network` handed in; both read by the browser tests), `calendar-sync`, `github` (GitHub's webhook; `parse.ts` is pure, `record.ts` writes over a minimal `Db`; both read by the browser tests, `record` on the mock), `push-send` (Web Push; `webpush.ts` and `message.ts` are pure and read by the browser tests), `api` (ChatGPT, Claude, scripts, the Playwright reporter and CI, as MCP and as plain HTTP: `session.ts` who is calling, by OAuth session or API token; `tools.ts` every tool with its scope and arguments; `ops.ts` runs one by name; `work.ts` projects, issues, releases, cycles, filters and `personal.ts` todos and notes, all in the person's own session under RLS; `tests.ts` the test tools, service role; `directory.ts` names to ids; `filter.ts` a mirror of `applyFilter`, compared by the tests; `markdown.ts` both ways; `base.ts` the minimal `Db`; all but `index.ts` read by the browser tests on the mock); `_shared/google.ts`, `_shared/jwt.ts`. |
 | `scripts/` | `check-schema.sh`, `test-sql.sh` (both stub Supabase's auth and storage), `pg-sandbox.sh` (throwaway Postgres), `vapid-keys.mjs`. |
 | `test/` | Browser tests (jsdom + in-memory Supabase mock) and `test/sql/` (database tests). |
 | `.github/workflows/deploy.yml` | Lint, typecheck, tests, SQL tests, schema check, build, deploy. |
 
 ## 4. Routes and pages
 
-- No session → `Login` (Google only). After binding, everything sits inside
+- No session → `Login` (Google only). An app asking to be connected shows `Authorize` next, instead of the app. After binding, everything sits inside
   `WorkspaceProvider` and `Layout`.
 - `/dashboard` (Home, landing; on a phone `?date=`), `/work` (`?tab=activity`), `/issues` (filter, `sort`, `group`, `columns` in the URL; `saved=<id>` the saved filter open), `/calendar`
   (`?view=day|week&date=`, or `?month=`; week by default), `/todos` (`?list=inbox|today|tomorrow|week|<list id>`), `/notes` (`?q=&label=&color=&project=&archived=1`; `?note=ID` opens one),
@@ -354,7 +362,9 @@ behaviour).
   to the project's lists, areas, statuses, issue refs), TSV in and out, header
   rows recognised by name, the filter (URL form), counts, grouping
   (`groupTestCases`), runs' counts / duration / runner, script labels.
-- `qaApi.ts` — the `qa-api` address, the `.mcp.json` and shell lines shown
+- `connect.ts` — an app asking to be connected: its request taken from the
+  address and kept for the tab, where its answer goes (`destination`), back to it.
+- `api.ts` — the `api` function's and connector's address, the `.mcp.json` and shell lines shown
   with a new token, token scope and expiry choices.
 - `calendar.ts` — month grid, week days, the day timeline's blocks (`timedBlocks`), issues dated in a range
   (`datedWithin`), merging meetings / epics / issues / releases / todos (`calendarItems`), the meeting now
@@ -456,14 +466,14 @@ Full detail in `supabase/schema.sql`.
 - `test_cases` — a project's end-to-end cases (`KEY-T<n>`), optionally an
   issue (kept if it goes), `rank`, the latest result copied in (`last_*`);
   `test_results` — status, reason, environment, `source` (manual, or
-  automated through `qa-api`), recorder, and for a run's: duration, error,
+  automated through `api`), recorder, and for a run's: duration, error,
   artifact link, attempts, flaky. Whoever edits the project writes, viewers
   read (`can_view_project` / `can_edit_project`). A case also has
   `updated_by`, its script link (`script_*`, `automated_at`) and a
   transient `change_reason`; `test_case_events` is its history (field,
   from / to, actor, app or api, reason; by trigger). `test_runs` — a run
   (`KEY-R<n>`) on one environment, `local` (someone's) or `cloud`, repo /
-  branch / commit / CI link, counts by trigger; only `qa-api` writes,
+  branch / commit / CI link, counts by trigger; only `api` writes,
   managers delete. `api_tokens` — a person's (optionally one project) or a
   project's CI token (its admins'); hash, prefix, scopes, expiry, revoked.
 - `calendar_connections` — per person, service role only,
@@ -535,9 +545,17 @@ Full detail in `supabase/schema.sql`.
 - Release write → `releases_after_write` → pg_net → `calendar-sync` → the company
   Google Calendar (event ids derived from row ids) → writes back `google_event_id`
   (which doesn't re-trigger). `calendar-sync` also removes copies of the retired app events.
-- QA tools: Claude Code (MCP), the Playwright reporter or CI → `qa-api`
-  (Bearer API token, no JWT) → `qa_token_use` (hash, expiry, revoked, owner
-  active) → `qa_role` per project → service-role writes naming the token's
+- Connected app: ChatGPT / Claude → `api` (401 naming
+  `oauth-protected-resource`) → Supabase Auth's OAuth server → the app's own
+  page with `?authorization_id=` (`takeAuthorization`, kept through Google
+  sign-in) → `pages/Authorize` → allow → a session with `client_id` → `api`
+  → tools on the person's own client (RLS, triggers, history in their name).
+  Disconnect: `ApiTokens`, `auth.oauth.revokeGrant`.
+- API token for everything → `api` → `api_token_use` → a two-minute session
+  of its person signed with `API_JWT_KEY` → the same tools.
+- QA tools: Claude Code (MCP), the Playwright reporter or CI → `api`
+  (Bearer API token, no JWT) → `api_token_use` (hash, expiry, revoked, owner
+  active) → `api_token_role` per project → service-role writes naming the token's
   person → the usual triggers (lists, reasons, numbering, history, latest
   result, run counts) → the sheet live by Realtime (`test_cases`).
 - GitHub: organisation webhook → `github` function (HMAC signature, no JWT)

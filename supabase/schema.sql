@@ -73,9 +73,18 @@ returns boolean language sql stable set search_path = '' as $$
   select auth.uid() is null and coalesce(current_setting('app.importing', true), '') = 'on';
 $$;
 
+-- Whether an app acts here for the person (ChatGPT, Claude, an API token),
+-- rather than the person in el-work: their session names its client. Through
+-- one nobody is an admin (is_admin, can_admin_project) and nothing is
+-- deleted (the *_delete_not_via_api policies).
+create function public.via_api()
+returns boolean language sql stable set search_path = '' as $$
+  select (auth.jwt() ->> 'client_id') is not null;
+$$;
+
 create function public.is_admin()
 returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce(
+  select not public.via_api() and coalesce(
     (select app_role = 'admin' from public.profiles where user_id = (select auth.uid()) and active),
     false);
 $$;
@@ -362,7 +371,7 @@ $$;
 
 create function public.can_admin_project(p_project uuid)
 returns boolean language sql stable set search_path = '' as $$
-  select coalesce(public.project_role_of(p_project) = 'admin', false);
+  select not public.via_api() and coalesce(public.project_role_of(p_project) = 'admin', false);
 $$;
 
 -- Releases, and removing what others made: admins and managers.
@@ -1763,7 +1772,7 @@ create index test_cases_project_idx on public.test_cases (project_id, rank);
 create index test_cases_issue_idx on public.test_cases (issue_id);
 
 -- One run of a project's tests (WEB-R7) on one environment, by someone on
--- their machine (local) or in the cloud; written only by qa-api, counts kept
+-- their machine (local) or in the cloud; written only by the api function, counts kept
 -- by test_results_after_write.
 create table public.test_runs (
   id          uuid primary key default gen_random_uuid(),
@@ -1799,7 +1808,7 @@ create table public.test_case_events (
   case_id    uuid not null references public.test_cases (id) on delete cascade,
   project_id uuid not null references public.projects (id) on delete cascade,
   actor_id   uuid references public.profiles (id) on delete set null,
-  -- Changed in the app, or through qa-api (an AI tool, a reporter, CI).
+  -- Changed in the app, or through the api function (an AI tool, a reporter, CI).
   via        text not null check (via in ('app', 'api')),
   field      text not null,
   from_value text,
@@ -1861,7 +1870,7 @@ begin
     update public.projects set test_counter = test_counter + 1
      where id = new.project_id returning test_counter into new.number;
     new.key := v_project.key || '-T' || new.number;
-    -- The signed-in person; the qa-api function names its caller.
+    -- The signed-in person; the api function names its caller.
     new.created_by := coalesce(public.current_profile_id(), case when v_api then new.created_by end);
     new.updated_by := new.created_by;
     new.created_at := now();
@@ -1923,7 +1932,7 @@ begin
       new.updated_by := coalesce(public.current_profile_id(), case when v_api then new.updated_by end);
     else
       new.updated_at := old.updated_at;
-      -- qa-api names whoever linked a script; anything else keeps the last editor.
+      -- The api function names whoever linked a script; anything else keeps the last editor.
       new.updated_by := case when v_api and new.updated_by is not null then new.updated_by else old.updated_by end;
     end if;
   end if;
@@ -1946,7 +1955,7 @@ begin
     raise exception 'That test case does not exist.' using errcode = '23503';
   end if;
   new.project_id := v_project;
-  -- The signed-in person; the qa-api function names its caller.
+  -- The signed-in person; the api function names its caller.
   new.recorded_by := coalesce(public.current_profile_id(), case when auth.uid() is null then new.recorded_by end);
   -- The clock, not the transaction's start: results recorded together keep their order.
   new.created_at := clock_timestamp();
@@ -2082,8 +2091,9 @@ create trigger test_cases_after_write
   after insert or update on public.test_cases
   for each row execute function public.test_cases_after_write();
 
--- API tokens, for qa-api: a person's own (acts as them, optionally for one
--- project), or a project's CI token (its admins'; a member's rights there).
+-- API tokens, for the api function: a person's own (acts as them: `read` and
+-- `write` for everything they reach, `tests:*` for tests only, optionally one
+-- project's), or a project's CI token (its admins'; a member's rights to its tests).
 -- Only a hash is kept; the token is shown once.
 create table public.api_tokens (
   id           uuid primary key default gen_random_uuid(),
@@ -2096,13 +2106,15 @@ create table public.api_tokens (
   prefix       text not null,
   token_hash   text not null unique,
   scopes       text[] not null default '{tests:read,tests:write}'
-               check (cardinality(scopes) > 0 and scopes <@ array['tests:read', 'tests:write']),
+               check (cardinality(scopes) > 0 and scopes <@ array['read', 'write', 'tests:read', 'tests:write']),
   created_by   uuid references public.profiles (id) on delete set null,
   created_at   timestamptz not null default now(),
   expires_at   timestamptz,
   last_used_at timestamptz,
   revoked_at   timestamptz,
-  check (profile_id is not null or project_id is not null)
+  check (profile_id is not null or project_id is not null),
+  -- A token for one project (a CI token always is) reaches only its tests.
+  constraint api_tokens_project_check check (project_id is null or not scopes && array['read', 'write'])
 );
 create index api_tokens_profile_idx on public.api_tokens (profile_id);
 create index api_tokens_project_idx on public.api_tokens (project_id);
@@ -2118,8 +2130,8 @@ declare
   v_token text;
   v_id    uuid;
 begin
-  if v_me is null then
-    raise exception 'Sign in first.' using errcode = '42501';
+  if v_me is null or public.via_api() then
+    raise exception 'Sign in to Elevance Work to make a token.' using errcode = '42501';
   end if;
   if p_ci then
     if p_project is null or not public.can_admin_project(p_project) then
@@ -2127,6 +2139,9 @@ begin
     end if;
   elsif p_project is not null and not public.can_view_project(p_project) then
     raise exception 'You can''t make a token for that project.' using errcode = '42501';
+  end if;
+  if p_project is not null and p_scopes && array['read', 'write'] then
+    raise exception 'A token for one project reaches only its tests.' using errcode = '22023';
   end if;
   if p_days is not null and p_days not between 1 and 366 then
     raise exception 'A token lasts from 1 to 366 days, or until revoked.' using errcode = '22023';
@@ -2156,12 +2171,14 @@ begin
 end;
 $$;
 
--- For qa-api (service role): the token, if it may be used now.
-create function public.qa_token_use(p_token text)
-returns table (id uuid, profile_id uuid, project_id uuid, scopes text[])
+-- For the api function (service role): the token, if it may be used now, and
+-- the auth user it acts as.
+create function public.api_token_use(p_token text)
+returns table (id uuid, profile_id uuid, user_id uuid, project_id uuid, scopes text[])
 language plpgsql security definer set search_path = '' as $$
 declare
-  v public.api_tokens;
+  v      public.api_tokens;
+  v_user uuid;
 begin
   select * into v from public.api_tokens t
    where t.token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex')
@@ -2169,21 +2186,23 @@ begin
   if not found then
     return;
   end if;
-  if v.profile_id is not null
-     and not exists (select 1 from public.profiles p where p.id = v.profile_id and p.active) then
-    return;
+  if v.profile_id is not null then
+    select p.user_id into v_user from public.profiles p where p.id = v.profile_id and p.active;
+    if not found then
+      return;
+    end if;
   end if;
   if v.last_used_at is null or v.last_used_at < now() - interval '1 minute' then
     update public.api_tokens t set last_used_at = now() where t.id = v.id;
   end if;
-  return query select v.id, v.profile_id, v.project_id, v.scopes;
+  return query select v.id, v.profile_id, v_user, v.project_id, v.scopes;
 end;
 $$;
 
--- For qa-api (service role): what a token may do in a project. A person's is
--- their own role there (role_in_project); a CI token is a member of its own
--- project (a viewer once it is archived) and nothing elsewhere.
-create function public.qa_role(p_token uuid, p_project uuid)
+-- For the api function (service role): what a token may do in a project. A
+-- person's is their own role there (role_in_project); a CI token is a member
+-- of its own project (a viewer once it is archived) and nothing elsewhere.
+create function public.api_token_role(p_token uuid, p_project uuid)
 returns public.project_role language sql stable security definer set search_path = '' as $$
   select case
     when t.project_id is not null and t.project_id <> p_project then null
@@ -2381,7 +2400,8 @@ declare
   v_me    uuid := public.current_profile_id();
   v_owner uuid;
 begin
-  if v_me is null then
+  -- An app acting for you (via_api) doesn't get your notifications sent anywhere.
+  if v_me is null or public.via_api() then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
 
@@ -3613,7 +3633,7 @@ grant update (issue_id, title, description, expected, type, level, areas, rank) 
 -- Results are added, never changed; project, author and source are the trigger's.
 grant select, delete on public.test_results to authenticated;
 grant insert (case_id, status, reason, environment) on public.test_results to authenticated;
--- Runs are written only by qa-api; a project's managers may delete one (and its results).
+-- Runs are written only by the api function; a project's managers may delete one (and its results).
 grant select, delete on public.test_runs to authenticated;
 -- Written only by the triggers.
 grant select on public.test_case_events to authenticated;
@@ -3623,7 +3643,7 @@ grant select (id, profile_id, project_id, name, prefix, scopes, created_by, crea
 
 -- RLS helpers (evaluated as the caller) and the RPCs the app calls.
 grant execute on function
-  public.current_profile_id(), public.is_admin(), public.project_role_of(uuid),
+  public.current_profile_id(), public.via_api(), public.is_admin(), public.project_role_of(uuid),
   public.can_view_project(uuid), public.can_edit_project(uuid), public.can_admin_project(uuid),
   public.can_manage_project(uuid), public.can_view_issue(uuid), public.can_edit_issue(uuid),
   public.epic_id(public.issues),
@@ -4001,6 +4021,20 @@ create policy test_runs_delete on public.test_runs for delete to authenticated
 
 create policy test_case_events_select on public.test_case_events for select to authenticated
   using (public.can_view_project(project_id));
+
+-- Through the API nothing is deleted.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['issues', 'comments', 'attachments', 'issue_web_links', 'documents', 'releases', 'release_approvers',
+                           'saved_filters', 'todos', 'todo_lists', 'notes', 'note_labels', 'notifications',
+                           'push_subscriptions', 'test_cases', 'test_results', 'test_runs'] loop
+    execute format('create policy %I on public.%I as restrictive for delete to authenticated using (not (select public.via_api()))',
+                   t || '_delete_not_via_api', t);
+  end loop;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Realtime: the bell, the boards, the test sheet and todos update live (RLS still applies).

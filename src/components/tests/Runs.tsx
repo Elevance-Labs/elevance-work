@@ -1,4 +1,4 @@
-// A project's test runs (written by qa-api: a person's local run, or a cloud
+// A project's test runs (written by the api function: a person's local run, or a cloud
 // one): newest first, each with its environment, who or what ran it, where
 // from and how it went; opening one lists its results. Managers delete one.
 import { useCallback, useEffect, useState } from 'react'

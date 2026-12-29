@@ -507,7 +507,7 @@ export interface TestCase {
   created_at: string
   updated_at: string
   updated_by: string | null
-  // The Playwright test that automates it (set through qa-api).
+  // The Playwright test that automates it (set through the api function).
   script_repo: string | null
   script_path: string | null
   script_title: string | null
@@ -536,7 +536,7 @@ export interface TestResult {
 
 export type TestRunMode = 'local' | 'cloud'
 
-/** One run of a project's tests (WEB-R7), written only by the qa-api function. */
+/** One run of a project's tests (WEB-R7), written only by the api function. */
 export interface TestRun {
   id: string
   project_id: string
@@ -560,7 +560,7 @@ export interface TestRun {
   flaky: number
 }
 
-/** A change to a test case: made in the app, or through qa-api (with its reason). */
+/** A change to a test case: made in the app, or through the API (with its reason). */
 export interface TestCaseEvent {
   id: string
   case_id: string
@@ -574,9 +574,10 @@ export interface TestCaseEvent {
   created_at: string
 }
 
-export type ApiScope = 'tests:read' | 'tests:write'
+/** What a token reaches: everything its person can (read, write), or only tests. */
+export type ApiScope = 'read' | 'write' | 'tests:read' | 'tests:write'
 
-/** A token for qa-api: a person's own, or a project's CI token (no person). The token itself is never readable. */
+/** A token for the api function: a person's own, or a project's CI token (no person). The token itself is never readable. */
 export interface ApiToken {
   id: string
   profile_id: string | null

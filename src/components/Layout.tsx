@@ -379,7 +379,7 @@ export default function Layout() {
                 <ListItemIcon>
                   <KeyOutlinedIcon fontSize="small" />
                 </ListItemIcon>
-                API tokens
+                Apps and API tokens
               </MenuItem>
               <MenuItem
                 onClick={() => {

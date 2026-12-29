@@ -694,6 +694,11 @@ export const googleCalendar = {
   events: [] as Row[],
 }
 
+/** Supabase Auth's OAuth server: the request an app made, and who you let in. */
+export const oauthServer = {
+  request: null as Row | null,
+  grants: [] as { client: { id: string; name: string }; scopes: string[]; granted_at: string }[],
+}
 
 /** What the `link-preview` function finds at an address; it answers once `wait` is over. */
 export const linkPreviews = {
@@ -755,6 +760,7 @@ export function reset() {
   Object.assign(linkPreviews, { pages: {}, wait: null })
   realtime.length = 0
   failures.clear()
+  Object.assign(oauthServer, { request: null, grants: [] })
   Object.assign(googleCalendar, { connected: false, lapsed: false, events: [] })
   authState.session = null
   authState.bound = null
@@ -1137,12 +1143,13 @@ const RPCS: Record<string, (args: Row) => unknown> = {
     Object.assign(find('api_tokens', p_id) ?? {}, { revoked_at: new Date().toISOString() })
     return null
   },
-  // As qa_token_use: the token's row while it may be used.
-  qa_token_use: ({ p_token }) => rowsIn('api_tokens')
+  // As api_token_use: the token's row while it may be used.
+  api_token_use: ({ p_token }) => rowsIn('api_tokens')
     .filter((t) => t._token === p_token && !t.revoked_at && (!t.expires_at || String(t.expires_at) > new Date().toISOString()))
-    .map((t) => ({ id: t.id, profile_id: t.profile_id, project_id: t.project_id, scopes: t.scopes })),
-  // As qa_role: a person's own role; a CI token a member of its project only.
-  qa_role: ({ p_token, p_project }) => {
+    .map((t) => ({ id: t.id, profile_id: t.profile_id, user_id: t.profile_id ? `auth-${t.profile_id}` : null, project_id: t.project_id, scopes: t.scopes })),
+  // As api_token_role: a person's own role; a CI token a member of its project only.
+  project_role_of: ({ p_project }) => roleIn(p_project),
+  api_token_role: ({ p_token, p_project }) => {
     const t = find('api_tokens', p_token)
     if (!t || (t.project_id && t.project_id !== p_project)) return null
     if (!t.profile_id) return find('projects', p_project)?.archived_at ? 'viewer' : 'member'
@@ -1343,6 +1350,29 @@ export const supabase = {
     async signInWithOAuth(options: unknown) {
       captured.auth.push({ call: 'signInWithOAuth', options })
       return { data: {}, error: null }
+    },
+    // Supabase Auth's OAuth server: an app's request, your answer, your connected apps.
+    oauth: {
+      async getAuthorizationDetails(id: string) {
+        captured.auth.push({ call: 'getAuthorizationDetails', options: id })
+        return oauthServer.request ? { data: oauthServer.request, error: null } : { data: null, error: { message: 'authorization not found' } }
+      },
+      async approveAuthorization(id: string) {
+        captured.auth.push({ call: 'approveAuthorization', options: id })
+        return { data: { redirect_url: 'http://localhost/#allowed' }, error: null }
+      },
+      async denyAuthorization(id: string) {
+        captured.auth.push({ call: 'denyAuthorization', options: id })
+        return { data: { redirect_url: 'http://localhost/#denied' }, error: null }
+      },
+      async listGrants() {
+        return { data: structuredClone(oauthServer.grants), error: null }
+      },
+      async revokeGrant({ clientId }: { clientId: string }) {
+        captured.auth.push({ call: 'revokeGrant', options: clientId })
+        oauthServer.grants = oauthServer.grants.filter((g) => g.client.id !== clientId)
+        return { data: {}, error: null }
+      },
     },
     async signOut() {
       captured.auth.push({ call: 'signOut' })

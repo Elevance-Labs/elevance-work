@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthProvider'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
@@ -9,8 +9,12 @@ import Login from './pages/Login'
 // Home is where the app opens: it comes with the shell. Every other page is
 // its own chunk, parsed when first shown (or when the browser is idle).
 import Dashboard from './pages/home/Dashboard'
+import { pendingAuthorization } from './lib/connect'
 import { preloadWhenIdle } from './components/lazyPage'
 import * as pages from './lazyPages'
+
+// Only when an app asks to be connected.
+const Authorize = lazy(() => import('./pages/Authorize'))
 
 function PreloadNavPages() {
   useEffect(() => preloadWhenIdle(pages.NAV_PAGES), [])
@@ -19,9 +23,17 @@ function PreloadNavPages() {
 
 export default function App() {
   const { loading, profile, isAdmin } = useAuth()
+  const [asking, setAsking] = useState(pendingAuthorization)
 
   if (loading) return <Splash />
-  if (!profile) return <Login />
+  if (!profile) return <Login connecting={!!asking} />
+  if (asking) {
+    return (
+      <Suspense fallback={<Splash />}>
+        <Authorize id={asking} onDone={() => setAsking(null)} />
+      </Suspense>
+    )
+  }
 
   return (
     <WorkspaceProvider key={profile.id}>

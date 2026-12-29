@@ -11,6 +11,7 @@
 // Deploy with:  supabase functions deploy feedback
 // Env: FEEDBACK_CHAT_WEBHOOK_URL, optional APP_ORIGIN (CORS).
 import { adminClient, corsHeaders, json, userClient } from "../_shared/google.ts";
+import { viaApi } from "../_shared/jwt.ts";
 import { feedbackMessage, readFeedback, type Sender } from "./message.ts";
 
 Deno.serve(async (req) => {
@@ -19,6 +20,7 @@ Deno.serve(async (req) => {
 
   const authorization = req.headers.get("Authorization");
   if (!authorization) return json({ error: "Sign in first" }, 401);
+  if (viaApi(authorization)) return json({ error: "Only from Elevance Work itself" }, 403);
   const { data: me } = await userClient(authorization).rpc("current_profile_id");
   if (!me) return json({ error: "Sign in first" }, 401);
 

@@ -70,6 +70,16 @@ begin
 end;
 $$;
 
+-- As an app acting for this person: ChatGPT by OAuth, or an API token's
+-- session. The same person, but the session names its client.
+create function t.login_app(p_name text)
+returns void language plpgsql as $$
+begin
+  perform t.login(p_name);
+  perform set_config('test.jwt', (auth.jwt() || '{"client_id": "chatgpt"}')::text, false);
+end;
+$$;
+
 create function t.as_anon()
 returns void language plpgsql as $$
 begin

@@ -1,50 +1,22 @@
-// What qa-api does for a token: read issues and test cases, save cases, link
-// scripts, and record runs. Run with the service role, so every read and
-// write first asks the database what this token may do in the project
-// (qa_role: a person's own role there, or a CI token's member rights in its
-// project). The database's triggers keep every other rule: numbering, the
-// project's lists, a reason for a failure, the author named here.
-//
-// Written against the few PostgREST calls it makes (Db), so the browser
-// tests run it on their in-memory database.
+// The test tools: read issues and test cases, save cases, link scripts, and
+// record runs. Run with the service role (runs, their results and script links
+// are written by nobody else), so every read and write first asks the
+// database what the caller may do in the project (`role`: a person's own role
+// there, or a CI token's member rights in its project). The database's
+// triggers keep every other rule: numbering, the project's lists, a reason
+// for a failure, the author named here.
+import { ApiError, list, need, row, rows, text, type Args, type Db, type Row } from "./base.ts";
 import { htmlToMarkdown } from "./markdown.ts";
-import { ApiError } from "./mcp.ts";
+import type { Scope } from "./tools.ts";
 
-interface DbError {
-  message: string
-  code?: string
-}
-interface Result {
-  data: unknown
-  error: DbError | null
-}
-interface Query extends PromiseLike<Result> {
-  select(columns?: string): Query
-  eq(column: string, value: unknown): Query
-  in(column: string, values: readonly unknown[]): Query
-  is(column: string, value: null): Query
-  order(column: string, options?: { ascending?: boolean }): Query
-  limit(n: number): Query
-  maybeSingle(): PromiseLike<Result>
-  single(): PromiseLike<Result>
-}
-export interface Db {
-  from(table: string): { select(columns?: string): Query; insert(values: object | object[]): Query; update(values: object): Query }
-  rpc(fn: string, args?: object): PromiseLike<Result>
-}
-
-/** Who is calling: a token's row, from qa_token_use. */
+/** Who is calling. */
 export interface Caller {
-  tokenId: string
   /** null: a project's CI token. */
   profileId: string | null
-  /** The one project the token is for, if it is limited to one. */
-  projectId: string | null
-  scopes: string[]
+  scopes: Scope[]
+  /** What they may do in a project: null when they can't see it. */
+  role: (projectId: string) => Promise<string | null>
 }
-
-type Row = Record<string, unknown>
-type Args = Record<string, unknown>
 
 interface Project {
   id: string
@@ -60,59 +32,22 @@ const STATUSES = ["pass", "fail", "blocked", "skipped"];
 const CASE_COLUMNS = "id, key, issue_id, title, description, expected, type, level, areas, rank, last_status, last_reason, " +
   "last_environment, last_recorded_at, script_repo, script_path, script_title, automated_at, updated_at";
 
-/** A database answer, or the error it gave (a rule's own words reach the caller). */
-async function rows<T = Row>(q: PromiseLike<Result>): Promise<T[]> {
-  const { data, error } = await q;
-  if (error) throw refusal(error);
-  return (data ?? []) as T[];
-}
-async function row<T = Row>(q: PromiseLike<Result>): Promise<T | null> {
-  const { data, error } = await q;
-  if (error) throw refusal(error);
-  return (data ?? null) as T | null;
-}
-const refusal = (e: DbError) =>
-  ["23514", "22023", "42501", "23503", "23505", "P0001"].includes(e.code ?? "") ? new ApiError(400, e.message) : new Error(e.message);
-
-const text = (v: unknown, field: string, max = 10000): string | undefined => {
-  if (v === undefined || v === null) return undefined;
-  if (typeof v !== "string") throw new ApiError(400, `${field} must be text.`);
-  if (v.length > max) throw new ApiError(400, `${field} is longer than ${max} characters.`);
-  return v;
-};
-const need = (v: unknown, field: string) => {
-  const s = text(v, field, 500)?.trim();
-  if (!s) throw new ApiError(400, `${field} is required.`);
-  return s;
-};
-const list = (v: unknown, field: string): unknown[] => {
-  if (!Array.isArray(v)) throw new ApiError(400, `${field} must be a list.`);
-  return v;
-};
-
-export class Ops {
+export class TestOps {
   constructor(private db: Db, private caller: Caller) {}
 
   private needScope(scope: "tests:read" | "tests:write") {
-    if (!this.caller.scopes.includes(scope)) throw new ApiError(403, `This token can't ${scope === "tests:write" ? "write" : "read"} tests.`);
+    if (!this.caller.scopes.includes(scope)) throw new ApiError(403, `You can't ${scope === "tests:write" ? "write" : "read"} tests here.`);
   }
 
-  /** What this token may do in the project: null when it may not see it. */
-  private async role(projectId: string) {
-    const { data, error } = await this.db.rpc("qa_role", { p_token: this.caller.tokenId, p_project: projectId });
-    if (error) throw new Error(error.message);
-    return (data as string | null) ?? null;
-  }
-
-  /** The project, if this token may see it (and write to it, when asked). */
+  /** The project, if the caller may see it (and write to it, when asked). */
   private async project(key: string, write = false): Promise<Project> {
     this.needScope(write ? "tests:write" : "tests:read");
     const p = await row<Project>(this.db.from("projects")
       .select("id, key, name, archived_at, test_types, test_levels, test_environments").eq("key", key.trim().toUpperCase()).maybeSingle());
-    const role = p ? await this.role(p.id) : null;
+    const role = p ? await this.caller.role(p.id) : null;
     // A project you can't see doesn't exist here, as in the app.
-    if (!p || !role) throw new ApiError(404, `There's no project ${key.toUpperCase()} this token can use.`);
-    if (write && !["admin", "manager", "member"].includes(role)) throw new ApiError(403, `This token can only read ${p.key}.`);
+    if (!p || !role) throw new ApiError(404, `There's no project ${key.toUpperCase()} you can see.`);
+    if (write && !["admin", "manager", "member"].includes(role)) throw new ApiError(403, `You can only read ${p.key}.`);
     return p;
   }
 
@@ -122,9 +57,9 @@ export class Ops {
     return this.project(p.key, write);
   }
 
-  /** The issue and its project, if this token may see it (and write to the project, when asked). */
+  /** The issue and its project, if the caller may see it (and write to the project, when asked). */
   private async issue(key: string, write = false) {
-    const missing = () => new ApiError(404, `There's no issue ${key.trim().toUpperCase()} this token can use.`);
+    const missing = () => new ApiError(404, `There's no issue ${key.trim().toUpperCase()} you can see.`);
     const issue = await row(this.db.from("issues").select("*").eq("key", key.trim().toUpperCase()).maybeSingle());
     if (!issue) throw missing();
     let project: Project;
@@ -193,7 +128,7 @@ export class Ops {
       rows<{ id: string; name: string }>(this.db.from("fields").select("id, name").eq("project_id", p.id)),
       args.include_comments === false
         ? Promise.resolve([] as Row[])
-        : rows(this.db.from("comments").select("author_id, body, created_at").eq("issue_id", issue.id).order("created_at")),
+        : rows(this.db.from("comments").select("id, parent_id, author_id, body, created_at").eq("issue_id", issue.id).order("created_at")),
       rows(this.db.from("test_cases").select(CASE_COLUMNS).eq("issue_id", issue.id).order("rank")),
       this.knownAreas(p.id),
     ]);
@@ -218,6 +153,8 @@ export class Ops {
       fields: Object.fromEntries(fields.filter((f) => custom && f.id in custom).map((f) => [f.name, custom![f.id]])),
       description: htmlToMarkdown(String(issue.description ?? "")),
       comments: comments.map((c) => ({
+        id: c.id,
+        ...(c.parent_id ? { reply_to: c.parent_id } : {}),
         author: authors.find((a) => a.id === c.author_id)?.full_name ?? null,
         at: c.created_at,
         text: htmlToMarkdown(String(c.body ?? "")),
@@ -349,7 +286,7 @@ export class Ops {
 
   private async run(key: string, write = false) {
     const run = await row(this.db.from("test_runs").select("*").eq("key", key.trim().toUpperCase()).maybeSingle());
-    if (!run) throw new ApiError(404, `There's no run ${key.toUpperCase()} this token can use.`);
+    if (!run) throw new ApiError(404, `There's no run ${key.toUpperCase()} you can see.`);
     await this.projectById(run.project_id as string, write);
     return run;
   }
@@ -454,21 +391,5 @@ export class Ops {
     const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 100);
     const runs = await rows(this.db.from("test_runs").select("*").eq("project_id", p.id).order("started_at", { ascending: false }).limit(limit));
     return { project: p.key, runs: runs.map((r) => this.runOut(r)) };
-  }
-
-  /** A tool by name (MCP's tools/call, or POST /v1/<tool>). */
-  call(tool: string, args: Args): Promise<unknown> {
-    switch (tool) {
-      case "get_issue": return this.get_issue(args);
-      case "list_test_cases": return this.list_test_cases(args);
-      case "save_test_cases": return this.save_test_cases(args);
-      case "set_automation": return this.set_automation(args);
-      case "start_run": return this.start_run(args);
-      case "record_results": return this.record_results(args);
-      case "finish_run": return this.finish_run(args);
-      case "get_run": return this.get_run(args);
-      case "list_runs": return this.list_runs(args);
-      default: throw new ApiError(404, `There's no tool ${tool}.`);
-    }
   }
 }

@@ -20,6 +20,7 @@
 // Supabase Auth's Google provider uses), GOOGLE_TOKEN_KEY (a long random
 // string), optional APP_ORIGIN (CORS).
 import { adminClient, corsHeaders, json, userClient, type Admin } from "../_shared/google.ts";
+import { viaApi } from "../_shared/jwt.ts";
 
 const CALENDAR = "https://www.googleapis.com/calendar/v3";
 // Mirrored by MAX_RANGE_DAYS in src/lib/googleCalendar.ts.
@@ -259,6 +260,8 @@ Deno.serve(async (req) => {
 
   const authorization = req.headers.get("Authorization");
   if (!authorization) return json({ error: "Sign in first" }, 401);
+  // Your calendar is yours in the app: not for an app connected to it.
+  if (viaApi(authorization)) return json({ error: "Only from Elevance Work itself" }, 403);
   const { data: me } = await userClient(authorization).rpc("current_profile_id");
   if (!me) return json({ error: "Sign in first" }, 401);
   const admin = adminClient();
