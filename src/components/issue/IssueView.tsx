@@ -1006,7 +1006,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       {errorAlert}
       {narrow ? phoneBody : (
         <Grid container spacing={4} sx={{ mt: 2.5 }}>
-          <Grid size={8}>
+          <Grid size={onClose ? 8 : { lg: 8, xl: 9 }}>
             <Stack spacing={3}>
               <Box>
                 {titleBlock}
@@ -1017,8 +1017,9 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
               {activity}
             </Stack>
           </Grid>
-          <Grid size={4}>
-            <Stack spacing={2} sx={{ position: 'sticky', top: panelScroll ? 72 : 0 }}>
+          <Grid size={onClose ? 4 : { lg: 4, xl: 3 }}>
+            {/* As a page the window scrolls: it stops below the app's header. */}
+            <Stack spacing={2} sx={{ position: 'sticky', top: panelScroll ? 72 : onClose ? 0 : 88 }}>
               {statusBlock}
               {fieldsGrid}
               {development}

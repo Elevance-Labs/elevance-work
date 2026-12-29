@@ -613,6 +613,15 @@ await click(button('Delete', dialog()!))
 check('a project admin deletes an issue', captured.deletes.some((d) => d.table === 'issues' && JSON.stringify(d.filters) === '[["id","eq","i-web-6"]]'))
 check('…and the dialog closes', await waitFor(() => !location.search.includes('issue=')), location.search)
 
+// ---------------- the issue as a page ----------------
+reset()
+signInAs(PEOPLE.member)
+await mountApp('/browse/WEB-2')
+await settleLazy()
+const pageTitle = [...document.querySelectorAll('h1')].find((h) => h.textContent === 'Hero banner')
+check('an issue opens as its own page', !!pageTitle && !dialog())
+check('…as the page itself, not in a card', !!pageTitle && !pageTitle.closest('.MuiPaper-root'))
+
 // ---------------- a key nobody can see ----------------
 reset()
 signInAs(PEOPLE.member)
