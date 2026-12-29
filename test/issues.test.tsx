@@ -284,17 +284,22 @@ await click(button('Change epic', dialog()!))
 await click(button('Remove epic'))
 check('the epic is removed from the breadcrumb', lastUpdate('issues')?.values.parent_id === null, JSON.stringify(lastUpdate('issues')))
 check('…which then offers to add one', await waitFor(() => !!button('Add epic', dialog()!)))
+const launch = table('issues').find((i) => i.id === 'i-web-1')!
+launch.description = '<p>Processes orders</p>'
+table('issues').push({ ...launch, id: 'i-web-90', number: 90, key: 'WEB-90', title: 'Vehicle Processing', description: '' })
 await click(button('Add epic', dialog()!))
 const epicPopover = () => [...document.querySelectorAll('.MuiPopover-root')].at(-1)!
 const epicsFound = () => options().map((o) => o.textContent).join()
-await type('Epic', 'aunc SITE', epicPopover())
-check('an epic is found by any part of its title', await waitFor(() => epicsFound() === 'WEB-1Launch the new site'), epicsFound())
-table('issues').find((i) => i.id === 'i-web-1')!.description = '<p>Processes orders</p>'
-await type('Epic', 'proces', epicPopover())
-check('…not by its description', await waitFor(() => !options().length), epicsFound())
+// In the box, as a person would be: without the focus it drops what's typed.
+await waitFor(() => epicPopover().querySelector('input'))
+epicPopover().querySelector('input')!.focus()
+await type('Epic', 'hic PROCES', epicPopover())
+check('an epic is found by any part of its title, not by its description',
+  await waitFor(() => epicsFound() === 'WEB-90Vehicle Processing'), epicsFound())
 document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 await click(epicPopover().querySelector('.MuiBackdrop-root'))
 await waitFor(() => !document.querySelector('.MuiPopover-root'))
+table('issues').splice(table('issues').findIndex((i) => i.id === 'i-web-90'), 1)
 
 const titleEl = [...dialog()!.querySelectorAll('h1')].find((h) => h.textContent === 'Hero banner')
 await click(titleEl)

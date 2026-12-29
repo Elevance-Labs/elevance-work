@@ -1,8 +1,9 @@
 // Mounts the real app — AuthProvider, routes, layout — at a path, the way
 // main.tsx does but with a MemoryRouter. Sign in first with `signInAs` from
 // the mock. Import this only after `setupDom()`.
+import { useContext, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, UNSAFE_NavigationContext, useLocation, type Location } from 'react-router-dom'
 import { CssBaseline, ThemeProvider } from '@mui/material'
 import App from '../src/App'
 import { preloadAllPages } from '../src/lazyPages'
@@ -10,7 +11,7 @@ import { AuthProvider } from '../src/auth/AuthProvider'
 import { clearProjectMeta } from '../src/workspace/useProjectMeta'
 import { clearWidgetCache } from '../src/components/insights/useWidgetQuery'
 import { theme, themeSettings } from '../src/theme'
-import { settle } from './setup'
+import { settle, watchNavigation } from './setup'
 
 // No opening or closing animations: a menu or dialog on its way out is still
 // in the page, and on a slow machine a check would find it there.
@@ -29,9 +30,15 @@ let root: Root | null = null
 export const location = { pathname: '', search: '' }
 
 function LocationProbe() {
-  const { pathname, search } = useLocation()
-  location.pathname = pathname
-  location.search = search
+  const shown = useLocation()
+  // The router's history has an address as soon as it is asked for.
+  const history = useContext(UNSAFE_NavigationContext).navigator as unknown as { location: Location }
+  location.pathname = shown.pathname
+  location.search = shown.search
+  useLayoutEffect(() => {
+    watchNavigation(() => history.location.key !== shown.key)
+    return () => watchNavigation(() => false)
+  }, [history, shown])
   return null
 }
 

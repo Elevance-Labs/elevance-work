@@ -557,8 +557,9 @@ Full detail in `supabase/schema.sql`.
   filtering incl. `or` / `range` / `textSearch`, writes that stick, a few
   trigger mirrors, project visibility on select, recorded calls, `failNext`,
   `functions.invoke`, `storage` (the attachments bucket, `storedObjects`), channels). It does **not** enforce RLS — `test/sql/` does.
-  Router navigations are transitions: wait for the effect (`waitFor`), not a
-  fixed delay. `mountApp` (`test/app.tsx`) loads every lazy page first; a
+  Router navigations are transitions: `settle` (so `click`, `choose`) waits until
+  the address asked for is shown; for anything later wait for the effect
+  (`waitFor`), not a fixed delay. `mountApp` (`test/app.tsx`) loads every lazy page first; a
   new lazy page goes in `preloadAllPages`, any other lazy part in its `parts`.
   It mounts with animations off (a closing menu would still be in the page).
   CI is slow: wait for what a check needs, never for a time to pass.

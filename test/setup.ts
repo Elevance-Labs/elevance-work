@@ -127,9 +127,17 @@ const win = () => (globalThis as unknown as { window: Window & typeof globalThis
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// Whether the router has yet to show an address it was asked for; `mountApp` sets it.
+let navigating = () => false
+export const watchNavigation = (pending: () => boolean) => {
+  navigating = pending
+}
+
 /**
  * Let effects, mock queries and MUI transitions settle: wait `ms`, then until
- * no spinner or loading bar is left (pages show one while they fetch), up to 3s.
+ * the page shows the address it was sent to (filters live there, and the
+ * router commits it as a transition: late on a slow machine) and no spinner or
+ * loading bar is left (pages show one while they fetch), up to 3s.
  */
 export async function settle(ms = 30) {
   await sleep(ms)
@@ -138,7 +146,7 @@ export async function settle(ms = 30) {
   // Indeterminate only: a determinate bar (a leave balance) is content, not loading.
   const loading = () =>
     doc().querySelector('.MuiLinearProgress-indeterminate, .MuiCircularProgress-indeterminate')
-  for (let waited = 0; waited < 3000 && loading(); waited += 20) await sleep(20)
+  for (let waited = 0; waited < 3000 && (navigating() || loading()); waited += 20) await sleep(20)
 }
 
 /**
