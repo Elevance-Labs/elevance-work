@@ -844,8 +844,6 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         <IssueTestCases key={issue.id} issue={issue} project={project} role={role} shown={show('tests')}
           autoStart={revealed.includes('tests')} onCount={setTestCount} />
       )}
-      {/* Wide, it is beside the issue, under its status. */}
-      {narrow && development}
       <Attachments issueId={issue.id} attachments={data.attachments} role={role} inputId={attachInputId} collapsed={!show('attach')}
         onChange={(attachments) => setData((d) => d && { ...d, attachments })} />
       {show('docs') && (
@@ -942,6 +940,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       {sections}
       <Section title="Details">
         {fieldsGrid}
+        {development && <Box sx={{ mt: 2 }}>{development}</Box>}
         <Box sx={{ mt: 2 }}>{stamps}</Box>
       </Section>
       {!pinned && activity}
@@ -1021,8 +1020,8 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
           <Grid size={4}>
             <Stack spacing={2} sx={{ position: 'sticky', top: panelScroll ? 72 : 0 }}>
               {statusBlock}
-              {development && <Box sx={{ pb: 1 }}>{development}</Box>}
               {fieldsGrid}
+              {development}
               <Divider />
               {stamps}
             </Stack>

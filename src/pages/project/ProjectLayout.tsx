@@ -43,10 +43,10 @@ export default function ProjectLayout() {
     ...(on('cycles') ? [{ to: `${base}/cycles`, label: 'Cycles' }] : []),
     ...(on('timeline') ? [{ to: `${base}/timeline`, label: 'Timeline' }] : []),
     ...(on('calendar') ? [{ to: `${base}/calendar`, label: 'Calendar' }] : []),
-    ...(on('tests') ? [{ to: `${base}/tests`, label: 'Tests' }] : []),
-    ...(on('development') ? [{ to: `${base}/development`, label: 'Development' }] : []),
     ...(on('releases') ? [{ to: `${base}/releases`, label: 'Releases' }] : []),
     ...(on('docs') ? [{ to: `${base}/docs`, label: 'Docs' }] : []),
+    ...(on('development') ? [{ to: `${base}/development`, label: 'Development' }] : []),
+    ...(on('tests') ? [{ to: `${base}/tests`, label: 'Tests' }] : []),
     ...(can.manageProject(role) ? [{ to: `${base}/settings`, label: 'Settings' }] : []),
   ]
   const current = [...tabs].sort((a, b) => b.to.length - a.to.length).find((t) => pathname === t.to || pathname.startsWith(`${t.to}/`))

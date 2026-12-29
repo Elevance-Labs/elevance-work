@@ -19,12 +19,6 @@ export function leadingPull(links: DevLink[]): DevLink | null {
   return links.filter((l) => l.kind === 'pull_request').sort((a, b) => rank(a) - rank(b) || newest(a, b))[0] ?? null
 }
 
-/** A branch name that links itself to the issue: `web-12-fix-the-footer`. */
-export function branchExample(key: string, title: string) {
-  const words = title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(/[\s-]+/).filter(Boolean).slice(0, 4)
-  return [key.toLowerCase(), ...words].join('-').slice(0, 48).replace(/-+$/, '')
-}
-
 // ---------------- the project's Development tab ----------------
 
 export type DevIssue = Pick<Issue, 'id' | 'key' | 'title' | 'type_id' | 'place' | 'status_id'>

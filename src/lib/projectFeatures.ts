@@ -12,15 +12,16 @@ export interface FeatureInfo {
   help: string
 }
 
+// In the order of their tabs (ProjectLayout).
 export const FEATURES: FeatureInfo[] = [
   { key: 'board', label: 'Board', help: 'Work pushed from the worklog, in the board’s columns; it flows until done.' },
   { key: 'cycles', label: 'Cycles', help: 'Back-to-back time boxes of the length you set; open work rolls into the next.' },
-  { key: 'tests', label: 'Tests', help: 'End-to-end test cases and their runs. Off hides them, on issues too; tools can still record.' },
   { key: 'timeline', label: 'Timeline', help: 'Epics on a calendar of months.' },
   { key: 'calendar', label: 'Calendar', help: 'The project’s dates beside your meetings.' },
-  { key: 'development', label: 'Development', help: 'GitHub pull requests, branches and commits that name an issue’s key. Off hides them on issues too; they are still recorded.' },
   { key: 'releases', label: 'Releases', help: 'Versions, their notes and dates. Off hides the release field on issues; the values are kept.' },
   { key: 'docs', label: 'Docs', help: 'Google Docs, Sheets, Slides and Drive files linked to the project.' },
+  { key: 'development', label: 'Development', help: 'GitHub pull requests, branches and commits that name an issue’s key. Off hides them on issues too; they are still recorded.' },
+  { key: 'tests', label: 'Tests', help: 'End-to-end test cases and their runs. Off hides them, on issues too; tools can still record.' },
 ]
 
 type WithFeatures = Pick<Project, 'disabled_features'>
@@ -44,12 +45,12 @@ export function withFeature(project: WithFeatures, feature: ProjectFeature, on: 
 const TAB_OF: Record<string, ProjectFeature> = {
   board: 'board',
   cycles: 'cycles',
-  tests: 'tests',
-  development: 'development',
   timeline: 'timeline',
   calendar: 'calendar',
   releases: 'releases',
   docs: 'docs',
+  development: 'development',
+  tests: 'tests',
 }
 
 /** The feature a path under the project belongs to (`releases/abc` → releases), if any. */

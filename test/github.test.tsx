@@ -1,12 +1,12 @@
 // GitHub links: what a webhook delivery says about our issues (the parser the
 // `github` Edge Function runs), what it records, and where the app shows it:
 // an issue's Development section, a board card's mark, the project's tab.
-import { setupDom, reporter, text, button, click, freezeToday, settle, typeInto, waitFor } from './setup'
+import { setupDom, reporter, text, button, click, field, freezeToday, settle, typeInto, waitFor } from './setup'
 setupDom()
 
 const { issueKeys, parse } = await import('../supabase/functions/github/parse')
 const { record } = await import('../supabase/functions/github/record')
-const { sortDevLinks, leadingPull, branchExample, devEntries, devSections } = await import('../src/lib/devLinks')
+const { sortDevLinks, leadingPull, devEntries, devSections } = await import('../src/lib/devLinks')
 const { mountApp, location } = await import('./app')
 const { reset, signInAs, asService, supabase, captured, failNext, table, PEOPLE, TODAY } = await import('./mockSupabase')
 type DevLink = import('../src/lib/types').DevLink
@@ -106,9 +106,6 @@ check('the pull request a card shows: an open one before any other, else the new
   leadingPull([link('1', 'pull_request', '2026-10-03', { state: 'merged' }), link('2', 'pull_request', '2026-10-01', { state: 'open' })])?.id === '2' &&
   leadingPull([link('1', 'pull_request', '2026-10-03', { state: 'merged' }), link('3', 'pull_request', '2026-10-04', { state: 'merged' })])?.id === '3' &&
   leadingPull([link('b', 'branch', '2026-10-03')]) === null)
-check('the example branch is named for the issue', branchExample('WEB-3', 'Fix the footer links, on phones!') === 'web-3-fix-the-footer-links')
-check('…whatever its title, and would link itself',
-  ['', 'תפריט', 'Ünïcode — dashes', 'x'.repeat(200)].every((t) => /^web-3(-[a-z0-9]+)*$/.test(branchExample('WEB-3', t)) && issueKeys(branchExample('WEB-3', t))[0] === 'WEB-3'))
 
 const devIssue = (key: string) => ({ id: key, key, title: `title ${key}`, type_id: 't-task', place: 'board' as const, status_id: 'st' })
 const sections = devSections(devEntries([
@@ -130,10 +127,21 @@ const section = () => document.querySelector('[data-development]')
 reset()
 signInAs(PEOPLE.member)
 await mountApp('/browse/WEB-2')
-check('an issue with no code says how to link some', await waitFor(() => section()?.textContent?.includes('Put the key in the branch name')))
-check('…with a branch and a title to copy from', section()!.textContent!.includes('web-2-hero-banner') && section()!.textContent!.includes('WEB-2 Hero banner'))
+const toggle = () => section()?.querySelector('[aria-controls]')
+check('an issue with no code has its Development folded: the title, the key to copy, a toggle',
+  await waitFor(() => section()) && toggle()?.getAttribute('aria-expanded') === 'false' && button('Copy WEB-2')?.textContent === 'WEB-2' && !document.querySelector('[data-linking-help]'))
+check('…after the fields, before when it was created',
+  !!(field('Due date')!.compareDocumentPosition(section()!) & 4) &&
+  !!(section()!.compareDocumentPosition([...document.querySelectorAll('span')].find((e) => e.textContent?.startsWith('Created '))!) & 4))
 await click(button('Copy WEB-2'))
-check('its key is copied from there', copied.join() === 'WEB-2' && await waitFor(() => !!button('Copied')), copied.join())
+check('copying the key doesn’t open it', copied.join() === 'WEB-2' && toggle()?.getAttribute('aria-expanded') === 'false')
+copied.length = 0
+await click(toggle())
+check('opened, it says how to link some', await waitFor(() => section()?.textContent?.includes('Put the key in the branch name')) && toggle()?.getAttribute('aria-expanded') === 'true')
+const examples = [...document.querySelectorAll('[data-linking-help] [title]')].map((e) => e.textContent)
+check('…with a branch, only the key, and a pull request title', examples.join() === 'web-2,WEB-2 Hero banner', examples.join())
+check('…and that branch would link itself', issueKeys(examples[0]).join() === 'WEB-2')
+check('the button says it copied', await waitFor(() => !!button('Copied')))
 
 reset()
 table('projects').find((p) => p.id === 'pr-web')!.disabled_features = ['development']
@@ -164,7 +172,7 @@ const withLinks = () => {
 }
 withLinks()
 await mountApp('/browse/WEB-2')
-check('with code, the issue shows its Development', await waitFor(() => section()))
+check('with code, the issue’s Development is open', await waitFor(() => section()) && toggle()?.getAttribute('aria-expanded') === 'true')
 const devRows = () => [...document.querySelectorAll('[data-dev-link]')]
 check('the pull request leads, with its state', devRows()[0]?.getAttribute('data-dev-link') === 'pull_request' && devRows()[0].textContent?.includes('#7') === true && devRows()[0].textContent!.includes('Open'),
   devRows()[0]?.textContent ?? '')
@@ -177,6 +185,8 @@ check('a long run of commits is summed up, newest kept', devRows().filter((r) =>
 check('each opens GitHub in a new tab, safely',
   [...document.querySelectorAll<HTMLAnchorElement>('[data-dev-link] a')].every((a) => a.target === '_blank' && a.rel.includes('noopener') && a.href.startsWith('https://github.com/')))
 check('another issue’s pull request is not shown here', !text().includes('Someone else’s'))
+await click(toggle())
+check('it can be folded away', await waitFor(() => !document.querySelector('[data-dev-link]')))
 
 await mountApp('/browse/WEB-6')
 check('a branch with no pull request yet still says how', await waitFor(() => section()?.textContent?.includes('web-6-form')) && !!button('Copy WEB-6'))

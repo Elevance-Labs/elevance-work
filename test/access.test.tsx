@@ -96,8 +96,8 @@ reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/settings')
 check('a project member (not admin) is turned away from its settings', await waitFor(() => location.pathname === '/projects/WEB'), location.pathname)
-check('every project has its summary and worklog; this one its board, cycles, timeline, calendar, tests, development, releases and docs',
-  await waitFor(() => tabs().join() === 'Summary,Worklog,Board,Cycles,Timeline,Calendar,Tests,Development,Releases,Docs'), tabs().join())
+check('every project has its summary and worklog; this one its board, cycles, timeline, calendar, releases, docs, development and tests',
+  await waitFor(() => tabs().join() === 'Summary,Worklog,Board,Cycles,Timeline,Calendar,Releases,Docs,Development,Tests'), tabs().join())
 check('…and offered no Settings tab', !tabs().includes('Settings'), tabs().join())
 
 reset()

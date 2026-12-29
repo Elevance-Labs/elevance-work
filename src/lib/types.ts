@@ -4,7 +4,7 @@
 export type AppRole = 'admin' | 'member'
 export type ProjectRole = 'admin' | 'manager' | 'member' | 'viewer'
 export type ProjectVisibility = 'private' | 'open'
-export type ProjectFeature = 'board' | 'cycles' | 'timeline' | 'calendar' | 'tests' | 'development' | 'releases' | 'docs'
+export type ProjectFeature = 'board' | 'cycles' | 'timeline' | 'calendar' | 'releases' | 'docs' | 'development' | 'tests'
 export type StatusCategory = 'todo' | 'in_progress' | 'done'
 export type IssueLevel = 'epic' | 'standard' | 'subtask'
 export type IssuePriority = 'highest' | 'high' | 'medium' | 'low' | 'lowest'

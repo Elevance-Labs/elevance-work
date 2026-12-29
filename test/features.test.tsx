@@ -20,7 +20,7 @@ reset()
 web().disabled_features = ['timeline', 'releases', 'docs']
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
-check('a feature turned off has no tab', tabs().join() === 'Summary,Worklog,Board,Cycles,Calendar,Tests,Development', tabs().join())
+check('a feature turned off has no tab', tabs().join() === 'Summary,Worklog,Board,Cycles,Calendar,Development,Tests', tabs().join())
 
 for (const path of ['/projects/WEB/releases', '/projects/WEB/releases/rl-1', '/projects/WEB/docs', '/projects/WEB/timeline']) {
   reset()
@@ -34,7 +34,7 @@ reset()
 web().disabled_features = ['board', 'cycles', 'tests']
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB')
-check('Board, Cycles and Tests go too; the worklog stays', tabs().join() === 'Summary,Worklog,Timeline,Calendar,Development,Releases,Docs', tabs().join())
+check('Board, Cycles and Tests go too; the worklog stays', tabs().join() === 'Summary,Worklog,Timeline,Calendar,Releases,Docs,Development', tabs().join())
 check('there is no Issues tab', !tabs().includes('Issues'))
 for (const path of ['/projects/WEB/board', '/projects/WEB/cycles', '/projects/WEB/tests']) {
   reset()
@@ -112,9 +112,11 @@ reset()
 web().disabled_features = ['timeline']
 signInAs(PEOPLE.admin)
 await mountApp('/projects/WEB/settings?tab=features')
+const switches = () => [...document.querySelectorAll('[data-project-page] input[aria-label]')].map((i) => i.getAttribute('aria-label'))
 const sw = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
 check('features are switches in the settings', await waitFor(() => !!sw('Docs')) && sw('Docs')!.checked && !sw('Timeline')!.checked &&
   sw('Cycles')!.checked && sw('Tests')!.checked && !sw('Issues'))
+check('…in the order of their tabs', switches().join() === 'Board,Cycles,Timeline,Calendar,Releases,Docs,Development,Tests', switches().join())
 check('…any of them can be off, Board too', !sw('Board')!.disabled)
 await click(sw('Docs'))
 check('turning one off saves the project\'s list', await waitFor(() => JSON.stringify(lastUpdate('projects')?.values) ===

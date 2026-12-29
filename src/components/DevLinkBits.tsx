@@ -9,7 +9,6 @@ import CommitIcon from '@mui/icons-material/Commit'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import MergeIcon from '@mui/icons-material/Merge'
 import { timeAgo } from '../lib/constants'
-import { branchExample } from '../lib/devLinks'
 import type { DevLink, PullRequestState } from '../lib/types'
 
 const PR_STATE: Record<PullRequestState, { label: string; color: 'success' | 'default' | 'secondary' | 'error'; icon: string }> = {
@@ -74,17 +73,20 @@ export function CopyKey({ issueKey }: { issueKey: string }) {
     }
   }
   return (
-    <Button size="small" color="inherit" onClick={copy} startIcon={copied ? <CheckIcon color="success" /> : <ContentCopyIcon />}
-      sx={{ bgcolor: 'action.hover', color: 'text.secondary', borderRadius: 1.5, px: 1.25, py: 0.25, fontWeight: 500, whiteSpace: 'nowrap',
-        '&:hover': { bgcolor: 'action.selected', color: 'text.primary' } }}>
-      {copied ? 'Copied' : `Copy ${issueKey}`}
-    </Button>
+    <Tooltip title={copied ? 'Copied' : 'Copy the key'}>
+      <Button size="small" color="inherit" onClick={copy} aria-label={copied ? 'Copied' : `Copy ${issueKey}`}
+        startIcon={copied ? <CheckIcon color="success" /> : <ContentCopyIcon />}
+        sx={{ bgcolor: 'action.hover', color: 'text.secondary', borderRadius: 1.5, px: 1.25, py: 0.25, fontWeight: 500, whiteSpace: 'nowrap',
+          '&:hover': { bgcolor: 'action.selected', color: 'text.primary' } }}>
+        {issueKey}
+      </Button>
+    </Tooltip>
   )
 }
 
 /** Where the key goes for GitHub's work to show up here, with an example of each. */
 export function LinkingHelp({ issueKey, title }: { issueKey: string; title: string }) {
-  const examples = [['Branch', branchExample(issueKey, title)], ['PR title', `${issueKey} ${title}`]]
+  const examples = [['Branch', issueKey.toLowerCase()], ['PR title', `${issueKey} ${title}`]]
   return (
     <Box data-linking-help>
       <Typography variant="caption" component="p" sx={{ color: 'text.secondary', mb: 0.75 }}>
