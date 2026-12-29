@@ -38,6 +38,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import LanguageIcon from '@mui/icons-material/Language'
 import LinkIcon from '@mui/icons-material/Link'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
@@ -56,7 +57,7 @@ import { featureOn } from '../../lib/projectFeatures'
 import { escapeTo } from '../../lib/search'
 import { clearDraft, draftKey, readDraft, writeDraft } from '../../lib/drafts'
 import type {
-  Attachment, Comment, CommentReaction, CustomValues, DevLink, Doc, Issue, IssueDetail, IssueEvent, IssueLink, IssueViewMode, Profile,
+  Attachment, Comment, CommentReaction, CustomValues, DevLink, Doc, Issue, IssueDetail, IssueEvent, IssueLink, IssueViewMode, Profile, WebLink,
 } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
@@ -84,9 +85,10 @@ import MoveDialog from './MoveDialog'
 import ReleaseField from './ReleaseField'
 import { useUnplanning } from './unplanning'
 import { Children, Links, type LinkedIssue } from './Relations'
+import WebLinks from './WebLinks'
 
 /** The sections that fold away while empty, each with its quick-add button. */
-type QuickAdd = 'children' | 'links' | 'tests' | 'attach' | 'docs' | 'todos'
+type QuickAdd = 'children' | 'links' | 'tests' | 'attach' | 'web' | 'docs' | 'todos'
 interface QuickButton {
   key: QuickAdd
   label: string
@@ -102,6 +104,7 @@ interface Loaded {
   children: Issue[]
   links: LinkedIssue[]
   attachments: Attachment[]
+  webLinks: WebLink[]
   devLinks: DevLink[]
   docs: Doc[]
   comments: Comment[]
@@ -114,7 +117,7 @@ async function loadIssue(key: string): Promise<Loaded | null> {
   const { data } = await supabase.from('issues').select(ISSUE_DETAIL_COLUMNS).eq('key', key).maybeSingle()
   if (!data) return null
   const issue = data as unknown as IssueDetail
-  const [parent, children, out, inn, attachments, docs, comments, reactions, events, watchers, devLinks] = await Promise.all([
+  const [parent, children, out, inn, attachments, docs, comments, reactions, events, watchers, devLinks, webLinks] = await Promise.all([
     issue.parent_id ? supabase.from('issues').select(ISSUE_COLUMNS).eq('id', issue.parent_id).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from('issues').select(ISSUE_COLUMNS).eq('parent_id', issue.id),
     supabase.from('issue_links').select('*').eq('source_id', issue.id),
@@ -126,6 +129,7 @@ async function loadIssue(key: string): Promise<Loaded | null> {
     supabase.from('issue_events').select('*').eq('issue_id', issue.id).order('created_at'),
     supabase.from('issue_watchers').select('profile_id').eq('issue_id', issue.id),
     supabase.from('issue_dev_links').select('*').eq('issue_id', issue.id),
+    supabase.from('issue_web_links').select('*').eq('issue_id', issue.id).order('created_at'),
   ])
   const linkRows = [...((out.data ?? []) as IssueLink[]), ...((inn.data ?? []) as IssueLink[])]
   const otherIds = [...new Set(linkRows.map((l) => (l.source_id === issue.id ? l.target_id : l.source_id)))]
@@ -142,6 +146,7 @@ async function loadIssue(key: string): Promise<Loaded | null> {
       return other ? [{ link, other }] : []
     }),
     attachments: (attachments.data ?? []) as Attachment[],
+    webLinks: (webLinks.data ?? []) as WebLink[],
     devLinks: (devLinks.data ?? []) as DevLink[],
     docs: (docs.data ?? []) as Doc[],
     comments: (comments.data ?? []) as Comment[],
@@ -285,6 +290,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     children: data.children.length > 0,
     links: data.links.length > 0,
     attach: data.attachments.length > 0,
+    web: data.webLinks.length > 0,
     docs: data.docs.length > 0,
     tests: !!testCount,
     todos: !!todoCount,
@@ -304,6 +310,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     editable && { key: 'links', label: 'Link issue', icon: <AddLinkIcon />, onClick: reveal('links') },
     testsOn && can.editTests(role) && testCount === 0 && { key: 'tests', label: 'Add test cases', icon: <FactCheckOutlinedIcon />, onClick: reveal('tests') },
     editable && { key: 'attach', label: 'Attach', icon: <AttachFileIcon />, htmlFor: attachInputId },
+    editable && { key: 'web', label: 'Add link', icon: <LanguageIcon />, onClick: reveal('web') },
     can.addDocs(role) && { key: 'docs', label: 'Add doc', icon: <DescriptionOutlinedIcon />, onClick: reveal('docs') },
     todoCount === 0 && { key: 'todos', label: 'Add todo', icon: <ChecklistOutlinedIcon />, onClick: reveal('todos') },
   ] as (QuickButton | false)[]).filter((q): q is QuickButton => !!q && !show(q.key))
@@ -834,6 +841,10 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       )}
       <Attachments issueId={issue.id} attachments={data.attachments} role={role} inputId={attachInputId} collapsed={!show('attach')}
         onChange={(attachments) => setData((d) => d && { ...d, attachments })} />
+      {show('web') && (
+        <WebLinks issueId={issue.id} links={data.webLinks} role={role} startAdding={revealed.includes('web')}
+          onChange={(update) => setData((d) => d && { ...d, webLinks: update(d.webLinks) })} />
+      )}
       {show('docs') && (
         <Section title="Docs">
           <DocsList projectId={issue.project_id} issueId={issue.id} docs={data.docs} role={role} dense

@@ -328,6 +328,18 @@ export interface Doc {
   created_at: string
 }
 
+/** A link on an issue to any page; no title: its address stands in (lib/webLinks). */
+export interface WebLink {
+  id: string
+  issue_id: string
+  url: string
+  title: string | null
+  /** The site's icon, as a data: image. */
+  icon: string | null
+  created_by: string | null
+  created_at: string
+}
+
 export interface SavedFilter {
   id: string
   owner_id: string

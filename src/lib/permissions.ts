@@ -50,6 +50,8 @@ export const can = {
   /** Files go with your own comments, if you may add files to the issue (attachments_guard and the policies check both). */
   attachToComment: (authorId: string | null, me: Profile, role: ProjectRole | null) =>
     authorId === me.id && edits(role),
+  /** A web link on an issue: who added it, or a manager (issue_web_links_delete). */
+  deleteWebLink: (createdBy: string | null, me: Profile, role: ProjectRole | null) => createdBy === me.id || manages(role),
   deleteDoc: (createdBy: string | null, me: Profile, role: ProjectRole | null) => createdBy === me.id || manages(role),
   /** The shared calendar: the creator or a workspace admin. */
   editEvent: (createdBy: string | null, me: Profile) => createdBy === me.id || me.app_role === 'admin',

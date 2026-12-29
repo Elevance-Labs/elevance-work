@@ -1,6 +1,6 @@
 -- Elevance Work: people, projects, issues (triage, worklog, board, cycles),
 -- releases, comments,
--- attachments (Supabase Storage) and linked Google docs, notifications, the shared calendar,
+-- attachments (Supabase Storage), web links and linked Google docs, notifications, the shared calendar,
 -- todos and their lists, notes, saved filters, test cases and their results,
 -- and the hooks that reach Google Chat and Calendar.
 
@@ -1555,6 +1555,21 @@ create table public.documents (
 create index documents_project_idx on public.documents (project_id);
 create index documents_issue_idx on public.documents (issue_id);
 
+-- Web links on an issue: any page's address, an optional title, and the site's
+-- icon as a small data: image. The app gets a suggested title and the icon
+-- from the `link-preview` Edge Function, which reads the page.
+create table public.issue_web_links (
+  id         uuid primary key default gen_random_uuid(),
+  issue_id   uuid not null references public.issues (id) on delete cascade,
+  url        text not null check (length(url) <= 2048 and url ~ '^https?://[^\s]+$'),
+  title      text check (length(title) between 1 and 200),
+  icon       text check (length(icon) <= 90000
+                         and icon ~ '^data:image/(png|gif|jpeg|webp|x-icon|svg\+xml);base64,[A-Za-z0-9+/]+=*$'),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index issue_web_links_issue_idx on public.issue_web_links (issue_id);
+
 create table public.saved_filters (
   id         uuid primary key default gen_random_uuid(),
   owner_id   uuid not null references public.profiles (id) on delete cascade,
@@ -2864,6 +2879,21 @@ create trigger documents_stamp
   before insert on public.documents
   for each row execute function public.documents_stamp();
 
+create function public.issue_web_links_stamp()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' and auth.uid() is not null then
+    new.created_by := public.current_profile_id();
+  end if;
+  new.title := nullif(trim(new.title), '');
+  return new;
+end;
+$$;
+
+create trigger issue_web_links_stamp
+  before insert or update on public.issue_web_links
+  for each row execute function public.issue_web_links_stamp();
+
 -- The issue a stored attachment belongs to: its path's first folder (null if
 -- that isn't an id).
 create function public.attachment_object_issue(p_name text)
@@ -3536,6 +3566,10 @@ grant select, delete on public.documents to authenticated;
 grant insert (project_id, issue_id, title, url, doc_type) on public.documents to authenticated;
 grant update (title, issue_id) on public.documents to authenticated;
 
+grant select, delete on public.issue_web_links to authenticated;
+grant insert (issue_id, url, title, icon) on public.issue_web_links to authenticated;
+grant update (url, title, icon) on public.issue_web_links to authenticated;
+
 grant select, delete on public.saved_filters to authenticated;
 -- project_ids and shared are saved_filters_stamp's (the previous build still inserts shared).
 grant insert (name, query, shared, visibility, shared_with) on public.saved_filters to authenticated;
@@ -3632,6 +3666,7 @@ alter table public.issue_watchers enable row level security;
 alter table public.comments enable row level security;
 alter table public.comment_reactions enable row level security;
 alter table public.attachments enable row level security;
+alter table public.issue_web_links enable row level security;
 alter table public.documents enable row level security;
 alter table public.saved_filters enable row level security;
 alter table public.saved_filter_pins enable row level security;
@@ -3834,6 +3869,16 @@ create policy documents_update on public.documents for update to authenticated
   using (public.can_edit_project(project_id)) with check (public.can_edit_project(project_id));
 create policy documents_delete on public.documents for delete to authenticated
   using (created_by = (select public.current_profile_id()) or public.can_manage_project(project_id));
+
+create policy issue_web_links_select on public.issue_web_links for select to authenticated
+  using (public.can_view_issue(issue_id));
+create policy issue_web_links_insert on public.issue_web_links for insert to authenticated
+  with check (public.can_edit_issue(issue_id));
+create policy issue_web_links_update on public.issue_web_links for update to authenticated
+  using (public.can_edit_issue(issue_id)) with check (public.can_edit_issue(issue_id));
+create policy issue_web_links_delete on public.issue_web_links for delete to authenticated
+  using (created_by = (select public.current_profile_id())
+         or public.can_manage_project((select i.project_id from public.issues i where i.id = issue_id)));
 
 create policy saved_filters_select on public.saved_filters for select to authenticated
   using (owner_id = (select public.current_profile_id())

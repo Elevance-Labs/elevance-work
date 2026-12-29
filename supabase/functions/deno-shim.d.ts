@@ -3,6 +3,7 @@
 // types in node_modules. The Edge runtime itself never reads this file.
 declare namespace Deno {
   const env: { get(name: string): string | undefined }
+  function resolveDns(host: string, type: 'A' | 'AAAA'): Promise<string[]>
   function serve(handler: (req: Request) => Response | Promise<Response>): void
 }
 declare module 'https://esm.sh/@supabase/supabase-js@2.117.2' {

@@ -498,6 +498,9 @@ function insertDefaults(table: string, row: Row): Row {
       return { ...row, decision: null, comment: '', decided_at: null, added_by: me()?.id, created_at: now }
     case 'documents':
       return { issue_id: null, ...row, created_by: me()?.id }
+    // issue_web_links_stamp: who added it, and a blank title is none.
+    case 'issue_web_links':
+      return { icon: null, created_at: now, ...row, title: String(row.title ?? '').trim() || null, created_by: me()?.id }
     case 'attachments': {
       // attachments_guard: the uploader, and size and type from the stored file.
       const stored = storedObjects.get(`attachments/${row.storage_path}`)
@@ -692,6 +695,12 @@ export const googleCalendar = {
 }
 
 
+/** What the `link-preview` function finds at an address; it answers once `wait` is over. */
+export const linkPreviews = {
+  pages: {} as Record<string, { title: string | null; icon: string | null }>,
+  wait: null as Promise<void> | null,
+}
+
 /** Sign in as this person, before mounting. `null` = signed in but refused. */
 export function signInAs(who: Profile | null) {
   authState.session = { user: { id: `auth-${who?.id ?? 'stranger'}` } }
@@ -721,6 +730,7 @@ export function reset() {
     cycle_issues: [],
     issue_links: [],
     issue_dev_links: [],
+    issue_web_links: [],
     issue_watchers: [{ issue_id: 'i-web-2', profile_id: 'p-sara' }],
     comments: copy(COMMENTS),
     comment_reactions: copy(COMMENT_REACTIONS),
@@ -742,6 +752,7 @@ export function reset() {
   for (const c of db.test_cases) latestResult(c.id)
   for (const list of Object.values(captured)) list.length = 0
   storedObjects.clear()
+  Object.assign(linkPreviews, { pages: {}, wait: null })
   realtime.length = 0
   failures.clear()
   Object.assign(googleCalendar, { connected: false, lapsed: false, events: [] })
@@ -1302,6 +1313,11 @@ export const supabase = {
       captured.calls.push(`functions.${name}`)
       const error = takeFailure(`functions.${name}`)
       if (error) return { data: null, error: { message: error.message, context: { json: async () => ({ error: error.message }) } } }
+      if (name === 'link-preview') {
+        const { url } = body as { url: string }
+        await linkPreviews.wait
+        return { data: linkPreviews.pages[url] ?? { title: null, icon: null }, error: null }
+      }
       return { data: name === 'google-calendar' ? googleCalendarFn(body) : null, error: null }
     },
   },

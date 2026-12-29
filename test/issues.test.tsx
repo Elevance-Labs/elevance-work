@@ -211,14 +211,14 @@ check('…with a way to open it as a page', !!dialog()?.querySelector('[aria-lab
 check('…its sub-task', dialog()?.textContent?.includes('Headline copy'))
 const quick = () => [...(labelled('Add to this issue', dialog()!)?.querySelectorAll('.MuiButton-root') ?? [])].map((b) => b.textContent).join()
 const headings = () => [...dialog()!.querySelectorAll('h2')].map((h) => h.textContent ?? '')
-check('empty sections fold into one row of buttons under the title', quick() === 'Link issue,Attach,Add doc', quick())
+check('empty sections fold into one row of buttons under the title', quick() === 'Link issue,Attach,Add link,Add doc', quick())
 check('…so no empty headings take room', !headings().some((h) => /^(Linked issues|Attachments|Docs)/.test(h)) &&
   !dialog()?.textContent?.includes('No links.') && !dialog()?.textContent?.includes('No files.'))
 check('…while sections with something in them show', headings().some((h) => h.startsWith('Sub-tasks')) &&
   !!labelled('New todo', dialog()!) && !labelled('New todo', dialog()!)?.closest('[hidden]'))
 await click(button('Link issue', dialog()!))
 check('a button opens its section, ready to add', headings().includes('Linked issues') && !!button('Cancel', dialog()!) &&
-  quick() === 'Attach,Add doc', quick())
+  quick() === 'Attach,Add link,Add doc', quick())
 check('…and Attach opens the file picker (a label for the issue’s file input)',
   button('Attach', dialog()!)?.tagName === 'LABEL' && button('Attach', dialog()!)?.getAttribute('for') === labelled('Attach files to the issue', dialog()!)?.id)
 check('…and its comment', dialog()?.textContent?.includes('Use the new photo'))
@@ -507,7 +507,7 @@ check('…but only Google links', dialog()?.textContent?.includes('Paste a link 
 await mountApp('/projects/WEB/issues?issue=WEB-6')
 await settleLazy()
 check('an issue with nothing yet is the title, a row of buttons, the description and comments',
-  await waitFor(() => quick() === 'Add sub-task,Link issue,Add test cases,Attach,Add doc,Add todo'), quick())
+  await waitFor(() => quick() === 'Add sub-task,Link issue,Add test cases,Attach,Add link,Add doc,Add todo'), quick())
 check('…its test cases folded away too', !dialog()?.querySelector('table[role="grid"]'))
 check('…its empty todos folded away too', !!labelled('New todo', dialog()!)?.closest('[hidden]'))
 await click(button('Add todo', dialog()!))
