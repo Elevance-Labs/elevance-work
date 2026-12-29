@@ -13,6 +13,8 @@ export interface Option {
   value: string
   label: string
   icon?: ReactNode
+  // Drawn in place of the label (a status's lozenge); the search still reads the label.
+  display?: ReactNode
   // A heading the option goes under.
   group?: string
   // What ticking it stands for, when more than its value (a status several projects have).
@@ -54,7 +56,7 @@ export function OptionList({ label, options, value, onChange, mark = 'check' }: 
         {mark === 'radio' && <Radio size="small" checked={on} tabIndex={-1} sx={{ p: 0.5, mr: 1 }} />}
         {mark === 'check' && <Checkbox size="small" checked={on} tabIndex={-1} sx={{ p: 0.5, mr: 1 }} />}
         {o.icon && <ListItemIcon sx={{ minWidth: 30 }}>{o.icon}</ListItemIcon>}
-        <ListItemText primary={o.label} slotProps={{ primary: { noWrap: true } }} />
+        <ListItemText primary={o.display ?? o.label} slotProps={{ primary: { noWrap: true } }} />
       </MenuItem>,
     )
   }

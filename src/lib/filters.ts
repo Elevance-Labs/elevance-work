@@ -157,8 +157,8 @@ export function filterFromQuery(query: Record<string, unknown> | null | undefine
 }
 
 // Lists are comma-separated in the address; an option's own commas are escaped.
-const joinList = (xs: string[]) => xs.map((x) => x.replace(/[\\,]/g, '\\$&')).join(',')
-const splitList = (s: string) =>
+export const joinList = (xs: string[]) => xs.map((x) => x.replace(/[\\,]/g, '\\$&')).join(',')
+export const splitList = (s: string) =>
   (s.match(/(?:\\.|[^,\\])+/gs) ?? []).map((x) => x.replace(/\\(.)/gs, '$1'))
 
 export function filterToSearch(filter: IssueFilter, base = new URLSearchParams()) {

@@ -27,6 +27,7 @@ const { viewSearch } = await import('../src/lib/filters')
 const todosLib = await import('../src/lib/todos')
 const backlogLib = await import('../src/lib/worklog')
 const cyclesLib = await import('../src/lib/cycles')
+const boardFilterLib = await import('../src/lib/boardFilter')
 const workflowLib = await import('../src/lib/workflow')
 const tc = await import('../src/lib/testCases')
 type Issue = import('../src/lib/types').Issue
@@ -790,6 +791,35 @@ check('the last thing done to an issue, in words',
     !needsOwner(issue('a', board), { place: 'worklog', cycle_id: null }) && !needsOwner(issue('a', board), board))
 }
 
+// ---------------- the board's Filter button ----------------
+{
+  const { matchesBoardFilter, boardFilterCount, boardFilterValues } = boardFilterLib
+  const epic = issue('ep')
+  const story = issue('s', { parent_id: 'ep', assignee_id: 'a', status_id: 'doing', labels: ['web', 'ui'] })
+  const sub = issue('sub', { parent_id: 's', assignee_id: 'b', coassignee_ids: ['a'], type_id: 'sub' })
+  const loose = issue('l')
+  const all = [story, sub, loose]
+  const find = (id: string) => [epic, ...all].find((i) => i.id === id)
+  const keeps = (f: Parameters<typeof matchesBoardFilter>[1]) => all.filter((i) => matchesBoardFilter(i, f, find)).map((i) => i.id).join()
+  check('no field, or an emptied one, keeps everything', keeps({}) === 's,sub,l' && keeps({ status: [] }) === 's,sub,l')
+  check('a parent keeps its children, an epic their sub-tasks too', keeps({ parent: ['s'] }) === 'sub' && keeps({ parent: ['ep'] }) === 's,sub')
+  check('owner and assignee are fields of their own', keeps({ owner: ['a'] }) === 's' && keeps({ assignee: ['a'] }) === 'sub')
+  check('status, type and labels', keeps({ status: ['doing'] }) === 's' && keeps({ type: ['sub'] }) === 'sub' && keeps({ labels: ['ui', 'other'] }) === 's')
+  check('“none” keeps what has nothing there, beside other values', keeps({ parent: ['__none'] }) === 'l' && keeps({ owner: ['__none', 'b'] }) === 'sub,l' &&
+    keeps({ labels: ['__none'] }) === 'sub,l')
+  check('any value of a field, every field in use', keeps({ owner: ['a', 'b'], parent: ['ep'], status: ['todo'] }) === 'sub')
+  check('…counted by field, not by value', boardFilterCount({ owner: ['a', 'b'], status: ['todo'], labels: [] }) === 2 && boardFilterCount({}) === 0)
+  check('a field offers what the issues have, and what is ticked', boardFilterValues('owner', all, { owner: ['gone'] }, find).sort().join() === '__none,a,b,gone')
+  const { boardViewFromParams, boardViewToParams } = boardFilterLib
+  const view = { text: 'a, b', people: ['p1', 'none'], flagged: true, group: 'epic' as const, fields: { owner: ['__none', 'p2'], labels: ['ui, web', 'x'] } }
+  const address = boardViewToParams(view, new URLSearchParams('cycle=2&issue=WEB-1&status=old')).toString()
+  check('the board’s view goes through its address and back, a label’s comma too',
+    JSON.stringify(boardViewFromParams(new URLSearchParams(address))) === JSON.stringify(view), address)
+  check('…the cycle and an open issue kept, a field no longer in use dropped', address.startsWith('cycle=2&issue=WEB-1&') && !address.includes('status'), address)
+  check('…nothing in it when nothing is in use', boardViewToParams(boardViewFromParams(new URLSearchParams('group=nonsense'))).toString() === '')
+  check('…never an epic the board has not read', boardFilterValues('parent', [sub], {}, (id) => (id === 's' ? story : undefined)).join() === 's')
+}
+
 // ---------------- the worklog's quick filters and epics ----------------
 {
   const { EMPTY_WORKLOG_FILTER: F, NO_EPIC, matchesWorklog, worklogFiltered, epicProgress } = backlogLib
@@ -813,6 +843,10 @@ check('the last thing done to an issue, in words',
     !matchesWorklog(nobody, { ...F, epic: 'ep' }, 'me', now) && matchesWorklog(nobody, { ...F, epic: NO_EPIC }, 'me', now) &&
     !matchesWorklog(mine, { ...F, epic: NO_EPIC }, 'me', now))
   check('…and filters combine', !matchesWorklog(mine, { ...F, epic: 'ep', flagged: true }, 'me', now) && worklogFiltered({ ...F, epic: NO_EPIC }))
+  const { worklogFilterFromParams, worklogFilterToParams } = backlogLib
+  const all = { text: 'hero', people: ['them', 'none'], mine: true, recent: true, flagged: true, epic: NO_EPIC }
+  check('the quick filters go through the address and back', JSON.stringify(worklogFilterFromParams(worklogFilterToParams(all))) === JSON.stringify(all) &&
+    worklogFilterToParams(F, new URLSearchParams('issue=WEB-1&q=x')).toString() === 'issue=WEB-1')
   const p = epicProgress([
     issue('a', { status_id: 'done', story_points: 3 }), issue('b', { status_id: 'doing', story_points: 2 }), issue('c'),
   ], statuses)

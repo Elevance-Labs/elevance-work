@@ -3,6 +3,7 @@
 // selecting rows to move together (ranks for a block, the next selection).
 import type { Issue, ProjectStatus } from './types'
 import { categoryOf, peopleOn } from './issues'
+import { joinList, splitList } from './filters'
 
 /** "Recently updated" (as Jira's quick filter): changed in the last day. */
 export const RECENT_HOURS = 24
@@ -23,6 +24,28 @@ export interface WorklogFilter {
 }
 
 export const EMPTY_WORKLOG_FILTER: WorklogFilter = { text: '', people: [], mine: false, recent: false, flagged: false, epic: '' }
+
+/** The quick filters as the worklog's address says them. */
+export function worklogFilterFromParams(params: URLSearchParams): WorklogFilter {
+  const on = (key: string) => params.get(key) === 'yes'
+  return {
+    text: params.get('q') ?? '', people: splitList(params.get('people') ?? ''), mine: on('mine'), recent: on('recent'),
+    flagged: on('flagged'), epic: params.get('epic') ?? '',
+  }
+}
+
+/** The address for them: only what's on, the rest of `base` (an open issue) kept. */
+export function worklogFilterToParams(f: WorklogFilter, base = new URLSearchParams()) {
+  const next = new URLSearchParams(base)
+  const set = (key: string, value: string) => (value ? next.set(key, value) : next.delete(key))
+  set('q', f.text)
+  set('people', joinList(f.people))
+  set('mine', f.mine ? 'yes' : '')
+  set('recent', f.recent ? 'yes' : '')
+  set('flagged', f.flagged ? 'yes' : '')
+  set('epic', f.epic)
+  return next
+}
 
 /** Whether any quick filter is narrowing the lists. */
 export const worklogFiltered = (f: WorklogFilter) =>

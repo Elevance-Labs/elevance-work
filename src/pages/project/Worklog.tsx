@@ -66,6 +66,8 @@ import {
   epicDropId,
   epicTargetOf,
   matchesWorklog,
+  worklogFilterFromParams,
+  worklogFilterToParams,
   nextSelection,
   type WorklogFilter,
   type PickMode,
@@ -81,6 +83,7 @@ import { useAssignable, useOwning, type WithOwner } from '../../components/issue
 import { useUnplanning } from '../../components/issue/unplanning'
 import { PersonPicker } from '../../components/pickers'
 import PeopleFilter from '../../components/PeopleFilter'
+import { useAddress, useAddressText } from '../../components/useAddress'
 import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/worklog/Epics'
 import { TypeIcon } from '../../components/IssueBits'
 import { FILLS_SCREEN, stickyHead } from '../../components/layoutContext'
@@ -229,7 +232,14 @@ export default function Worklog() {
   const canEdit = can.editIssues(role)
   const [issues, setIssues] = useState<Issue[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<WorklogFilter>(EMPTY_WORKLOG_FILTER)
+  // The quick filters are in the address; the search box is ahead of it while typing.
+  const [params, changeAddress] = useAddress()
+  const asked = useMemo(() => worklogFilterFromParams(params), [params])
+  const change = (next: (f: WorklogFilter) => WorklogFilter) =>
+    changeAddress((at) => worklogFilterToParams(next(worklogFilterFromParams(at)), at))
+  const patchFilter = (p: Partial<WorklogFilter>) => change((f) => ({ ...f, ...p }))
+  const [words, setWords] = useAddressText(asked.text, (text) => patchFilter({ text }))
+  const filter = { ...asked, text: words }
   // "Recently updated" counts back from when the issues were loaded.
   const [now, setNow] = useState(() => Date.now())
   const [panelOpen, setPanelOpen] = useState(readPanel)
@@ -272,7 +282,6 @@ export default function Worklog() {
   const epicById = (id: string | null) => (id ? epics.find((e) => e.id === id) : undefined)
   const categoryFor = (i: Issue) => categoryOf(i, statuses)
   const shown = (i: Issue) => matchesWorklog(i, filter, me.id, now)
-  const patchFilter = (p: Partial<WorklogFilter>) => setFilter((f) => ({ ...f, ...p }))
   const epicType = issueTypes.find((x) => x.level === 'epic' && !x.archived)
   const boardOn = featureOn(project, 'board')
   const cyclesOn = featureOn(project, 'cycles')
@@ -597,7 +606,7 @@ export default function Worklog() {
     )
   }
 
-  const onIt = [...new Set(listed.flatMap(peopleOn))]
+  const onIt = [...new Set([...listed.flatMap(peopleOn), ...filter.people])]
   const filtered = worklogFiltered(filter)
   const plannable = all.filter((i) => levelOf(i) === 'standard')
   const panel = (
@@ -612,7 +621,7 @@ export default function Worklog() {
   return (
     <Box>
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
-        <TextField placeholder="Search the worklog" value={filter.text} onChange={(e) => patchFilter({ text: e.target.value })}
+        <TextField placeholder="Search the worklog" value={filter.text} onChange={(e) => setWords(e.target.value)}
           slotProps={{ htmlInput: { 'aria-label': 'Search the worklog' } }} sx={{ width: { xs: '100%', sm: 240 }, bgcolor: 'background.paper' }} />
         <PeopleFilter ids={onIt} value={filter.people} onChange={(people) => patchFilter({ people })} />
         <QuickChip label="Only my issues" on={filter.mine} onClick={() => patchFilter({ mine: !filter.mine })} />
@@ -624,7 +633,7 @@ export default function Worklog() {
           <Chip label={filter.epic === NO_EPIC ? 'Without epic' : `Epic: ${epicById(filter.epic)?.title ?? '…'}`} color="primary"
             onDelete={() => patchFilter({ epic: '' })} sx={{ maxWidth: 240 }} />
         )}
-        {filtered && <Button size="small" onClick={() => setFilter(EMPTY_WORKLOG_FILTER)}>Clear filters</Button>}
+        {filtered && <Button size="small" onClick={() => { setWords(''); change(() => EMPTY_WORKLOG_FILTER) }}>Clear filters</Button>}
         <Box sx={{ flexGrow: 1 }} />
         {boardOn && (
           <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>

@@ -29,6 +29,7 @@ import { useIssueHref } from '../../components/useIssueHref'
 import { ReleaseDialog } from '../../components/calendar/ItemDialogs'
 import { featureOn } from '../../lib/projectFeatures'
 import { FILLS_SCREEN, PAGE_GAP } from '../../components/layoutContext'
+import { useAddress, withParam } from '../../components/useAddress'
 import { useProject } from './projectContext'
 
 const LABEL_WIDTH = 300
@@ -57,7 +58,9 @@ export default function Timeline() {
   const [issues, setIssues] = useState<Issue[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<Set<string>>(new Set())
-  const [zoom, setZoom] = useState<Zoom>('months')
+  const [params, changeAddress] = useAddress()
+  const asked = params.get('zoom')
+  const zoom: Zoom = asked === 'weeks' || asked === 'quarters' ? asked : 'months'
   const [drag, setDrag] = useState<Drag | null>(null)
   const [release, setRelease] = useState<Release | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -384,7 +387,7 @@ export default function Timeline() {
         <Typography variant="body2" sx={{ color: 'text.secondary', flexGrow: 1 }}>
           {editable ? 'Drag a bar to move it, or an end to change one date.' : 'Each bar runs from an epic’s start to its due date.'}
         </Typography>
-        <ToggleButtonGroup size="small" exclusive value={zoom} onChange={(_, v: Zoom | null) => v && setZoom(v)} aria-label="Scale">
+        <ToggleButtonGroup size="small" exclusive value={zoom} onChange={(_, v: Zoom | null) => v && changeAddress((now) => withParam(now, 'zoom', v === 'months' ? '' : v))} aria-label="Scale">
           <ToggleButton value="weeks">Weeks</ToggleButton>
           <ToggleButton value="months">Months</ToggleButton>
           <ToggleButton value="quarters">Quarters</ToggleButton>

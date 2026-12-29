@@ -13,6 +13,7 @@ import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { useProjectMeta } from '../../workspace/useProjectMeta'
 import { EmptyState, Loading } from '../../components/common'
 import ReleaseForm from '../../components/ReleaseForm'
+import { useAddress, withParam } from '../../components/useAddress'
 import { useProject } from './projectContext'
 
 export default function Releases() {
@@ -20,7 +21,9 @@ export default function Releases() {
   const { statusesOf } = useWorkspace()
   const meta = useProjectMeta(project.id)
   const statuses = statusesOf(project.id)
-  const [tab, setTab] = useState<ReleaseStatus>('unreleased')
+  const [params, changeAddress] = useAddress()
+  const asked = params.get('status')
+  const tab: ReleaseStatus = asked === 'released' || asked === 'archived' ? asked : 'unreleased'
   const [issues, setIssues] = useState<Issue[] | null>(null)
   const [approvers, setApprovers] = useState<Pick<ReleaseApprover, 'release_id' | 'decision'>[]>([])
   const [creating, setCreating] = useState(false)
@@ -51,7 +54,7 @@ export default function Releases() {
   return (
     <Box>
       <Stack direction="row" sx={{ alignItems: 'center', mb: 2 }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ flexGrow: 1 }}>
+        <Tabs value={tab} onChange={(_, v: ReleaseStatus) => changeAddress((now) => withParam(now, 'status', v === 'unreleased' ? '' : v))} sx={{ flexGrow: 1 }}>
           {(['unreleased', 'released', 'archived'] as ReleaseStatus[]).map((s) => (
             <Tab key={s} value={s} label={`${RELEASE_STATUS_LABELS[s]} (${meta.releases.filter((r) => r.status === s).length})`} />
           ))}

@@ -282,4 +282,10 @@ check('…then links it to the project', sheet?.doc_type === 'spreadsheet' && sh
 check('…and lists it', await waitFor(() => text().includes('Content plan')))
 check('there is no Drive folder button', !text().includes('Drive folder') && location.pathname === '/projects/WEB/docs')
 
+await mountApp('/projects/WEB/releases?status=released')
+const releaseTab = (name: string) => [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent?.startsWith(name))
+check('the releases’ tab is in the address', await waitFor(() => releaseTab('Released')?.getAttribute('aria-selected') === 'true'))
+await click(releaseTab('Unreleased'))
+check('…the first one leaves it clean', await waitFor(() => location.search === ''), location.search)
+
 done()

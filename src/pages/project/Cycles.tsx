@@ -3,11 +3,10 @@
 // cycle in view (the current one by default) with its dates, goal and
 // progress; on its right a select picks another (the upcoming one being
 // planned, or a past one: `?cycle=<number>`). Its issues show as a list
-// grouped by status (the default; the switch beside Group by, remembered in
-// this browser) or in the board's columns. Admins and managers push work in from the worklog;
+// grouped by status (the default; the switch beside Group by, `?view=`,
+// remembered in this browser) or in the board's columns. Admins and managers push work in from the worklog;
 // open work rolls into the next cycle when one ends.
 import { useCallback, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { Box, Chip, IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import { supabase } from '../../lib/supabase'
@@ -20,6 +19,7 @@ import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { invalidateProjectMeta, useProjectMeta } from '../../workspace/useProjectMeta'
 import { EmptyState, FormDialog, Loading } from '../../components/common'
 import IssueBoard, { type BoardLayout } from '../../components/board/IssueBoard'
+import { useAddress, withParam } from '../../components/useAddress'
 import { useProject } from './projectContext'
 
 // List or board, remembered in this browser.
@@ -131,8 +131,11 @@ function CycleBar({ cycle, cycles, issues, onPick, onEdit }: {
 export default function Cycles() {
   const { project, role } = useProject()
   const meta = useProjectMeta(project.id)
-  const [params, setParams] = useSearchParams()
-  const [view, setView] = useState<BoardLayout>(readView)
+  const [params, changeAddress] = useAddress()
+  const [usual, setUsual] = useState<BoardLayout>(readView)
+  // A link's, else the one last used here.
+  const asked = params.get('view')
+  const view = asked === 'list' || asked === 'board' ? asked : usual
   const [issues, setIssues] = useState<Issue[] | null>(null)
   const [editing, setEditing] = useState<Cycle | null>(null)
   const [form, setForm] = useState({ name: '', goal: '' })
@@ -143,8 +146,8 @@ export default function Cycles() {
   if (!meta) return <Loading />
   const cycles = meta.cycles
   const current = currentCycle(cycles)
-  const asked = Number(params.get('cycle'))
-  const cycle = cycles.find((c) => c.number === asked) ?? current ?? upcomingCycle(cycles)
+  const number = Number(params.get('cycle'))
+  const cycle = cycles.find((c) => c.number === number) ?? current ?? upcomingCycle(cycles)
   if (!cycle) {
     return (
       <Paper variant="outlined">
@@ -158,11 +161,13 @@ export default function Cycles() {
   const pick = (c: Cycle) => {
     if (c.id === cycle.id) return
     setIssues(null)
-    setParams(c.id === current?.id ? {} : { cycle: String(c.number) }, { replace: true })
+    // The filters stay, over the other cycle's issues.
+    changeAddress((now) => withParam(now, 'cycle', c.id === current?.id ? '' : String(c.number)))
   }
   const changeView = (v: BoardLayout) => {
-    setView(v)
+    setUsual(v)
     writeView(v)
+    changeAddress((now) => withParam(now, 'view', v))
   }
 
   function openEdit(c: Cycle) {

@@ -120,6 +120,70 @@ await click(button('Only no owner'))
 await choose('Group by', 'Owner')
 check('lanes by owner', text().includes('Sara Iqbal') && text().includes('Amna Khan') && text().includes('No owner'))
 
+// The Filter button: fields on the left, the chosen one's options on the right.
+reset()
+table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
+window.localStorage.removeItem('elevance.work.cycle-view')
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/cycles')
+await waitFor(() => text().includes('Headline copy'))
+const filterBox = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Filter"]')
+const filterFields = () => [...filterBox()!.querySelectorAll('[aria-label="Fields"] [role="button"]')].map((b) => b.getAttribute('aria-label')).join()
+// An option's words, without an avatar's initials.
+const choice = (o: Element) => o.querySelector('.MuiListItemText-root')?.textContent
+const choices = () => [...filterBox()!.querySelectorAll('[role="option"]')].map(choice).join()
+const tick = (label: string) => click([...filterBox()!.querySelectorAll('[role="option"]')].find((o) => choice(o) === label))
+const rows = () => [...document.querySelectorAll('[data-group] [data-issue]')].map((r) => r.getAttribute('data-issue')).join()
+const every = rows()
+await click(button('Filter'))
+check('Filter opens its fields, the first one’s options beside them', filterFields() === 'Parent,Owner,Assignee,Status,Type,Labels' &&
+  choices() === 'No parent,WEB-1 Launch the new site,WEB-2 Hero banner', `${filterFields()} | ${choices()}`)
+await tick('WEB-1 Launch the new site')
+check('an epic keeps its issues and their sub-tasks', rows().split(',').sort().join() === 'WEB-2,WEB-4' && !!filterBox()?.textContent?.includes('2 of 3 issues'), rows())
+await click(button('Status', filterBox()!))
+check('every status of the workflow is offered, in order', choices() === 'To Do,In Progress,In Review,Done', choices())
+await tick('In Progress')
+await tick('In Review')
+check('fields narrow each other, a field’s values add up', rows() === 'WEB-2', rows())
+check('the button counts the fields in use, each field its values', !!button('Filter: 2 fields in use') && !!button('Status: 2 chosen', filterBox()!))
+await click(button('Clear Status', filterBox()!))
+check('Clear empties the field in view', rows().split(',').length === 2 && !!button('Filter: 1 field in use'))
+await click(button('Clear all', filterBox()!))
+check('Clear all empties every one', rows() === every && !!button('Filter'), rows())
+await click(button('Owner', filterBox()!))
+check('owners: you first', choices() === 'No owner,Sara Iqbal (you),Amna Khan', choices())
+await click(button('Assignee', filterBox()!))
+await tick('Sara Iqbal (you)')
+check('Assignee keeps what they are assigned to, not what they own', rows() === 'WEB-4', rows())
+await click(button('Clear all', filterBox()!))
+await click(button('Labels', filterBox()!))
+await tick('frontend')
+check('a label keeps what has it', rows() === 'WEB-2', rows())
+await click(button('Board'))
+check('the filter holds on the board as well', await waitFor(() => !!column('In Progress')?.textContent?.includes('Hero banner')) &&
+  !document.querySelector('[data-issue="WEB-3"]') && !!button('Filter: 1 field in use'))
+
+// All of it in the address: a link opens the same board.
+check('the filter and the view are in the address', location.search === '?view=board&labels=frontend', location.search)
+await typeInto('Filter this board', 'hero')
+check('…the search follows after a pause', await waitFor(() => location.search.includes('q=hero')), location.search)
+window.localStorage.removeItem('elevance.work.cycle-view')
+await mountApp('/projects/WEB/cycles?view=board&group=epic&people=p-sara&status=st-web-doing&q=hero')
+check('a link opens with its view, grouping, filters and search', await waitFor(() => !!column('In Progress')?.textContent?.includes('Hero banner')) &&
+  !document.querySelector('[data-issue="WEB-4"]') && text().includes('Launch the new site') && button('Only Sara Iqbal')?.getAttribute('aria-pressed') === 'true' &&
+  !!button('Filter: 1 field in use') && labelled('Filter this board')?.value === 'hero')
+check('…without changing what this browser remembers', window.localStorage.getItem('elevance.work.cycle-view') === null)
+await mountApp('/projects/WEB/cycles?view=list&parent=i-web-1&people=p-omar')
+await waitFor(() => text().includes('Nothing matches these filters.'))
+check('someone a link filters to has an avatar to press, though nothing here is theirs', button('Only Omar Farooq')?.getAttribute('aria-pressed') === 'true')
+await click(button('Only Omar Farooq'))
+await waitFor(() => !!field('Cycle'))
+await pickCycle('Cycle 2')
+check('another cycle keeps the filters', await waitFor(() => location.search.includes('cycle=2')) && location.search.includes('parent=i-web-1') &&
+  !location.search.includes('people'), location.search)
+await click(button('Filter: 1 field in use'))
+check('…the parent still named, though nothing here is under it', await waitFor(() => choices() === 'WEB-1 Launch the new site'), choices())
+
 // Assigned to someone else's issue: found by both people, in its owner's lane alone.
 reset()
 table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
@@ -319,6 +383,7 @@ const menuItemWith = (words: string) =>
 check('a row shows its epic', await waitFor(() => !!list('Worklog')?.querySelector('[data-issue="WEB-6"]')?.textContent?.includes('Launch the new site')))
 await click(button('Only my issues'))
 check('“Only my issues” keeps yours', lists().includes('Pricing page') && !lists().includes('Contact form'))
+check('…in the address too', location.search === '?mine=yes', location.search)
 await click(button('Only my issues'))
 await click(button('Recently updated'))
 check('“Recently updated” keeps what changed in the last day', lists().includes('Contact form') && !lists().includes('Pricing page'))
@@ -326,7 +391,9 @@ await click(button('Clear filters'))
 check('“Clear filters” shows everything again', lists().includes('Pricing page') && lists().includes('Contact form'))
 await click(button('Only Sara Iqbal'))
 check('an assignee’s avatar keeps their issues', lists().includes('Pricing page') && !lists().includes('Contact form'))
+await typeInto('Search the worklog', 'pric')
 await click(button('Clear filters'))
+check('Clear filters empties the search and the address', await waitFor(() => location.search === '') && labelled('Search the worklog')?.value === '', location.search)
 
 check('the Epics panel starts closed', !panel())
 await click(button('Epics'))

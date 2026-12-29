@@ -136,4 +136,9 @@ await mountApp('/projects/WEB/timeline')
 check('an undated epic is listed, with what to do about it',
   await waitFor(() => text().includes('Launch the new site')) && (text().includes('No dates yet') || bar() !== null))
 
+await mountApp('/projects/WEB/timeline?zoom=quarters')
+check('the scale is in the address', await waitFor(() => button('Quarters')?.getAttribute('aria-pressed') === 'true'))
+await click(button('Weeks'))
+check('…and follows it', await waitFor(() => location.search === '?zoom=weeks'), location.search)
+
 done()

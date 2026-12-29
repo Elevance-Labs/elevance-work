@@ -5,7 +5,8 @@
 // Each card's menu does the same, flags it, and for admins and managers
 // sends it elsewhere (back to the worklog, the board, a cycle). As a list
 // (a cycle's default), the same issues are grouped by status in workflow
-// order, or by owner or epic, with the same menus.
+// order, or by owner or epic, with the same menus. Its filters and grouping
+// are in the address (lib/boardFilter).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -34,8 +35,10 @@ import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
 import { addDays, errorMessage, nowIso, todayIso } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, peopleOn, rankForIndex, sumPoints } from '../../lib/issues'
+import { NO_VALUE } from '../../lib/filters'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
+import { boardViewFromParams, boardViewToParams, matchesBoardFilter, type BoardGroup, type BoardView } from '../../lib/boardFilter'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Cycle, DevLink, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -47,14 +50,13 @@ import { BoardCard, WorklogRow, type MoveGroup } from '../IssueCard'
 import { PullMark } from '../DevLinkBits'
 import { StatusLozenge } from '../IssueBits'
 import PeopleFilter from '../PeopleFilter'
+import { useAddress, useAddressText } from '../useAddress'
 import { useFlagMenu } from '../issue/flagging'
 import { useOwning } from '../issue/owning'
 import { useUnplanning } from '../issue/unplanning'
 import { useProject } from '../../pages/project/projectContext'
+import BoardFilter from './BoardFilter'
 import { usePulls } from './usePulls'
-
-// 'none': one set of columns on the board; groups by status in a list.
-type GroupBy = 'none' | 'owner' | 'epic'
 
 // The Board: done issues stay on it this long after they're resolved.
 const DONE_DAYS = 14
@@ -202,10 +204,16 @@ export default function IssueBoard({
   const [issues, setIssues] = useState<Issue[] | null>(null)
   const [epics, setEpics] = useState<Issue[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [groupBy, setGroupBy] = useState<GroupBy>('none')
-  const [text, setText] = useState('')
-  const [people, setPeople] = useState<string[]>([])
-  const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const [params, changeAddress] = useAddress()
+  const { text: textAsked, people, flagged: onlyFlagged, group: groupBy, fields } = useMemo(() => boardViewFromParams(params), [params])
+  const setView = (patch: (v: BoardView) => Partial<BoardView>) => changeAddress((now) => {
+    const view = boardViewFromParams(now)
+    const next = boardViewToParams({ ...view, ...patch(view) }, now)
+    // Where there's a choice, a link says which: whoever opens it may be used to the other.
+    if (onLayout && !next.has('view')) next.set('view', layout)
+    return next
+  })
+  const [text, setText] = useAddressText(textAsked, (v) => setView(() => ({ text: v })))
   const [dragging, setDragging] = useState<Issue | null>(null)
   const pulls = usePulls(issues, featureOn(project, 'development'))
 
@@ -216,6 +224,13 @@ export default function IssueBoard({
     return m
   }, [columns])
 
+  // Parents filtered to are named even when nothing here is under them (a
+  // link, or the filter kept from another cycle).
+  const parentsAsked = useRef(fields.parent)
+  useEffect(() => {
+    parentsAsked.current = fields.parent
+  }, [fields.parent])
+
   const load = useCallback(async () => {
     let q = supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id)
     // A cycle shows everything it holds; the board what's open, or done lately.
@@ -225,7 +240,7 @@ export default function IssueBoard({
     if (e) return setError(errorMessage(e))
     const rows = (data ?? []) as unknown as Issue[]
     setIssues(rows.filter((i) => typeById(i.type_id)?.level !== 'epic'))
-    const epicIds = [...new Set(rows.map((i) => i.parent_id).filter((x): x is string => !!x))]
+    const epicIds = [...new Set([...rows.map((i) => i.parent_id), ...(parentsAsked.current ?? [])].filter((x): x is string => !!x && x !== NO_VALUE))]
     if (epicIds.length) {
       const { data: parents } = await supabase.from('issues').select(ISSUE_COLUMNS).in('id', epicIds)
       setEpics((parents ?? []) as unknown as Issue[])
@@ -262,17 +277,22 @@ export default function IssueBoard({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
+  // The cards and their parents, by id (a sub-task's parent is often a card).
+  const known = useMemo(() => new Map([...epics, ...(issues ?? [])].map((i) => [i.id, i])), [epics, issues])
+  const find = useCallback((id: string) => known.get(id), [known])
+
   const visible = useMemo(() => {
     const t = text.trim().toLowerCase()
     return (issues ?? []).filter((i) =>
       (!t || i.key.toLowerCase().includes(t) || i.title.toLowerCase().includes(t)) &&
       (!people.length || peopleOn(i).some((id) => people.includes(id))) &&
-      (!onlyFlagged || !!i.flag_reason)).sort(byRank)
-  }, [issues, text, people, onlyFlagged])
+      (!onlyFlagged || !!i.flag_reason) &&
+      matchesBoardFilter(i, fields, find)).sort(byRank)
+  }, [issues, text, people, onlyFlagged, fields, find])
 
   const epicOf = (i: Issue) => {
     if (!i.parent_id) return null
-    const parent = epics.find((e) => e.id === i.parent_id) ?? (issues ?? []).find((x) => x.id === i.parent_id)
+    const parent = find(i.parent_id)
     if (!parent) return null
     if (typeById(parent.type_id)?.level === 'epic') return parent
     // A sub-task's epic is its parent's.
@@ -425,8 +445,8 @@ export default function IssueBoard({
   if (!issues || !meta) return <Loading />
 
   const offBoard = layout === 'board' ? issues.filter((i) => !columnOf.has(i.status_id)) : []
-  // Everyone with work here, and you (when you can take some).
-  const onIt = [...new Set([...(editable ? [me.id] : []), ...issues.flatMap(peopleOn)])]
+  // Everyone with work here, you (when you can take some), and whoever it's filtered to.
+  const onIt = [...new Set([...(editable ? [me.id] : []), ...issues.flatMap(peopleOn), ...people])]
   const columnsTemplate = `repeat(${columns.length}, ${COLUMN_WIDTH})`
   const columnsWidth = `calc(${columns.length} * ${COLUMN_WIDTH} + ${(columns.length - 1) * 12}px)`
   const createIn = columns.find((c) => c.statuses.length)
@@ -457,10 +477,12 @@ export default function IssueBoard({
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         <TextField placeholder="Filter this board" value={text} onChange={(e) => setText(e.target.value)}
           slotProps={{ htmlInput: { 'aria-label': 'Filter this board' } }} sx={{ width: { xs: '100%', sm: 200 }, bgcolor: 'background.paper' }} />
-        <PeopleFilter ids={onIt} value={people} onChange={setPeople} />
+        <PeopleFilter ids={onIt} value={people} onChange={(ids) => setView(() => ({ people: ids }))} />
+        <BoardFilter issues={issues} shown={visible.length} statuses={statuses} find={find} value={fields}
+          onChange={(next) => setView((v) => ({ fields: next(v.fields) }))} />
         {(onlyFlagged || issues.some((i) => i.flag_reason)) && (
           <Chip label="Flagged" clickable color={onlyFlagged ? 'primary' : 'default'} variant={onlyFlagged ? 'filled' : 'outlined'}
-            aria-pressed={onlyFlagged} onClick={() => setOnlyFlagged((v) => !v)} />
+            aria-pressed={onlyFlagged} onClick={() => setView((v) => ({ flagged: !v.flagged }))} />
         )}
         <Box sx={{ flexGrow: 1 }} />
         {onLayout && (
@@ -470,7 +492,7 @@ export default function IssueBoard({
             <ToggleButton value="board" aria-label="Board"><Tooltip title="Board"><ViewKanbanOutlinedIcon fontSize="small" /></Tooltip></ToggleButton>
           </ToggleButtonGroup>
         )}
-        <TextField select label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)} sx={{ minWidth: 140 }}>
+        <TextField select label="Group by" value={groupBy} onChange={(e) => setView(() => ({ group: e.target.value as BoardGroup }))} sx={{ minWidth: 140 }}>
           <MenuItem value="none">{layout === 'list' ? 'Status' : 'None'}</MenuItem>
           <MenuItem value="owner">Owner</MenuItem>
           <MenuItem value="epic">Epic</MenuItem>
@@ -486,6 +508,9 @@ export default function IssueBoard({
       )}
       {!issues.length && (
         <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>{emptyText}</Typography>
+      )}
+      {issues.length > 0 && !visible.length && (
+        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>Nothing matches these filters.</Typography>
       )}
       {layout === 'list' ? (
         <Stack spacing={2}>
@@ -509,9 +534,6 @@ export default function IssueBoard({
               {g.rows.map((i) => <WorklogRow key={i.id} issue={i} moves={movesFor(i)} draggable={false} extra={<PullMark pull={pulls.get(i.id)} size={18} />} />)}
             </Paper>
           ))}
-          {issues.length > 0 && !visible.length && (
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>Nothing matches these filters.</Typography>
-          )}
         </Stack>
       ) : !columns.length ? (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
