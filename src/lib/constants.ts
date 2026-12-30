@@ -188,6 +188,11 @@ export function timeAgo(timestamp: string, now = Date.now()) {
   return formatDay(timestamp)
 }
 
+/** "3 hours ago" within the day, then the day and time: "12 Mar 2026, 15:45" — for what people said. */
+export function timeAgoOrAt(timestamp: string, now = Date.now()) {
+  return now - new Date(timestamp).getTime() < 23 * 3_600_000 ? timeAgo(timestamp, now) : formatDayTime(timestamp)
+}
+
 /** This instant, as a timestamptz string. */
 export const nowIso = () => new Date().toISOString()
 

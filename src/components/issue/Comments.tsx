@@ -6,7 +6,10 @@
 // Replies sit under their comment, oldest first, one level deep: replying to
 // a reply adds to the same thread.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Alert, Box, Button, ButtonBase, LinearProgress, Stack, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, ButtonBase, IconButton, LinearProgress, Stack, Tooltip, Typography } from '@mui/material'
+import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
+import ReplyIcon from '@mui/icons-material/Reply'
 import ThumbDownIcon from '@mui/icons-material/ThumbDown'
 import ThumbDownOutlinedIcon from '@mui/icons-material/ThumbDownOutlined'
 import ThumbUpIcon from '@mui/icons-material/ThumbUp'
@@ -15,7 +18,7 @@ import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { uploadFiles } from '../../lib/attachments'
 import { can, COMMENT_EDIT_MS } from '../../lib/permissions'
-import { errorMessage, formatDayTime, timeAgo } from '../../lib/constants'
+import { errorMessage, formatDayTime, timeAgoOrAt } from '../../lib/constants'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
 import { escapeTo } from '../../lib/search'
 import type { Attachment, Comment, CommentReaction, Profile, ProjectRole, ReactionKind } from '../../lib/types'
@@ -134,6 +137,25 @@ function Composer({
   )
 }
 
+// The icons under a comment: small and quiet, with more room for a thumb on a phone.
+const ACTION_SX = { p: { xs: 1, sm: 0.625 }, color: 'text.secondary', '& .MuiSvgIcon-root': { fontSize: 18 } }
+
+function CommentAction({ label, destructive, onClick, children }: {
+  label: string
+  destructive?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Tooltip title={label}>
+      <IconButton size="small" aria-label={label} onClick={onClick}
+        sx={{ ...ACTION_SX, '&:hover': { color: destructive ? 'error.main' : 'text.primary' } }}>
+        {children}
+      </IconButton>
+    </Tooltip>
+  )
+}
+
 type ReactionsUpdate = (update: (rows: CommentReaction[]) => CommentReaction[]) => void
 
 const REACTIONS: { kind: ReactionKind; label: string; on: typeof ThumbUpIcon; off: typeof ThumbUpIcon }[] = [
@@ -192,12 +214,12 @@ function Reactions({
         return (
           <Tooltip key={kind} describeChild title={names.length ? names.join(', ') : label}>
             <span>
-              <Button size="small" color={lit ? 'primary' : 'inherit'} disabled={!canReact} onClick={() => react(kind)}
+              <IconButton size="small" disabled={!canReact} onClick={() => react(kind)}
                 aria-label={`${label}${these.length ? ` (${these.length})` : ''}`} aria-pressed={lit}
-                sx={{ minWidth: 0, px: 1, color: lit ? undefined : 'text.secondary' }}
-                startIcon={<Icon fontSize="small" />}>
-                {these.length || null}
-              </Button>
+                sx={{ ...ACTION_SX, borderRadius: 4, color: lit ? 'primary.main' : 'text.secondary', '&:hover': { color: lit ? 'primary.main' : 'text.primary' } }}>
+                <Icon />
+                {these.length > 0 && <Box component="span" sx={{ ml: 0.5, typography: 'caption', lineHeight: 1 }}>{these.length}</Box>}
+              </IconButton>
             </span>
           </Tooltip>
         )
@@ -303,7 +325,7 @@ function CommentItem({
         <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
           <Typography variant="subtitle2">{author?.full_name ?? 'Someone'}</Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }} title={formatDayTime(comment.created_at)}>
-            {timeAgo(comment.created_at)}
+            {timeAgoOrAt(comment.created_at)}
             {comment.edited_at ? ' · edited' : ''}
           </Typography>
         </Stack>
@@ -328,12 +350,19 @@ function CommentItem({
         )}
         {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
         {!editing && (
-          <Stack direction="row" spacing={0.5} sx={{ mt: 0.25, ml: -1, alignItems: 'center' }}>
+          <Stack direction="row" spacing={0.25} sx={{ mt: 0.25, ml: { xs: -1, sm: -0.625 }, alignItems: 'center' }}>
+            {can.comment(role) && (
+              <CommentAction label="Reply" onClick={onReply}>
+                {/* Drawn as an outline, like the icons beside it. */}
+                <ReplyIcon sx={{ fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }} />
+              </CommentAction>
+            )}
             <Reactions comment={comment} reactions={reactions} canReact={can.react(role)} onChange={onReactionsChange} onError={setError} />
-            {can.comment(role) && <Button size="small" onClick={onReply}>Reply</Button>}
-            {can.editComment(comment.author_id, me, role, open) && <Button size="small" onClick={() => setEditing(true)}>Edit</Button>}
+            {can.editComment(comment.author_id, me, role, open) && (
+              <CommentAction label="Edit" onClick={() => setEditing(true)}><EditOutlinedIcon /></CommentAction>
+            )}
             {can.deleteComment(comment.author_id, me, role, open) && (
-              <Button size="small" color="error" onClick={() => setConfirm(true)}>Delete</Button>
+              <CommentAction label="Delete" destructive onClick={() => setConfirm(true)}><DeleteOutlinedIcon /></CommentAction>
             )}
           </Stack>
         )}

@@ -325,6 +325,7 @@ const pressed = (name: string) => button(name, firstComment())?.getAttribute('ar
 const myReactions = () => table('comment_reactions').filter((r) => r.profile_id === 'p-sara')
 check('a comment shows its thumbs up, with how many', !!button('Thumbs up (1)', firstComment()) && !pressed('Thumbs up (1)') &&
   !!button('Thumbs down', firstComment()))
+check('…and an older one says its time, not only its day', /15.*2026.*\d:\d\d/.test(firstComment().textContent ?? ''), firstComment().textContent ?? '')
 await click(button('Thumbs down', firstComment()))
 check('…a thumbs down is yours, lit', lastInsert('comment_reactions')?.kind === 'down' && pressed('Thumbs down (1)') &&
   myReactions().length === 1, JSON.stringify(myReactions()))
