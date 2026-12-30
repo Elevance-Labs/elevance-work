@@ -36,6 +36,11 @@ export const can = {
   /** Settings: the project, people, workflow, fields, integrations, features, the Summary's widgets. */
   manageProject: (role: ProjectRole | null) => role === 'admin',
   addDocs: edits,
+  /** Share a filter saved on the Worklog, Board or Cycles with the project (project_filters_insert). */
+  shareFilters: edits,
+  /** Change or delete one: its creator; a shared one, managers too. */
+  editFilter: (f: { created_by: string | null; shared: boolean }, me: Profile, role: ProjectRole | null) =>
+    f.created_by === me.id || (f.shared && manages(role)),
   /** Write test cases and record their results (viewers read them). */
   editTests: edits,
   /** Delete a test run and its results. */

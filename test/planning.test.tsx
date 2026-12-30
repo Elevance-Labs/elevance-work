@@ -167,7 +167,7 @@ check('a label keeps what has it', rows() === 'WEB-2', rows())
 await click(button('Clear all', filterBox()!))
 await click(button('Add field', filterBox()!))
 check('Add field offers the rest of an issue’s fields, and the project’s own', choices() ===
-  'Priority,Reporter,Release,Effort,Due date,Start date,Age in status,Age,Created,Updated,Team,Size', choices())
+  'Priority,Reporter,Release,Effort,Due date,Start date,Age in status,Age,Created,Updated,Resolved,Team,Size', choices())
 await tick('Team')
 check('…one picked joins the fields, with its options', filterFields().endsWith(',Labels,Team') && choices() === 'No value,Core,Growth' &&
   window.localStorage.getItem('elevance.work.filter-fields') === '["cf.f-team"]', `${filterFields()} | ${choices()}`)

@@ -38,7 +38,7 @@ import { ISSUE_COLUMNS, byRank, peopleOn, rankForIndex, sumPoints } from '../../
 import { NO_VALUE } from '../../lib/filters'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
-import { boardViewFromParams, boardViewToParams, viewMatcher, type BoardGroup, type BoardView } from '../../lib/boardFilter'
+import { boardViewFromParams, boardViewToParams, viewMatcher, type BoardGroup, type BoardView, type BoardFilter as BoardFields } from '../../lib/boardFilter'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Cycle, DevLink, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -51,12 +51,13 @@ import { PullMark } from '../DevLinkBits'
 import { StatusLozenge } from '../IssueBits'
 import PeopleFilter from '../PeopleFilter'
 import { useDraft } from '../issuelist/useDraft'
-import { useAddress } from '../useAddress'
+import { useAddress, withParam } from '../useAddress'
 import { useFlagMenu } from '../issue/flagging'
 import { useOwning } from '../issue/owning'
 import { useUnplanning } from '../issue/unplanning'
 import { useProject } from '../../pages/project/projectContext'
 import BoardFilter from './BoardFilter'
+import ProjectFilters from './ProjectFilters'
 import { usePulls } from './usePulls'
 
 // The Board: done issues stay on it this long after they're resolved.
@@ -208,14 +209,16 @@ export default function IssueBoard({
   const [params, changeAddress] = useAddress()
   const asked = useMemo(() => boardViewFromParams(params), [params])
   const { people, flagged: onlyFlagged, group: groupBy, fields } = asked
-  const setView = (patch: (v: BoardView) => Partial<BoardView>) => changeAddress((now) => {
+  const setView = (patch: (v: BoardView) => Partial<BoardView>, saved?: string) => changeAddress((now) => {
     const view = boardViewFromParams(now)
-    const next = boardViewToParams({ ...view, ...patch(view) }, now)
+    const base = saved === undefined ? now : withParam(now, 'saved', saved)
+    const next = boardViewToParams({ ...view, ...patch(view) }, base)
     // Where there's a choice, a link says which: whoever opens it may be used to the other.
     if (onLayout && !next.has('view')) next.set('view', layout)
     return next
   })
   const [text, setText] = useDraft(asked.text, (v) => setView(() => ({ text: v })))
+  const openSaved = (id: string | null, to?: BoardFields) => setView(() => (to ? { fields: to } : {}), id ?? '')
   const [dragging, setDragging] = useState<Issue | null>(null)
   const pulls = usePulls(issues, featureOn(project, 'development'))
 
@@ -253,6 +256,13 @@ export default function IssueBoard({
     load()
   }, [load])
   useIssueChanges(() => load())
+  // A saved filter can ask for a parent not read yet: read it, to name it.
+  const unread = !!issues && (fields.parent ?? []).some((id) => id !== NO_VALUE && ![...issues, ...epics].some((i) => i.id === id))
+  const parentKey = (fields.parent ?? []).join()
+  useEffect(() => {
+    if (unread) load()
+    // Once per choice: one you can't see stays unread.
+  }, [unread, parentKey, load])
   useEffect(() => {
     if (issues) onIssues?.(issues)
   }, [issues, onIssues])
@@ -476,6 +486,7 @@ export default function IssueBoard({
         <PeopleFilter ids={onIt} value={people} onChange={(ids) => setView(() => ({ people: ids }))} />
         <BoardFilter issues={issues} shown={visible.length} statuses={statuses} find={find} value={fields}
           onChange={(next) => setView((v) => ({ fields: next(v.fields) }))} />
+        <ProjectFilters value={fields} savedId={params.get('saved')} onOpen={openSaved} />
         {(onlyFlagged || issues.some((i) => i.flag_reason)) && (
           <Chip label="Flagged" clickable color={onlyFlagged ? 'primary' : 'default'} variant={onlyFlagged ? 'filled' : 'outlined'}
             aria-pressed={onlyFlagged} onClick={() => setView((v) => ({ flagged: !v.flagged }))} />

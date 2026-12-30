@@ -55,7 +55,7 @@ import { can } from '../../lib/permissions'
 import { PLACE_LABELS, errorMessage, formatDate, formatPoints } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, categoryOf, isDone, peopleOn, sumPoints, waitsIn } from '../../lib/issues'
 import { NO_VALUE } from '../../lib/filters'
-import { boardViewFromParams, boardViewToParams, isNarrowed, viewMatcher, type BoardView } from '../../lib/boardFilter'
+import { boardViewFromParams, boardViewToParams, isNarrowed, viewMatcher, type BoardView, type BoardFilter as BoardFields } from '../../lib/boardFilter'
 import { isPlainKey } from '../../lib/search'
 import { featureOn } from '../../lib/projectFeatures'
 import { openCycles, placeKey, placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
@@ -79,8 +79,9 @@ import { useUnplanning } from '../../components/issue/unplanning'
 import { PersonPicker } from '../../components/pickers'
 import PeopleFilter from '../../components/PeopleFilter'
 import BoardFilter from '../../components/board/BoardFilter'
+import ProjectFilters from '../../components/board/ProjectFilters'
 import { useDraft } from '../../components/issuelist/useDraft'
-import { useAddress } from '../../components/useAddress'
+import { useAddress, withParam } from '../../components/useAddress'
 import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/worklog/Epics'
 import { TypeIcon } from '../../components/IssueBits'
 import { FILLS_SCREEN, stickyHead } from '../../components/layoutContext'
@@ -233,6 +234,10 @@ export default function Worklog() {
   })
   const [words, setWords] = useDraft(asked.text, (text) => setView(() => ({ text })))
   const filter = { ...asked, text: words }
+  const openSaved = (id: string | null, to?: BoardFields) => {
+    if (to) setView(() => ({ fields: to }))
+    changeAddress((now) => withParam(now, 'saved', id ?? ''))
+  }
   const [panelOpen, setPanelOpen] = useState(readPanel)
   const [epicMenu, setEpicMenu] = useState<{ issues: Issue[]; anchor: HTMLElement } | null>(null)
   // Selected rows (ids), and the last one picked (where a Shift range starts).
@@ -599,8 +604,9 @@ export default function Worklog() {
   }
 
   const onIt = [...new Set([...listed.flatMap(peopleOn), ...filter.people])]
-  // Only a cycle's issues (and those left on a Board that's off) have a status, never a done one here.
-  const offered = listed.some((i) => !waitsIn(i.place)) || filter.fields.status?.length ? statuses.filter((s) => s.category !== 'done') : []
+  // Only a cycle's issues (and those left on a Board that's off) have a status, never a done one here (a saved filter may ask for one: to untick it).
+  const offered = listed.some((i) => !waitsIn(i.place)) || filter.fields.status?.length 
+    ? statuses.filter((s) => s.category !== 'done' || filter.fields.status?.includes(s.id)) : []
   // The Epics panel's choice is the Filter button's Parent.
   const parents = filter.fields.parent ?? []
   const oneEpic = parents.length === 1 ? (parents[0] === NO_VALUE ? 'Without epic' : `Epic: ${epicById(parents[0])?.title ?? '…'}`) : null
@@ -624,12 +630,13 @@ export default function Worklog() {
         <PeopleFilter ids={onIt} value={filter.people} onChange={(ids) => setView(() => ({ people: ids }))} />
         <BoardFilter issues={listed} shown={listed.filter(shown).length} statuses={offered} find={find} value={filter.fields}
           onChange={(next) => setView((v) => ({ fields: next(v.fields) }))} />
+        <ProjectFilters value={filter.fields} savedId={params.get('saved')} onOpen={openSaved} />
         {(filter.flagged || listed.some((i) => i.flag_reason)) && (
           <Chip label="Flagged" clickable color={filter.flagged ? 'primary' : 'default'} variant={filter.flagged ? 'filled' : 'outlined'}
             aria-pressed={filter.flagged} onClick={() => setView((v) => ({ flagged: !v.flagged }))} />
         )}
         {oneEpic && <Chip label={oneEpic} color="primary" onDelete={() => filterToEpic('')} sx={{ maxWidth: 240 }} />}
-        {isNarrowed(filter) && <Button size="small" onClick={() => { setWords(''); setView(() => ({ text: '', people: [], flagged: false, fields: {} })) }}>Clear filters</Button>}
+        {isNarrowed(filter) && <Button size="small" onClick={() => { setWords(''); setView(() => ({ text: '', people: [], flagged: false })); openSaved(null, {}) }}>Clear filters</Button>}
         <Box sx={{ flexGrow: 1 }} />
         <Tooltip title={`${panelOpen ? 'Hide' : 'Show'} the epics panel (E)`}>
           <Button size="small" variant={panelOpen ? 'contained' : 'outlined'} startIcon={<ViewSidebarOutlinedIcon sx={{ transform: 'scaleX(-1)' }} />}

@@ -1607,6 +1607,21 @@ create table public.saved_filter_pins (
 );
 create index saved_filter_pins_filter_idx on public.saved_filter_pins (filter_id);
 
+-- Filters saved from a project's Worklog, Board and Cycles: one set per
+-- project, usable on all three. A shared one is for everyone who sees the
+-- project, a private one only for whoever saved it.
+create table public.project_filters (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  name       text not null check (length(trim(name)) between 1 and 80),
+  -- The Filter button's fields, as the address says them (lib/boardFilter).
+  query      jsonb not null check (jsonb_typeof(query) = 'object'),
+  shared     boolean not null default true,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index project_filters_project_idx on public.project_filters (project_id);
+
 -- ---------------------------------------------------------------------------
 -- Todos and calendars
 -- ---------------------------------------------------------------------------
@@ -3036,6 +3051,21 @@ create trigger saved_filter_pins_stamp
   before insert or update on public.saved_filter_pins
   for each row execute function public.saved_filter_pins_stamp();
 
+create function public.project_filters_stamp()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' and auth.uid() is not null then
+    new.created_by := public.current_profile_id();
+  end if;
+  new.name := trim(new.name);
+  return new;
+end;
+$$;
+
+create trigger project_filters_stamp
+  before insert or update on public.project_filters
+  for each row execute function public.project_filters_stamp();
+
 -- Recent activity on the Work page: for each issue you watch, its latest
 -- change or comment, newest first. Security invoker, so the issue, history
 -- and comment policies decide what you see.
@@ -3599,6 +3629,10 @@ grant select, delete on public.saved_filter_pins to authenticated;
 grant insert (filter_id, position) on public.saved_filter_pins to authenticated;
 grant update (position) on public.saved_filter_pins to authenticated;
 
+grant select, delete on public.project_filters to authenticated;
+grant insert (project_id, name, query, shared) on public.project_filters to authenticated;
+grant update (name, query, shared) on public.project_filters to authenticated;
+
 grant select, delete on public.todos to authenticated;
 grant insert (title, notes, due_on, done_at, issue_id, project_id, position, shared_with, list_id, assignee_id)
   on public.todos to authenticated;
@@ -3690,6 +3724,7 @@ alter table public.issue_web_links enable row level security;
 alter table public.documents enable row level security;
 alter table public.saved_filters enable row level security;
 alter table public.saved_filter_pins enable row level security;
+alter table public.project_filters enable row level security;
 alter table public.todos enable row level security;
 alter table public.todo_lists enable row level security;
 alter table public.todo_places enable row level security;
@@ -3924,6 +3959,26 @@ create policy saved_filter_pins_update on public.saved_filter_pins for update to
 create policy saved_filter_pins_delete on public.saved_filter_pins for delete to authenticated
   using (profile_id = (select public.current_profile_id()));
 
+-- A project's saved filters: a shared one is its creator's and the managers'
+-- to change; sharing takes edit access.
+create policy project_filters_select on public.project_filters for select to authenticated
+  using (public.can_view_project(project_id)
+         and (shared or created_by = (select public.current_profile_id())));
+create policy project_filters_insert on public.project_filters for insert to authenticated
+  with check (public.can_view_project(project_id)
+              and (not shared or public.can_edit_project(project_id)));
+create policy project_filters_update on public.project_filters for update to authenticated
+  using (public.can_view_project(project_id)
+         and (created_by = (select public.current_profile_id())
+              or (shared and public.can_manage_project(project_id))))
+  with check (public.can_view_project(project_id)
+              and ((created_by = (select public.current_profile_id()) and (not shared or public.can_edit_project(project_id)))
+                   or (shared and public.can_manage_project(project_id))));
+create policy project_filters_delete on public.project_filters for delete to authenticated
+  using (public.can_view_project(project_id)
+         and (created_by = (select public.current_profile_id())
+              or (shared and public.can_manage_project(project_id))));
+
 -- Todo lists: read by their owner and the people on them, not by admins;
 -- written by their owner.
 create policy todo_lists_select on public.todo_lists for select to authenticated
@@ -4028,7 +4083,7 @@ declare
   t text;
 begin
   foreach t in array array['issues', 'comments', 'attachments', 'issue_web_links', 'documents', 'releases', 'release_approvers',
-                           'saved_filters', 'todos', 'todo_lists', 'notes', 'note_labels', 'notifications',
+                           'saved_filters', 'project_filters', 'todos', 'todo_lists', 'notes', 'note_labels', 'notifications',
                            'push_subscriptions', 'test_cases', 'test_results', 'test_runs'] loop
     execute format('create policy %I on public.%I as restrictive for delete to authenticated using (not (select public.via_api()))',
                    t || '_delete_not_via_api', t);

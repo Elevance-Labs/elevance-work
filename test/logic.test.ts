@@ -835,6 +835,15 @@ check('the last thing done to an issue, in words',
     JSON.stringify(boardViewFromParams(new URLSearchParams(address))) === JSON.stringify(view), address)
   check('…the cycle and an open issue kept, a field no longer in use dropped', address.startsWith('cycle=2&issue=WEB-1&') && !address.includes('status'), address)
   check('…nothing in it when nothing is in use', boardViewToParams(boardViewFromParams(new URLSearchParams('group=nonsense'))).toString() === '')
+  {
+    const { fieldsToQuery, fieldsFromQuery, sameFields } = boardFilterLib
+    const query = fieldsToQuery({ ...view.fields, type: [] })
+    check('a saved filter’s fields come back the same, an emptied one left out', JSON.stringify(query) === '{"owner":"__none,p2","labels":"ui\\\\, web,x"}' &&
+      sameFields(fieldsFromQuery(query), view.fields), JSON.stringify(query))
+    check('…the same in any order, not with a value more', sameFields({ labels: ['x', 'ui, web'], owner: ['p2', '__none'], type: [] }, view.fields) &&
+      !sameFields({ ...view.fields, type: ['bug'] }, view.fields))
+    check('…never the search, people or Flagged, nor what isn’t understood', JSON.stringify(fieldsFromQuery({ q: 'hero', people: 'p1', flagged: 'yes', group: 'epic', odd: 'x', labels: ['a'] })) === '{}')
+  }
   const mine = issue('m', { assignee_id: 'me', title: 'Hero banner' })
   const theirs = issue('t', { assignee_id: 'them', coassignee_ids: ['helper'], flag_reason: 'Waiting on copy' })
   const rows = [mine, theirs, loose]
@@ -845,6 +854,8 @@ check('the last thing done to an issue, in words',
     keeps({ due: ['..2026-10-20'] }, dated) === 'late,kept' && keeps({ due: ['__none'] }, dated) === 'open')
   check('effort in a range or none, priority, days in the status (done work has none)', keeps({ effort: ['2..'] }, dated) === 'late' && keeps({ effort: ['__none'] }, dated) === 'soon,open' &&
     keeps({ priority: ['high'] }, dated) === 'late' && keeps({ statusAge: ['7..'] }, dated) === 'late,open')
+  check('resolved: the day it was done, never open work', keeps({ resolved: ['2026-10-20..2026-10-20'] }, dated) === 'kept' &&
+    keeps({ resolved: ['..2026-10-19'] }, dated) === '' && keeps({ resolved: ['..2026-10-21'] }, dated) === 'kept')
   check('…a range that says nothing asks for nothing', keeps({ due: ['whenever'] }, dated) === 'late,kept,soon,open')
   const own = (id: string, kind: Field['kind'], options: string[] = []): Field => ({ id, project_id: 'p', name: id, kind, options, issue_type_ids: null, required: false, position: 0 })
   const customs = [own('team', 'select', ['Core', 'Growth']), own('tags', 'multi_select'), own('ok', 'checkbox'), own('size', 'number'), own('on', 'date'), own('note', 'text')]

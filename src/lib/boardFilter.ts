@@ -66,6 +66,8 @@ const MORE_FIELDS: BoardFilterField[] = [
   { key: 'age', label: 'Age', kind: 'age', values: (i, _, today) => maybe(issueAge(i, today)) },
   { key: 'created', label: 'Created', kind: 'date', values: (i) => day(i.created_at) },
   { key: 'updated', label: 'Updated', kind: 'date', values: (i) => day(i.updated_at) },
+  // Stamped by the database when it's done, cleared when reopened: open work has none.
+  { key: 'resolved', label: 'Resolved', kind: 'date', values: (i) => (i.resolved_at ? day(i.resolved_at) : []) },
 ]
 
 function customField(field: Field): BoardFilterField {
@@ -183,4 +185,25 @@ export function boardViewToParams(view: BoardView, base = new URLSearchParams())
   for (const key of fieldKeysIn(base)) next.delete(key)
   for (const [key, values] of Object.entries(view.fields)) set(key, joinList(values ?? []))
   return next
+}
+
+// ---------------------------------------------------------------------------
+// Saved filters: the Filter button's fields and nothing else. The search, the
+// avatars, Flagged and the grouping are each person's own, on top of one.
+// ---------------------------------------------------------------------------
+
+/** A saved filter's `query`: its fields, as the address says them. */
+export const fieldsToQuery = (fields: BoardFilter): Record<string, string> =>
+  Object.fromEntries(Object.entries(fields).flatMap(([k, v]) => (v?.length ? [[k, joinList(v)]] : [])))
+
+export function fieldsFromQuery(query: Record<string, unknown>): BoardFilter {
+  const known = Object.entries(query).filter((e): e is [string, string] => typeof e[1] === 'string')
+  return boardViewFromParams(new URLSearchParams(known)).fields
+}
+
+/** Whether two ask for the same, in whatever order their values were ticked. */
+export function sameFields(a: BoardFilter, b: BoardFilter) {
+  const form = (f: BoardFilter) => JSON.stringify(Object.entries(f)
+    .flatMap(([k, v]) => (v?.length ? [[k, [...v].sort()] as const] : [])).sort(([x], [y]) => (x < y ? -1 : 1)))
+  return form(a) === form(b)
 }

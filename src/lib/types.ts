@@ -354,6 +354,19 @@ export interface SavedFilter {
   project_ids: string[]
 }
 
+/** A filter saved from a project's Worklog, Board or Cycles, for all three. */
+export interface ProjectFilter {
+  id: string
+  project_id: string
+  name: string
+  // What narrows the page, by address key (lib/boardFilter).
+  query: Record<string, unknown>
+  /** For everyone who sees the project; else only its creator. */
+  shared: boolean
+  created_by: string | null
+  created_at: string
+}
+
 /** A saved filter someone pinned to the navigation (private to them). */
 export interface SavedFilterPin {
   profile_id: string

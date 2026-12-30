@@ -385,6 +385,8 @@ function rowsOf(table: string): Row[] {
       (f.visibility === 'people' && (f.shared_with as string[]).includes(me()?.id ?? '')) ||
       (f.visibility === 'projects' && (f.project_ids as string[]).some((p) => roleIn(p) !== null)))
   }
+  // project_filters_select: the project's shared ones, and yours.
+  if (table === 'project_filters') return rowsIn(table).filter((f) => roleIn(f.project_id) !== null && (f.shared || f.created_by === me()?.id))
   // epic_id, a computed column: the parent epic, or a sub-task's parent's.
   if (table === 'issues') {
     const level = (i: Row | undefined) => find('issue_types', i?.type_id)?.level
@@ -483,6 +485,8 @@ function insertDefaults(table: string, row: Row): Row {
         ...(row.issue_id ? { project_id: find('issues', row.issue_id)?.project_id ?? null } : {}) }
     case 'saved_filters':
       return savedFilterStamp({ visibility: 'private', shared_with: [], created_at: now, ...row, owner_id: me()?.id })
+    case 'project_filters':
+      return { shared: true, created_at: now, ...row, created_by: me()?.id }
     case 'saved_filter_pins':
       return { position: Date.now(), created_at: now, ...row, profile_id: me()?.id }
     case 'note_labels':
@@ -743,6 +747,7 @@ export function reset() {
     documents: [],
     saved_filters: [],
     saved_filter_pins: [],
+    project_filters: [],
     todos: copy(TODOS),
     todo_lists: copy(TODO_LISTS),
     note_labels: copy(NOTE_LABELS),
