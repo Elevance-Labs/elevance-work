@@ -21,6 +21,12 @@ const PROFILE_COLUMNS = 'id, email, full_name, title, avatar_url, app_role, acti
 // PostgREST's page: an unfiltered read this long may have been cut short.
 const PAGE = 1000
 
+// Refactor was saved with Spike's beaker, before there was a code icon, and
+// the build before this one can't draw that icon, so the row can't change yet.
+// Drop this once a later migration has set it.
+const withCodeIcon = (t: IssueType): IssueType =>
+  t.icon === 'spike' && t.name.toLowerCase() === 'refactor' ? { ...t, icon: 'code', color: '#2684ff' } : t
+
 type Read = { data: WorkspaceData } | { error: string }
 
 // The reads. `memberOf` names whose memberships; null reads every membership
@@ -42,7 +48,7 @@ export async function readWorkspace(memberOf: string | null): Promise<Read> {
   return {
     data: {
       profiles: profiles.data as Profile[],
-      issueTypes: (types.data as IssueType[]).sort((a, b) => levelOrder[a.level] - levelOrder[b.level] || a.name.localeCompare(b.name)),
+      issueTypes: (types.data as IssueType[]).map(withCodeIcon).sort((a, b) => levelOrder[a.level] - levelOrder[b.level] || a.name.localeCompare(b.name)),
       projects: (projects.data as Project[]).sort((a, b) => Number(!!a.archived_at) - Number(!!b.archived_at) || a.name.localeCompare(b.name)),
       statuses: statuses.data as ProjectStatus[],
       memberships: memberships.data as ProjectMember[],

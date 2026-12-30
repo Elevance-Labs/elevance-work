@@ -291,7 +291,7 @@ create table public.issue_types (
   name     text not null check (length(trim(name)) between 1 and 40),
   level    public.issue_level not null default 'standard',
   icon     text not null default 'task'
-           check (icon in ('epic', 'story', 'task', 'bug', 'subtask', 'spike', 'improvement', 'feature')),
+           check (icon in ('epic', 'story', 'task', 'bug', 'subtask', 'spike', 'improvement', 'feature', 'code')),
   color    text not null default '#4bade8' check (color ~ '^#[0-9a-fA-F]{6}$'),
   archived boolean not null default false
 );

@@ -254,13 +254,24 @@ check('someone is deactivated rather than deleted', lastUpdate('profiles')?.valu
 // ---------------- issue types ----------------
 reset()
 signInAs(PEOPLE.admin)
+table('issue_types').push(
+  { id: 't-refactor', name: 'Refactor', level: 'standard', icon: 'spike', color: '#455a64', archived: false },
+  { id: 't-spike', name: 'Research', level: 'standard', icon: 'spike', color: '#f79232', archived: false },
+)
 await mountApp('/admin/issue-types')
+const drawn = (name: string) => document.querySelector(`svg[aria-label="${name}"]`)?.innerHTML
+check('Refactor, still saved with the beaker, is drawn as code; another type keeps the beaker',
+  !!drawn('Refactor') && !!drawn('Research') && drawn('Refactor') !== drawn('Research'), `${drawn('Refactor')}`)
 await click(button('Add type'))
 await type('Name', 'Spike')
 await click(button('Icon spike'))
 await click(button('Save', dialog()!))
 const t = lastInsert('issue_types')
 check('an issue type is added', t?.name === 'Spike' && t.icon === 'spike' && t.level === 'standard', JSON.stringify(t))
+await click(button('Edit Task'))
+await click(button('Icon code'))
+await click(button('Save', dialog()!))
+check('…and a type can take the code icon', lastUpdate('issue_types')?.values.icon === 'code', JSON.stringify(lastUpdate('issue_types')))
 failNext('issue_types.delete', { code: '23503', message: 'violates foreign key constraint' })
 await click(button('Delete Bug'))
 await click(button('Delete', dialog()!))

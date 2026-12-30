@@ -20,7 +20,7 @@ export type NotificationKind = 'assigned' | 'mentioned' | 'commented' | 'status_
 export type NoteColor = 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'blue' | 'teal' | 'green' | 'gray' | 'white'
 /** Who sees a saved filter: its owner, people it names, or the people of the projects it filters by. */
 export type FilterVisibility = 'private' | 'people' | 'projects'
-export type IssueIcon = 'epic' | 'story' | 'task' | 'bug' | 'subtask' | 'spike' | 'improvement' | 'feature'
+export type IssueIcon = 'epic' | 'story' | 'task' | 'bug' | 'subtask' | 'spike' | 'improvement' | 'feature' | 'code'
 
 export type ChatEvent =
   | 'issue_created'

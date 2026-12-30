@@ -30,7 +30,7 @@ import { ConfirmDialog, FormDialog, PageHeader } from '../../components/common'
 import { TypeIcon } from '../../components/IssueBits'
 
 const LEVEL_LABELS: Record<IssueLevel, string> = { epic: 'Epic (holds issues)', standard: 'Standard', subtask: 'Sub-task (under an issue)' }
-const ICONS: IssueIcon[] = ['epic', 'story', 'task', 'bug', 'subtask', 'spike', 'improvement', 'feature']
+const ICONS: IssueIcon[] = ['epic', 'story', 'task', 'bug', 'subtask', 'spike', 'improvement', 'feature', 'code']
 const COLORS = ['#904ee2', '#63ba3c', '#4bade8', '#e5493a', '#f79232', '#2684ff', ...PROJECT_COLORS.slice(5)]
 
 export default function IssueTypes() {

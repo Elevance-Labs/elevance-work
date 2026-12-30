@@ -4,59 +4,24 @@
 import { Link } from 'react-router-dom'
 import { Box, Chip, Stack, Tooltip, Typography, type SxProps, type Theme } from '@mui/material'
 import FlagIcon from '@mui/icons-material/Flag'
-import BoltIcon from '@mui/icons-material/Bolt'
-import BookmarkIcon from '@mui/icons-material/Bookmark'
-import BugReportIcon from '@mui/icons-material/BugReport'
-import CheckBoxIcon from '@mui/icons-material/CheckBox'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import KeyboardDoubleArrowDownIcon from '@mui/icons-material/KeyboardDoubleArrowDown'
 import KeyboardDoubleArrowUpIcon from '@mui/icons-material/KeyboardDoubleArrowUp'
 import ScheduleIcon from '@mui/icons-material/Schedule'
 import RemoveIcon from '@mui/icons-material/Remove'
-import ScienceIcon from '@mui/icons-material/Science'
-import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight'
-import TrendingUpIcon from '@mui/icons-material/TrendingUp'
-import StarIcon from '@mui/icons-material/Star'
 import { CATEGORY_LABELS, PLACE_LABELS, PRIORITY_HEX, PRIORITY_LABELS, formatDayTime, formatPoints } from '../lib/constants'
 import { formatAge, isWaiting, issueAge, statusAge, statusLabel } from '../lib/issues'
-import type { Issue, IssueIcon, IssuePlace, IssuePriority, IssueType, Profile, ProjectStatus } from '../lib/types'
+import type { Issue, IssuePlace, IssuePriority, IssueType, Profile, ProjectStatus } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PersonAvatar } from './common'
+import { TypeGlyph } from './TypeGlyph'
 import { useIssueHref } from './useIssueHref'
 
-const ICONS: Record<IssueIcon, typeof BoltIcon> = {
-  epic: BoltIcon,
-  story: BookmarkIcon,
-  task: CheckBoxIcon,
-  bug: BugReportIcon,
-  subtask: SubdirectoryArrowRightIcon,
-  spike: ScienceIcon,
-  improvement: TrendingUpIcon,
-  feature: StarIcon,
-}
-
 export function TypeIcon({ type, size = 18, tooltip = true }: { type: IssueType | undefined; size?: number; tooltip?: boolean }) {
-  const Icon = ICONS[type?.icon ?? 'task']
-  const icon = (
-    <Box
-      component="span"
-      aria-label={type?.name ?? 'Issue'}
-      sx={{
-        display: 'inline-grid',
-        placeItems: 'center',
-        width: size,
-        height: size,
-        borderRadius: 0.75,
-        bgcolor: type?.color ?? '#4bade8',
-        color: '#fff',
-        flexShrink: 0,
-      }}
-    >
-      <Icon sx={{ fontSize: size * 0.78 }} />
-    </Box>
-  )
-  return tooltip ? <Tooltip title={type?.name ?? 'Issue'}>{icon}</Tooltip> : icon
+  const name = type?.name ?? 'Issue'
+  const icon = <TypeGlyph icon={type?.icon ?? 'task'} color={type?.color ?? '#4bade8'} size={size} aria-label={name} />
+  return tooltip ? <Tooltip title={name}>{icon}</Tooltip> : icon
 }
 
 const PRIORITY_ICONS: Record<IssuePriority, typeof RemoveIcon> = {
