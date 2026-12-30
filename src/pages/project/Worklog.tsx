@@ -55,7 +55,7 @@ import { can } from '../../lib/permissions'
 import { PLACE_LABELS, errorMessage, formatDate, formatPoints } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, categoryOf, isDone, peopleOn, sumPoints, waitsIn } from '../../lib/issues'
 import { NO_VALUE } from '../../lib/filters'
-import { boardViewFromParams, boardViewToParams, isNarrowed, matchesView, type BoardView } from '../../lib/boardFilter'
+import { boardViewFromParams, boardViewToParams, isNarrowed, viewMatcher, type BoardView } from '../../lib/boardFilter'
 import { isPlainKey } from '../../lib/search'
 import { featureOn } from '../../lib/projectFeatures'
 import { openCycles, placeKey, placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
@@ -79,7 +79,8 @@ import { useUnplanning } from '../../components/issue/unplanning'
 import { PersonPicker } from '../../components/pickers'
 import PeopleFilter from '../../components/PeopleFilter'
 import BoardFilter from '../../components/board/BoardFilter'
-import { useAddress, useAddressText } from '../../components/useAddress'
+import { useDraft } from '../../components/issuelist/useDraft'
+import { useAddress } from '../../components/useAddress'
 import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/worklog/Epics'
 import { TypeIcon } from '../../components/IssueBits'
 import { FILLS_SCREEN, stickyHead } from '../../components/layoutContext'
@@ -230,7 +231,7 @@ export default function Worklog() {
     const view = boardViewFromParams(now)
     return boardViewToParams({ ...view, ...patch(view) }, now)
   })
-  const [words, setWords] = useAddressText(asked.text, (text) => setView(() => ({ text })))
+  const [words, setWords] = useDraft(asked.text, (text) => setView(() => ({ text })))
   const filter = { ...asked, text: words }
   const [panelOpen, setPanelOpen] = useState(readPanel)
   const [epicMenu, setEpicMenu] = useState<{ issues: Issue[]; anchor: HTMLElement } | null>(null)
@@ -272,7 +273,7 @@ export default function Worklog() {
   const categoryFor = (i: Issue) => categoryOf(i, statuses)
   const byId = useMemo(() => new Map(all.map((i) => [i.id, i])), [all])
   const find = (id: string) => byId.get(id)
-  const shown = (i: Issue) => matchesView(i, filter, find)
+  const shown = viewMatcher(filter, find, meta?.fields ?? [])
   const epicType = issueTypes.find((x) => x.level === 'epic' && !x.archived)
   const boardOn = featureOn(project, 'board')
   const cyclesOn = featureOn(project, 'cycles')

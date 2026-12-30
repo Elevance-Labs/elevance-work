@@ -23,6 +23,9 @@ export interface Option {
 
 export type Change = (next: (current: string[]) => string[]) => void
 
+// A range's two ends: side by side, or one above the other where it's narrow.
+const RANGE = { px: 2, pb: 1.5, pt: 1, flexWrap: 'wrap', '& > *': { flex: '1 1 125px' } } as const
+
 // A long list says so, rather than drawing hundreds of rows.
 const SHOWN = 150
 
@@ -83,7 +86,7 @@ export function DateEditor({ label, choices, value, onChange }: { label: string;
   return (
     <Box>
       <OptionList label={label} options={choices} value={value} onChange={onChange} mark="radio" />
-      <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1.5, pt: 0.5 }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={RANGE}>
         <TextField size="small" type="date" label="From" value={from} onChange={(e) => set(e.target.value, to)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField size="small" type="date" label="To" value={to} onChange={(e) => set(from, e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
@@ -98,7 +101,7 @@ export function NumberEditor({ empty, none = NONE, value, onChange }: { empty: s
   const [min, max] = rangeEnds(draft)
   return (
     <Box sx={{ p: 2 }}>
-      <Stack direction="row" spacing={1}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', '& > *': { flex: '1 1 110px' } }}>
         <TextField size="small" type="number" label="At least" value={min} disabled={isNone} autoFocus onChange={(e) => setDraft(rangeSpec(e.target.value, max))} />
         <TextField size="small" type="number" label="At most" value={max} disabled={isNone} onChange={(e) => setDraft(rangeSpec(min, e.target.value))} />
       </Stack>
@@ -121,7 +124,7 @@ export function AgeEditor({ label, choices, value, onChange }: { label: string; 
           setDraft(range(chosen[0] ?? ''))
           onChange(() => chosen)
         }} />
-      <Stack direction="row" spacing={1} sx={{ px: 2, pb: 1.5, pt: 0.5 }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={RANGE}>
         <TextField size="small" type="number" label="At least (days)" value={min} onChange={(e) => setDraft(rangeSpec(e.target.value, max))}
           slotProps={{ htmlInput: { min: 0 } }} />
         <TextField size="small" type="number" label="At most (days)" value={max} onChange={(e) => setDraft(rangeSpec(min, e.target.value))}

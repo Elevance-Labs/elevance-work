@@ -253,6 +253,19 @@ export interface DateChoice {
   label: string
 }
 
+export const PAST_DATES: DateChoice[] = [
+  { value: 'today', label: 'Today' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+  { value: '90d', label: 'Last 90 days' },
+]
+export const COMING_DATES: DateChoice[] = [
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'In the next 7 days' },
+  { value: 'month', label: 'In the next 30 days' },
+]
+export const AGE_CHOICES: DateChoice[] = [3, 7, 14, 30].map((days) => ({ value: `${days}..`, label: `${days}+ days` }))
+
 /** A `from..to`'s two ends, '' where open (or not a range). */
 export const rangeEnds = (spec: string) => (spec.includes('..') ? spec.split('..') : ['', ''])
 

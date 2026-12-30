@@ -84,12 +84,6 @@ export default function IssueSearch() {
     go(filterToSearch({ ...now, ...next(now) }, latest.current))
   }, [go])
   const [text, setText] = useDraft(filter.text, (v) => setFilter(() => ({ text: v })))
-  // The address changed under the search box (a saved filter, Back).
-  const [seen, setSeen] = useState(filter.text)
-  if (seen !== filter.text) {
-    setSeen(filter.text)
-    setText(filter.text)
-  }
 
   // Which columns and grouping are asked for doesn't change what's found,
   // except that grouping reads it all.

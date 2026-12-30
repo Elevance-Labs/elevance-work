@@ -122,6 +122,10 @@ check('lanes by owner', text().includes('Sara Iqbal') && text().includes('Amna K
 
 // The Filter button: fields on the left, the chosen one's options on the right.
 reset()
+table('fields').push(
+  { id: 'f-team', project_id: 'pr-web', name: 'Team', kind: 'select', options: ['Core', 'Growth'], issue_type_ids: null, required: false, position: 0 },
+  { id: 'f-size', project_id: 'pr-web', name: 'Size', kind: 'number', options: [], issue_type_ids: null, required: false, position: 1 })
+table('issues').find((i) => i.id === 'i-web-3')!.custom = { 'f-team': 'Growth', 'f-size': 8 }
 table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
 window.localStorage.removeItem('elevance.work.cycle-view')
 signInAs(PEOPLE.member)
@@ -159,6 +163,27 @@ await click(button('Clear all', filterBox()!))
 await click(button('Labels', filterBox()!))
 await tick('frontend')
 check('a label keeps what has it', rows() === 'WEB-2', rows())
+// A field of your own choosing, remembered here; what it's filtered to is only in the address.
+await click(button('Clear all', filterBox()!))
+await click(button('Add field', filterBox()!))
+check('Add field offers the rest of an issue’s fields, and the project’s own', choices() ===
+  'Priority,Reporter,Release,Effort,Due date,Start date,Age in status,Age,Created,Updated,Team,Size', choices())
+await tick('Team')
+check('…one picked joins the fields, with its options', filterFields().endsWith(',Labels,Team') && choices() === 'No value,Core,Growth' &&
+  window.localStorage.getItem('elevance.work.filter-fields') === '["cf.f-team"]', `${filterFields()} | ${choices()}`)
+await tick('Growth')
+check('…and filters by its value', rows() === 'WEB-3' && location.search.includes('cf.f-team=Growth'), rows())
+await click(button('Add field', filterBox()!))
+await tick('Size')
+await type('At least', '5', filterBox()!)
+check('a number is a range', await waitFor(() => !!button('Size: 1 chosen', filterBox()!)) && location.search.includes('cf.f-size=5..') && rows() === 'WEB-3', location.search)
+await click(button('Clear Size', filterBox()!))
+check('…cleared, its box too', await waitFor(() => !location.search.includes('f-size')) && field('At least', filterBox()!)?.querySelector('input')?.value === '')
+await click(button('Remove Team', filterBox()!))
+check('removing a field drops its filter as well', filterFields().endsWith(',Labels,Size') && rows() === every && !location.search.includes('f-team') &&
+  window.localStorage.getItem('elevance.work.filter-fields') === '["cf.f-size"]', filterFields())
+await click(button('Labels', filterBox()!))
+await tick('frontend')
 await click(button('Board'))
 check('the filter holds on the board as well', await waitFor(() => !!column('In Progress')?.textContent?.includes('Hero banner')) &&
   !document.querySelector('[data-issue="WEB-3"]') && !!button('Filter: 1 field in use'))
@@ -383,7 +408,7 @@ check('a row shows its epic', await waitFor(() => !!list('Worklog')?.querySelect
 check('no “Only my issues” or “Recently updated”, and no pointer to the board', !button('Only my issues') && !button('Recently updated') &&
   !text().includes('work is on the'))
 await click(button('Filter'))
-check('the worklog has the board’s Filter button', filterFields() === 'Parent,Owner,Assignee,Status,Type,Labels' &&
+check('the worklog has the board’s Filter button, not another project’s or a deleted field', filterFields() === 'Parent,Owner,Assignee,Status,Type,Labels' &&
   choices() === 'No parent,WEB-1 Launch the new site', `${filterFields()} | ${choices()}`)
 await click(button('Type', filterBox()!))
 await tick('Story')
@@ -396,6 +421,14 @@ check('…so No status keeps what waits', lists().includes('Pricing page') && !l
 document.querySelector('.MuiBackdrop-root')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
 await waitFor(() => !filterBox())
 await click(button('Clear filters'))
+await mountApp('/projects/WEB/worklog?due=2026-10-20..2026-10-20')
+await waitFor(() => !!list('Worklog'))
+check('a link by a field not added here filters by it', lists().includes('Pricing page') && !lists().includes('Contact form') && !!button('Filter: 1 field in use'))
+await click(button('Filter: 1 field in use'))
+check('…and shows it among the fields, to change or remove', filterFields().endsWith(',Labels,Due date: 1 chosen'), filterFields())
+await click(button('Remove Due date', filterBox()!))
+document.querySelector('.MuiBackdrop-root')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+await waitFor(() => !filterBox())
 check('“Clear filters” shows everything again', lists().includes('Pricing page') && lists().includes('Contact form') && lists().includes('Hero banner') &&
   location.search === '')
 await click(button('Only Sara Iqbal'))

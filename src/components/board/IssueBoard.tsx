@@ -38,7 +38,7 @@ import { ISSUE_COLUMNS, byRank, peopleOn, rankForIndex, sumPoints } from '../../
 import { NO_VALUE } from '../../lib/filters'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
-import { boardViewFromParams, boardViewToParams, matchesView, type BoardGroup, type BoardView } from '../../lib/boardFilter'
+import { boardViewFromParams, boardViewToParams, viewMatcher, type BoardGroup, type BoardView } from '../../lib/boardFilter'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Cycle, DevLink, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -50,7 +50,8 @@ import { BoardCard, WorklogRow, type MoveGroup } from '../IssueCard'
 import { PullMark } from '../DevLinkBits'
 import { StatusLozenge } from '../IssueBits'
 import PeopleFilter from '../PeopleFilter'
-import { useAddress, useAddressText } from '../useAddress'
+import { useDraft } from '../issuelist/useDraft'
+import { useAddress } from '../useAddress'
 import { useFlagMenu } from '../issue/flagging'
 import { useOwning } from '../issue/owning'
 import { useUnplanning } from '../issue/unplanning'
@@ -214,7 +215,7 @@ export default function IssueBoard({
     if (onLayout && !next.has('view')) next.set('view', layout)
     return next
   })
-  const [text, setText] = useAddressText(asked.text, (v) => setView(() => ({ text: v })))
+  const [text, setText] = useDraft(asked.text, (v) => setView(() => ({ text: v })))
   const [dragging, setDragging] = useState<Issue | null>(null)
   const pulls = usePulls(issues, featureOn(project, 'development'))
 
@@ -282,7 +283,8 @@ export default function IssueBoard({
   const known = useMemo(() => new Map([...epics, ...(issues ?? [])].map((i) => [i.id, i])), [epics, issues])
   const find = useCallback((id: string) => known.get(id), [known])
 
-  const visible = useMemo(() => (issues ?? []).filter((i) => matchesView(i, { ...asked, text }, find)).sort(byRank), [issues, asked, text, find])
+  const visible = useMemo(() => (issues ?? []).filter(viewMatcher({ ...asked, text }, find, meta?.fields ?? [])).sort(byRank),
+    [issues, asked, text, find, meta])
 
   const epicOf = (i: Issue) => {
     if (!i.parent_id) return null

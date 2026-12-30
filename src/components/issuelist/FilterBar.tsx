@@ -9,7 +9,7 @@ import CancelIcon from '@mui/icons-material/Cancel'
 import { useMe } from '../../auth/AuthProvider'
 import { CATEGORY_LABELS, PLACE_LABELS, PRIORITIES, PRIORITY_LABELS } from '../../lib/constants'
 import { cycleLabel } from '../../lib/cycles'
-import { NONE, NO_VALUE, ageLabel, customKey, dateLabel, numberLabel, type DateChoice, type IssueFilter } from '../../lib/filters'
+import { AGE_CHOICES, COMING_DATES, NONE, NO_VALUE, PAST_DATES, ageLabel, customKey, dateLabel, numberLabel, type DateChoice, type IssueFilter } from '../../lib/filters'
 import { withProjects, type ListLookups } from '../../lib/issueList'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Field, IssuePlace, ProjectFeature, StatusCategory } from '../../lib/types'
@@ -52,19 +52,6 @@ const spec = (key: SpecKey) => ({
 
 const PRIMARY = ['projects', 'types', 'statuses', 'assignees', 'coassignees', 'priorities']
 
-const PAST: DateChoice[] = [
-  { value: 'today', label: 'Today' },
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-  { value: '90d', label: 'Last 90 days' },
-]
-const AHEAD: DateChoice[] = [
-  { value: 'today', label: 'Today' },
-  { value: 'week', label: 'In the next 7 days' },
-  { value: 'month', label: 'In the next 30 days' },
-]
-
-const AGES: DateChoice[] = ['3..', '7..', '14..', '30..'].map((value) => ({ value, label: ageLabel(value, '') }))
 const NO_AGE = 'No age yet'
 
 function customField(field: Field, group: string, people: Option[]): FilterField {
@@ -92,7 +79,7 @@ function customField(field: Field, group: string, people: Option[]): FilterField
     case 'number':
       return { ...base, kind: 'number' }
     case 'date':
-      return { ...base, kind: 'date', dates: [...PAST, ...AHEAD.slice(1), { value: NO_VALUE, label: 'No value' }] }
+      return { ...base, kind: 'date', dates: [...PAST_DATES, ...COMING_DATES.slice(1), { value: NO_VALUE, label: 'No value' }] }
     default:
       return { ...base, kind: 'text' }
   }
@@ -173,13 +160,13 @@ export default function FilterBar({ filter, setFilter, look, ready, labels, chil
       { ...spec('points'), label: 'Effort', kind: 'number', empty: 'No estimate' },
       { ...list('reporters'), label: 'Reporter', kind: 'options', options: people },
       { ...list('creators'), label: 'Created by', kind: 'options', options: people },
-      { ...spec('due'), label: 'Due date', kind: 'date', dates: [{ value: 'overdue', label: 'Overdue' }, ...AHEAD, { value: NONE, label: 'No due date' }] },
-      { ...spec('start'), label: 'Start date', kind: 'date', dates: [...PAST, ...AHEAD.slice(1), { value: NONE, label: 'No start date' }] },
-      { ...spec('created'), label: 'Created', kind: 'date', dates: PAST },
-      { ...spec('updated'), label: 'Updated', kind: 'date', dates: PAST },
-      { ...spec('resolved'), label: 'Resolved', kind: 'date', dates: PAST },
-      { ...spec('statusAge'), label: 'Age in status', kind: 'age', dates: AGES },
-      { ...spec('age'), label: 'Age', kind: 'age', dates: [...AGES, { value: NONE, label: NO_AGE }] },
+      { ...spec('due'), label: 'Due date', kind: 'date', dates: [{ value: 'overdue', label: 'Overdue' }, ...COMING_DATES, { value: NONE, label: 'No due date' }] },
+      { ...spec('start'), label: 'Start date', kind: 'date', dates: [...PAST_DATES, ...COMING_DATES.slice(1), { value: NONE, label: 'No start date' }] },
+      { ...spec('created'), label: 'Created', kind: 'date', dates: PAST_DATES },
+      { ...spec('updated'), label: 'Updated', kind: 'date', dates: PAST_DATES },
+      { ...spec('resolved'), label: 'Resolved', kind: 'date', dates: PAST_DATES },
+      { ...spec('statusAge'), label: 'Age in status', kind: 'age', dates: AGE_CHOICES },
+      { ...spec('age'), label: 'Age', kind: 'age', dates: [...AGE_CHOICES, { value: NONE, label: NO_AGE }] },
       { key: 'resolution', label: 'Resolution', kind: 'single', options: [{ value: 'unresolved', label: 'Unresolved' }, { value: 'resolved', label: 'Resolved' }],
         get: (f) => (f.resolution === 'any' ? [] : [f.resolution]), set: (_, v) => ({ resolution: (v[0] ?? 'any') as IssueFilter['resolution'] }) },
       { ...spec('flagged'), label: 'Flagged', kind: 'single', options: [{ value: 'yes', label: 'Flagged' }, { value: 'no', label: 'Not flagged' }] },

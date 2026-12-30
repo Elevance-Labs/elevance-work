@@ -806,14 +806,18 @@ check('the last thing done to an issue, in words',
 
 // ---------------- the board's Filter button ----------------
 {
-  const { matchesBoardFilter, boardFilterCount, boardFilterValues } = boardFilterLib
+  const { viewMatcher, boardFilterCount, boardFilterValues, BOARD_FILTER_FIELDS, boardViewFromParams, boardViewToParams, isNarrowed } = boardFilterLib
+  const F = boardViewFromParams(new URLSearchParams())
+  type Asked = typeof F.fields
   const epic = issue('ep')
   const story = issue('s', { place: 'board', parent_id: 'ep', assignee_id: 'a', status_id: 'doing', labels: ['web', 'ui'] })
   const sub = issue('sub', { place: 'board', parent_id: 's', assignee_id: 'b', coassignee_ids: ['a'], type_id: 'sub' })
   const loose = issue('l')
   const all = [story, sub, loose]
   const find = (id: string) => [epic, ...all].find((i) => i.id === id)
-  const keeps = (f: Parameters<typeof matchesBoardFilter>[1]) => all.filter((i) => matchesBoardFilter(i, f, find)).map((i) => i.id).join()
+  const keeps = (fields: Asked, from: Issue[] = all, custom: Field[] = []) =>
+    from.filter(viewMatcher({ ...F, fields }, find, custom, '2026-10-21')).map((i) => i.id).join()
+  const fieldOf = (key: string) => BOARD_FILTER_FIELDS.find((d) => d.key === key)!
   check('no field, or an emptied one, keeps everything', keeps({}) === 's,sub,l' && keeps({ status: [] }) === 's,sub,l')
   check('a parent keeps its children, an epic their sub-tasks too', keeps({ parent: ['s'] }) === 'sub' && keeps({ parent: ['ep'] }) === 's,sub')
   check('owner and assignee are fields of their own', keeps({ owner: ['a'] }) === 's' && keeps({ assignee: ['a'] }) === 'sub')
@@ -821,30 +825,45 @@ check('the last thing done to an issue, in words',
   check('“none” keeps what has nothing there, beside other values', keeps({ parent: ['__none'] }) === 'l' && keeps({ owner: ['__none', 'b'] }) === 'sub,l' &&
     keeps({ labels: ['__none'] }) === 'sub,l')
   check('work waiting in the worklog has no status, not To Do; closed there it has one', keeps({ status: ['todo'] }) === 'sub' && keeps({ status: ['__none'] }) === 'l' &&
-    matchesBoardFilter(issue('c', { status_id: 'done', resolved_at: '2026-10-01T09:00:00' }), { status: ['done'] }, find))
+    keeps({ status: ['done'] }, [issue('c', { status_id: 'done', resolved_at: '2026-10-01T09:00:00' })]) === 'c')
   check('any value of a field, every field in use', keeps({ owner: ['a', 'b'], parent: ['ep'], status: ['todo'] }) === 'sub')
   check('…counted by field, not by value', boardFilterCount({ owner: ['a', 'b'], status: ['todo'], labels: [] }) === 2 && boardFilterCount({}) === 0)
-  check('a field offers what the issues have, and what is ticked', boardFilterValues('owner', all, { owner: ['gone'] }, find).sort().join() === '__none,a,b,gone')
-  const { boardViewFromParams, boardViewToParams } = boardFilterLib
+  check('a field offers what the issues have, and what is ticked', boardFilterValues(fieldOf('owner'), all, ['gone'], find).sort().join() === '__none,a,b,gone')
   const view = { text: 'a, b', people: ['p1', 'none'], flagged: true, group: 'epic' as const, fields: { owner: ['__none', 'p2'], labels: ['ui, web', 'x'] } }
   const address = boardViewToParams(view, new URLSearchParams('cycle=2&issue=WEB-1&status=old')).toString()
   check('the board’s view goes through its address and back, a label’s comma too',
     JSON.stringify(boardViewFromParams(new URLSearchParams(address))) === JSON.stringify(view), address)
   check('…the cycle and an open issue kept, a field no longer in use dropped', address.startsWith('cycle=2&issue=WEB-1&') && !address.includes('status'), address)
   check('…nothing in it when nothing is in use', boardViewToParams(boardViewFromParams(new URLSearchParams('group=nonsense'))).toString() === '')
-  const { matchesView, isNarrowed } = boardFilterLib
-  const F = boardViewFromParams(new URLSearchParams())
-  const view1 = (f: Partial<typeof F>) => (i: Issue) => matchesView(i, { ...F, ...f }, find)
   const mine = issue('m', { assignee_id: 'me', title: 'Hero banner' })
   const theirs = issue('t', { assignee_id: 'them', coassignee_ids: ['helper'], flag_reason: 'Waiting on copy' })
   const rows = [mine, theirs, loose]
-  const left = (f: Partial<typeof F>) => rows.filter(view1(f)).map((i) => i.id).join()
+  // The fields a person can add.
+  const dated = [issue('late', { due_date: '2026-10-20', story_points: 5, priority: 'high', status_since: '2026-10-01T09:00:00' }),
+    issue('kept', { due_date: '2026-10-20', resolved_at: '2026-10-20T09:00:00', story_points: 1 }), issue('soon', { due_date: '2026-10-25', status_since: '2026-10-20T09:00:00' }), issue('open')]
+  check('due: late is still open; a preset, a range, or none', keeps({ due: ['overdue'] }, dated) === 'late' && keeps({ due: ['week'] }, dated) === 'soon' &&
+    keeps({ due: ['..2026-10-20'] }, dated) === 'late,kept' && keeps({ due: ['__none'] }, dated) === 'open')
+  check('effort in a range or none, priority, days in the status (done work has none)', keeps({ effort: ['2..'] }, dated) === 'late' && keeps({ effort: ['__none'] }, dated) === 'soon,open' &&
+    keeps({ priority: ['high'] }, dated) === 'late' && keeps({ statusAge: ['7..'] }, dated) === 'late,open')
+  check('…a range that says nothing asks for nothing', keeps({ due: ['whenever'] }, dated) === 'late,kept,soon,open')
+  const own = (id: string, kind: Field['kind'], options: string[] = []): Field => ({ id, project_id: 'p', name: id, kind, options, issue_type_ids: null, required: false, position: 0 })
+  const customs = [own('team', 'select', ['Core', 'Growth']), own('tags', 'multi_select'), own('ok', 'checkbox'), own('size', 'number'), own('on', 'date'), own('note', 'text')]
+  const filled = [issue('x', { custom: { team: 'Core', tags: ['a', 'b'], ok: true, size: 3, on: '2026-10-21', note: 'Ask Legal' } }), issue('y', { custom: { team: 'Growth', size: 9 } }), issue('z')]
+  const byOwn = (fields: Asked) => keeps(fields, filled, customs)
+  check('the project’s own fields: choices, a checkbox, none', byOwn({ 'cf.team': ['Core', '__none'] }) === 'x,z' && byOwn({ 'cf.tags': ['b'] }) === 'x' &&
+    byOwn({ 'cf.ok': ['no'] }) === 'y,z')
+  check('…a number, a date, words', byOwn({ 'cf.size': ['4..'] }) === 'y' && byOwn({ 'cf.on': ['today'] }) === 'x' && byOwn({ 'cf.note': ['legal'] }) === 'x' && byOwn({ 'cf.note': ['__none'] }) === 'y,z')
+  check('…one deleted since asks for nothing', byOwn({ 'cf.gone': ['a'] }) === 'x,y,z')
+  const added = boardViewToParams({ ...F, fields: { due: ['2026-10-01..'], 'cf.team': ['Core', 'R&D, EU'] } }, new URLSearchParams('issue=WEB-1&cf.old=x&priority=high'))
+  check('…all in the address, replacing what was there', added.toString().startsWith('issue=WEB-1&') && !added.has('cf.old') && !added.has('priority') &&
+    JSON.stringify(boardViewFromParams(added).fields) === '{"due":["2026-10-01.."],"cf.team":["Core","R&D, EU"]}', added.toString())
+  const left = (f: Partial<typeof F>) => rows.filter(viewMatcher({ ...F, ...f }, find, [])).map((i) => i.id).join()
   check('nothing asked for keeps everything', left({}) === 'm,t,l' && !isNarrowed(F) && !isNarrowed({ ...F, group: 'epic', text: ' ' }))
   check('words match the key or the title', left({ text: 'banner' }) === 'm' && left({ text: 'T' }) === 't')
   check('people match any of them, owner or assignee, "none" what has no owner', left({ people: ['none', 'them'] }) === 't,l' && left({ people: ['helper'] }) === 't')
   check('“Flagged” keeps flagged ones, and all of it combines', left({ flagged: true }) === 't' && left({ flagged: true, people: ['me'] }) === '' &&
     left({ people: ['them'], fields: { parent: ['__none'] } }) === 't' && isNarrowed({ ...F, fields: { parent: ['__none'] } }))
-  check('…never an epic the board has not read', boardFilterValues('parent', [sub], {}, (id) => (id === 's' ? story : undefined)).join() === 's')
+  check('…never an epic the board has not read', boardFilterValues(fieldOf('parent'), [sub], [], (id) => (id === 's' ? story : undefined)).join() === 's')
 }
 
 // ---------------- the worklog's epics and selection ----------------
