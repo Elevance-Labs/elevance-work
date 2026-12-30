@@ -4,8 +4,8 @@
 // decline what's in Triage, order the worklog, and push issues on to the
 // Board or a cycle, by dragging, each row's menu, or a selection's bar;
 // everyone who edits proposes issues to Triage or adds them to the Worklog
-// (issues_guard). Quick filters narrow every list; the Epics panel (as Jira's)
-// filters by epic, and a row joins an epic by its chip, its menu, or being
+// (issues_guard). The board's filters narrow every list, kept in the address;
+// the Epics panel (as Jira's) filters by epic (the Filter button's Parent), and a row joins an epic by its chip, its menu, or being
 // dropped on the epic in the panel. A click opens a row; rows can be
 // selected (checkbox, Cmd/Ctrl or Shift-click) and moved together.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -50,26 +50,21 @@ import CloseIcon from '@mui/icons-material/Close'
 import BoltIcon from '@mui/icons-material/Bolt'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined'
-import { useMe } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
 import { PLACE_LABELS, errorMessage, formatDate, formatPoints } from '../../lib/constants'
 import { ISSUE_COLUMNS, byRank, categoryOf, isDone, peopleOn, sumPoints, waitsIn } from '../../lib/issues'
+import { NO_VALUE } from '../../lib/filters'
+import { boardViewFromParams, boardViewToParams, isNarrowed, matchesView, type BoardView } from '../../lib/boardFilter'
 import { isPlainKey } from '../../lib/search'
 import { featureOn } from '../../lib/projectFeatures'
 import { openCycles, placeKey, placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
 import {
-  EMPTY_WORKLOG_FILTER,
   NO_EPIC,
-  worklogFiltered,
   blockRanks,
   epicDropId,
   epicTargetOf,
-  matchesWorklog,
-  worklogFilterFromParams,
-  worklogFilterToParams,
   nextSelection,
-  type WorklogFilter,
   type PickMode,
 } from '../../lib/worklog'
 import type { Issue, IssueLevel, Profile, StatusCategory } from '../../lib/types'
@@ -83,6 +78,7 @@ import { useAssignable, useOwning, type WithOwner } from '../../components/issue
 import { useUnplanning } from '../../components/issue/unplanning'
 import { PersonPicker } from '../../components/pickers'
 import PeopleFilter from '../../components/PeopleFilter'
+import BoardFilter from '../../components/board/BoardFilter'
 import { useAddress, useAddressText } from '../../components/useAddress'
 import { EpicLozenge, EpicMenu, EpicsPanel } from '../../components/worklog/Epics'
 import { TypeIcon } from '../../components/IssueBits'
@@ -123,10 +119,6 @@ const collide: CollisionDetection = (args) => {
   const onEpic = pointerWithin(args).find((c) => String(c.id).startsWith(EPIC_DROP))
   if (onEpic) return [onEpic]
   return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter((c) => !String(c.id).startsWith(EPIC_DROP)) })
-}
-
-function QuickChip({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
-  return <Chip label={label} clickable aria-pressed={on} color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} onClick={onClick} />
 }
 
 // Effort by status category; one count where nothing has a status (Triage, the Worklog).
@@ -221,7 +213,6 @@ function QuickCreate({ label, owners, onCreate }: {
 
 export default function Worklog() {
   const { project, role } = useProject()
-  const me = useMe()
   const theme = useTheme()
   const narrow = useMediaQuery(theme.breakpoints.down('md'))
   const { typeById, statusesOf, issueTypes } = useWorkspace()
@@ -232,16 +223,15 @@ export default function Worklog() {
   const canEdit = can.editIssues(role)
   const [issues, setIssues] = useState<Issue[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // The quick filters are in the address; the search box is ahead of it while typing.
+  // The filters are in the address; the search box is ahead of it while typing.
   const [params, changeAddress] = useAddress()
-  const asked = useMemo(() => worklogFilterFromParams(params), [params])
-  const change = (next: (f: WorklogFilter) => WorklogFilter) =>
-    changeAddress((at) => worklogFilterToParams(next(worklogFilterFromParams(at)), at))
-  const patchFilter = (p: Partial<WorklogFilter>) => change((f) => ({ ...f, ...p }))
-  const [words, setWords] = useAddressText(asked.text, (text) => patchFilter({ text }))
+  const asked = useMemo(() => boardViewFromParams(params), [params])
+  const setView = (patch: (v: BoardView) => Partial<BoardView>) => changeAddress((now) => {
+    const view = boardViewFromParams(now)
+    return boardViewToParams({ ...view, ...patch(view) }, now)
+  })
+  const [words, setWords] = useAddressText(asked.text, (text) => setView(() => ({ text })))
   const filter = { ...asked, text: words }
-  // "Recently updated" counts back from when the issues were loaded.
-  const [now, setNow] = useState(() => Date.now())
   const [panelOpen, setPanelOpen] = useState(readPanel)
   const [epicMenu, setEpicMenu] = useState<{ issues: Issue[]; anchor: HTMLElement } | null>(null)
   // Selected rows (ids), and the last one picked (where a Shift range starts).
@@ -261,7 +251,6 @@ export default function Worklog() {
     const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).order('rank')
     if (e) return setError(errorMessage(e))
     setIssues((data ?? []) as unknown as Issue[])
-    setNow(Date.now())
   }, [project.id])
 
   useEffect(() => {
@@ -281,7 +270,9 @@ export default function Worklog() {
   const openEpics = epics.filter((e) => !isDone(e, statuses))
   const epicById = (id: string | null) => (id ? epics.find((e) => e.id === id) : undefined)
   const categoryFor = (i: Issue) => categoryOf(i, statuses)
-  const shown = (i: Issue) => matchesWorklog(i, filter, me.id, now)
+  const byId = useMemo(() => new Map(all.map((i) => [i.id, i])), [all])
+  const find = (id: string) => byId.get(id)
+  const shown = (i: Issue) => matchesView(i, filter, find)
   const epicType = issueTypes.find((x) => x.level === 'epic' && !x.archived)
   const boardOn = featureOn(project, 'board')
   const cyclesOn = featureOn(project, 'cycles')
@@ -607,12 +598,18 @@ export default function Worklog() {
   }
 
   const onIt = [...new Set([...listed.flatMap(peopleOn), ...filter.people])]
-  const filtered = worklogFiltered(filter)
+  // Only a cycle's issues (and those left on a Board that's off) have a status, never a done one here.
+  const offered = listed.some((i) => !waitsIn(i.place)) || filter.fields.status?.length ? statuses.filter((s) => s.category !== 'done') : []
+  // The Epics panel's choice is the Filter button's Parent.
+  const parents = filter.fields.parent ?? []
+  const oneEpic = parents.length === 1 ? (parents[0] === NO_VALUE ? 'Without epic' : `Epic: ${epicById(parents[0])?.title ?? '…'}`) : null
+  const filterToEpic = (epic: string) =>
+    setView((v) => ({ fields: { ...v.fields, parent: epic ? [epic === NO_EPIC ? NO_VALUE : epic] : [] } }))
   const plannable = all.filter((i) => levelOf(i) === 'standard')
   const panel = (
-    <EpicsPanel epics={epics} issues={plannable} statuses={statuses} selected={filter.epic}
+    <EpicsPanel epics={epics} issues={plannable} statuses={statuses} selected={parents.map((id) => (id === NO_VALUE ? NO_EPIC : id))}
       withoutEpic={listed.filter((i) => levelOf(i) === 'standard' && !i.parent_id).length}
-      onSelect={(epic) => { patchFilter({ epic }); if (narrow) togglePanel(false) }}
+      onSelect={(epic) => { filterToEpic(epic); if (narrow) togglePanel(false) }}
       onClose={() => togglePanel(false)} onCreate={canEdit && epicType ? createEpic : undefined}
       onOpenEpic={() => narrow && togglePanel(false)} />
   )
@@ -623,23 +620,16 @@ export default function Worklog() {
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
         <TextField placeholder="Search the worklog" value={filter.text} onChange={(e) => setWords(e.target.value)}
           slotProps={{ htmlInput: { 'aria-label': 'Search the worklog' } }} sx={{ width: { xs: '100%', sm: 240 }, bgcolor: 'background.paper' }} />
-        <PeopleFilter ids={onIt} value={filter.people} onChange={(people) => patchFilter({ people })} />
-        <QuickChip label="Only my issues" on={filter.mine} onClick={() => patchFilter({ mine: !filter.mine })} />
-        <QuickChip label="Recently updated" on={filter.recent} onClick={() => { setNow(Date.now()); patchFilter({ recent: !filter.recent }) }} />
+        <PeopleFilter ids={onIt} value={filter.people} onChange={(ids) => setView(() => ({ people: ids }))} />
+        <BoardFilter issues={listed} shown={listed.filter(shown).length} statuses={offered} find={find} value={filter.fields}
+          onChange={(next) => setView((v) => ({ fields: next(v.fields) }))} />
         {(filter.flagged || listed.some((i) => i.flag_reason)) && (
-          <QuickChip label="Flagged" on={filter.flagged} onClick={() => patchFilter({ flagged: !filter.flagged })} />
+          <Chip label="Flagged" clickable color={filter.flagged ? 'primary' : 'default'} variant={filter.flagged ? 'filled' : 'outlined'}
+            aria-pressed={filter.flagged} onClick={() => setView((v) => ({ flagged: !v.flagged }))} />
         )}
-        {filter.epic && (
-          <Chip label={filter.epic === NO_EPIC ? 'Without epic' : `Epic: ${epicById(filter.epic)?.title ?? '…'}`} color="primary"
-            onDelete={() => patchFilter({ epic: '' })} sx={{ maxWidth: 240 }} />
-        )}
-        {filtered && <Button size="small" onClick={() => { setWords(''); change(() => EMPTY_WORKLOG_FILTER) }}>Clear filters</Button>}
+        {oneEpic && <Chip label={oneEpic} color="primary" onDelete={() => filterToEpic('')} sx={{ maxWidth: 240 }} />}
+        {isNarrowed(filter) && <Button size="small" onClick={() => { setWords(''); setView(() => ({ text: '', people: [], flagged: false, fields: {} })) }}>Clear filters</Button>}
         <Box sx={{ flexGrow: 1 }} />
-        {boardOn && (
-          <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
-            {cyclesOn ? 'Other planned' : 'Planned'} work is on the <Link to={`/projects/${project.key}/board`}>board</Link>
-          </Typography>
-        )}
         <Tooltip title={`${panelOpen ? 'Hide' : 'Show'} the epics panel (E)`}>
           <Button size="small" variant={panelOpen ? 'contained' : 'outlined'} startIcon={<ViewSidebarOutlinedIcon sx={{ transform: 'scaleX(-1)' }} />}
             aria-pressed={panelOpen} aria-keyshortcuts="E" onClick={() => togglePanel()}>

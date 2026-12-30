@@ -38,7 +38,7 @@ import { ISSUE_COLUMNS, byRank, peopleOn, rankForIndex, sumPoints } from '../../
 import { NO_VALUE } from '../../lib/filters'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
-import { boardViewFromParams, boardViewToParams, matchesBoardFilter, type BoardGroup, type BoardView } from '../../lib/boardFilter'
+import { boardViewFromParams, boardViewToParams, matchesView, type BoardGroup, type BoardView } from '../../lib/boardFilter'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Cycle, DevLink, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -205,7 +205,8 @@ export default function IssueBoard({
   const [epics, setEpics] = useState<Issue[]>([])
   const [error, setError] = useState<string | null>(null)
   const [params, changeAddress] = useAddress()
-  const { text: textAsked, people, flagged: onlyFlagged, group: groupBy, fields } = useMemo(() => boardViewFromParams(params), [params])
+  const asked = useMemo(() => boardViewFromParams(params), [params])
+  const { people, flagged: onlyFlagged, group: groupBy, fields } = asked
   const setView = (patch: (v: BoardView) => Partial<BoardView>) => changeAddress((now) => {
     const view = boardViewFromParams(now)
     const next = boardViewToParams({ ...view, ...patch(view) }, now)
@@ -213,7 +214,7 @@ export default function IssueBoard({
     if (onLayout && !next.has('view')) next.set('view', layout)
     return next
   })
-  const [text, setText] = useAddressText(textAsked, (v) => setView(() => ({ text: v })))
+  const [text, setText] = useAddressText(asked.text, (v) => setView(() => ({ text: v })))
   const [dragging, setDragging] = useState<Issue | null>(null)
   const pulls = usePulls(issues, featureOn(project, 'development'))
 
@@ -281,14 +282,7 @@ export default function IssueBoard({
   const known = useMemo(() => new Map([...epics, ...(issues ?? [])].map((i) => [i.id, i])), [epics, issues])
   const find = useCallback((id: string) => known.get(id), [known])
 
-  const visible = useMemo(() => {
-    const t = text.trim().toLowerCase()
-    return (issues ?? []).filter((i) =>
-      (!t || i.key.toLowerCase().includes(t) || i.title.toLowerCase().includes(t)) &&
-      (!people.length || peopleOn(i).some((id) => people.includes(id))) &&
-      (!onlyFlagged || !!i.flag_reason) &&
-      matchesBoardFilter(i, fields, find)).sort(byRank)
-  }, [issues, text, people, onlyFlagged, fields, find])
+  const visible = useMemo(() => (issues ?? []).filter((i) => matchesView(i, { ...asked, text }, find)).sort(byRank), [issues, asked, text, find])
 
   const epicOf = (i: Issue) => {
     if (!i.parent_id) return null

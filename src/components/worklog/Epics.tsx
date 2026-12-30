@@ -283,7 +283,8 @@ export function EpicsPanel({
   issues: Issue[]
   withoutEpic: number
   statuses: ProjectStatus[]
-  selected: string
+  // The epics filtered to (NO_EPIC among them), none for all.
+  selected: string[]
   onSelect: (epic: string) => void
   onClose: () => void
   onCreate?: (title: string) => Promise<boolean>
@@ -299,8 +300,8 @@ export function EpicsPanel({
     return m
   }, [issues])
   const done = epics.filter((e) => isDone(e, statuses))
-  const shown = epics.filter((e) => showDone || !isDone(e, statuses) || e.id === selected)
-  const pick = (id: string) => onSelect(selected === id ? '' : id)
+  const shown = epics.filter((e) => showDone || !isDone(e, statuses) || selected.includes(e.id))
+  const pick = (id: string) => onSelect(selected.length === 1 && selected[0] === id ? '' : id)
 
   return (
     <Paper variant="outlined" component="aside" aria-label="Epics" sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -310,13 +311,13 @@ export function EpicsPanel({
           <IconButton size="small" aria-label="Close the epics panel" onClick={onClose}><CloseIcon fontSize="small" /></IconButton>
         </Tooltip>
       </Stack>
-      <Entry selected={!selected} onSelect={() => onSelect('')} label="All issues">
+      <Entry selected={!selected.length} onSelect={() => onSelect('')} label="All issues">
         <Typography variant="body2" sx={{ fontWeight: 500 }}>All issues</Typography>
       </Entry>
       {shown.map((e) => {
         const p = epicProgress(byEpic.get(e.id) ?? [], statuses)
         return (
-          <Entry key={e.id} dropId={epicDropId(e.id)} selected={selected === e.id} onSelect={() => pick(e.id)}
+          <Entry key={e.id} dropId={epicDropId(e.id)} selected={selected.includes(e.id)} onSelect={() => pick(e.id)}
             label={`Epic ${e.title}`} accent={color(e)}
             action={
               <Tooltip title={`Open ${e.key}`}>
@@ -356,7 +357,7 @@ export function EpicsPanel({
       )}
       {onCreate && <CreateEpic onCreate={onCreate} />}
       <Divider sx={{ my: 0.5 }} />
-      <Entry dropId={epicDropId(NO_EPIC)} selected={selected === NO_EPIC} onSelect={() => pick(NO_EPIC)} label="Issues without epic">
+      <Entry dropId={epicDropId(NO_EPIC)} selected={selected.includes(NO_EPIC)} onSelect={() => pick(NO_EPIC)} label="Issues without epic">
         <Typography variant="body2" sx={{ fontWeight: 500 }}>Issues without epic</Typography>
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>{withoutEpic} issue{withoutEpic === 1 ? '' : 's'}</Typography>
       </Entry>

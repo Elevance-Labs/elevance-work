@@ -371,7 +371,6 @@ check('…and it\'s listed there', !!list('Worklog')?.textContent?.includes('New
 
 // ---------------- the worklog's quick filters and epics ----------------
 reset()
-table('issues').find((i) => i.key === 'WEB-6')!.updated_at = `${TODAY}T09:00:00Z`
 table('issues').find((i) => i.key === 'WEB-6')!.parent_id = 'i-web-1'
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/worklog')
@@ -381,14 +380,24 @@ const menuItemWith = (words: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes(words))
 
 check('a row shows its epic', await waitFor(() => !!list('Worklog')?.querySelector('[data-issue="WEB-6"]')?.textContent?.includes('Launch the new site')))
-await click(button('Only my issues'))
-check('“Only my issues” keeps yours', lists().includes('Pricing page') && !lists().includes('Contact form'))
-check('…in the address too', location.search === '?mine=yes', location.search)
-await click(button('Only my issues'))
-await click(button('Recently updated'))
-check('“Recently updated” keeps what changed in the last day', lists().includes('Contact form') && !lists().includes('Pricing page'))
+check('no “Only my issues” or “Recently updated”, and no pointer to the board', !button('Only my issues') && !button('Recently updated') &&
+  !text().includes('work is on the'))
+await click(button('Filter'))
+check('the worklog has the board’s Filter button', filterFields() === 'Parent,Owner,Assignee,Status,Type,Labels' &&
+  choices() === 'No parent,WEB-1 Launch the new site', `${filterFields()} | ${choices()}`)
+await click(button('Type', filterBox()!))
+await tick('Story')
+check('…narrowing every list, in the address too', lists().includes('Pricing page') && lists().includes('Hero banner') && !lists().includes('Contact form') &&
+  location.search === '?type=t-story' && !!button('Filter: 1 field in use'), location.search)
+await click(button('Status', filterBox()!))
+check('…what waits has no status; a cycle’s has, never a done one', choices() === 'No status,To Do,In Progress,In Review', choices())
+await tick('No status')
+check('…so No status keeps what waits', lists().includes('Pricing page') && !lists().includes('Hero banner'))
+document.querySelector('.MuiBackdrop-root')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+await waitFor(() => !filterBox())
 await click(button('Clear filters'))
-check('“Clear filters” shows everything again', lists().includes('Pricing page') && lists().includes('Contact form'))
+check('“Clear filters” shows everything again', lists().includes('Pricing page') && lists().includes('Contact form') && lists().includes('Hero banner') &&
+  location.search === '')
 await click(button('Only Sara Iqbal'))
 check('an assignee’s avatar keeps their issues', lists().includes('Pricing page') && !lists().includes('Contact form'))
 await typeInto('Search the worklog', 'pric')
@@ -402,7 +411,8 @@ check('“Epics” opens the panel with each epic and its progress', !!panel()?.
 check('…remembered in this browser', window.localStorage.getItem('elevance.work.backlog-epics') === '1')
 await click(button('Epic Launch the new site'))
 check('an epic in the panel filters the lists to its issues', lists().includes('Contact form') && !lists().includes('Pricing page'))
-check('…and says so beside the filters', text().includes('Epic: Launch the new site'))
+check('…and says so beside the filters, as the Filter button’s Parent', text().includes('Epic: Launch the new site') &&
+  location.search === '?parent=i-web-1' && !!button('Filter: 1 field in use'), location.search)
 await click(button('Issues without epic'))
 check('“Issues without epic” keeps the rest', !lists().includes('Contact form') && lists().includes('Pricing page'))
 await click(button('All issues'))

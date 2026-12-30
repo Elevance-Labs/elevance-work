@@ -1,17 +1,19 @@
-// The Filter button on the Board and a cycle: the fields it offers, what each
-// reads from an issue, and whether an issue passes. Any of a field's values
+// The Filter button on the Board, a cycle and the worklog: the fields it
+// offers, what each reads from an issue, and whether an issue passes. Any of a field's values
 // will do; every field in use must agree. Another field is an entry here and
-// its options in components/board/BoardFilter. Also the board's address: that
-// filter, the quick ones and the grouping, so a link opens the same board.
+// its options in components/board/BoardFilter. Also those
+// pages' address: that filter, the quick ones and the grouping, so a link
+// opens the same thing.
 import type { Issue } from './types'
 import { NO_VALUE, joinList, splitList } from './filters'
+import { peopleOn, waitsIn } from './issues'
 
 export type BoardFilterKey = 'parent' | 'owner' | 'assignee' | 'status' | 'type' | 'labels'
 
 /** The values ticked per field; a field with none isn't there, or is empty. */
 export type BoardFilter = Partial<Record<BoardFilterKey, string[]>>
 
-/** An issue by its id, among those the board knows (its cards and their parents). */
+/** An issue by its id, among those the page knows (its issues and their parents). */
 export type FindIssue = (id: string) => Issue | undefined
 
 interface BoardFilterField {
@@ -36,7 +38,8 @@ export const BOARD_FILTER_FIELDS: BoardFilterField[] = [
   },
   { key: 'owner', label: 'Owner', none: 'No owner', values: (i) => (i.assignee_id ? [i.assignee_id] : []) },
   { key: 'assignee', label: 'Assignee', none: 'No assignees', values: (i) => i.coassignee_ids },
-  { key: 'status', label: 'Status', values: (i) => [i.status_id] },
+  // Open work in Triage or the Worklog has none (its status_id is only where it will start).
+  { key: 'status', label: 'Status', none: 'No status', values: (i) => (waitsIn(i.place) && !i.resolved_at ? [] : [i.status_id]) },
   { key: 'type', label: 'Type', values: (i) => [i.type_id] },
   { key: 'labels', label: 'Labels', none: 'No labels', values: (i) => i.labels },
 ]
@@ -72,13 +75,25 @@ export function boardFilterValues(key: BoardFilterKey, issues: Issue[], f: Board
 /** 'none': one set of columns on the board; groups by status in a list. */
 export type BoardGroup = 'none' | 'owner' | 'epic'
 
-/** What narrows and groups a board, as its address says it. */
+/** What narrows and groups a board (the worklog has no grouping), as its address says it. */
 export interface BoardView {
   text: string
   people: string[] // owners or assignees, 'none' for no owner
   flagged: boolean
   group: BoardGroup
   fields: BoardFilter
+}
+
+/** Whether anything is narrowing it. */
+export const isNarrowed = (v: BoardView) => !!v.text.trim() || v.people.length > 0 || v.flagged || boardFilterCount(v.fields) > 0
+
+/** Whether an issue passes everything that narrows the view. */
+export function matchesView(i: Issue, v: BoardView, find: FindIssue) {
+  const t = v.text.trim().toLowerCase()
+  return (!t || i.key.toLowerCase().includes(t) || i.title.toLowerCase().includes(t)) &&
+    (!v.people.length || peopleOn(i).some((id) => v.people.includes(id))) &&
+    (!v.flagged || !!i.flag_reason) &&
+    matchesBoardFilter(i, v.fields, find)
 }
 
 export function boardViewFromParams(params: URLSearchParams): BoardView {

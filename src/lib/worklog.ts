@@ -1,68 +1,14 @@
-// The worklog's quick filters (words, people, yours, recently updated,
-// flagged, an epic or no epic), what its epics panel says of each epic, and
-// selecting rows to move together (ranks for a block, the next selection).
+// What the worklog's epics panel says of each epic, and selecting rows to
+// move together (ranks for a block, the next selection). Its filters are the
+// board's (lib/boardFilter).
 import type { Issue, ProjectStatus } from './types'
-import { categoryOf, peopleOn } from './issues'
-import { joinList, splitList } from './filters'
+import { categoryOf } from './issues'
 
-/** "Recently updated" (as Jira's quick filter): changed in the last day. */
-export const RECENT_HOURS = 24
-
-/** An epic's id, NO_EPIC for issues under none, or '' for all. */
+/** In the Epics panel, the issues under no epic. */
 export const NO_EPIC = 'none'
 
 /** The drop target's id for an epic in the Epics panel (NO_EPIC: out of any). */
 export const epicDropId = (epicId: string) => `epic:${epicId}`
-
-export interface WorklogFilter {
-  text: string
-  people: string[] // owners or assignees, 'none' for no owner; any of them
-  mine: boolean
-  recent: boolean
-  flagged: boolean
-  epic: string
-}
-
-export const EMPTY_WORKLOG_FILTER: WorklogFilter = { text: '', people: [], mine: false, recent: false, flagged: false, epic: '' }
-
-/** The quick filters as the worklog's address says them. */
-export function worklogFilterFromParams(params: URLSearchParams): WorklogFilter {
-  const on = (key: string) => params.get(key) === 'yes'
-  return {
-    text: params.get('q') ?? '', people: splitList(params.get('people') ?? ''), mine: on('mine'), recent: on('recent'),
-    flagged: on('flagged'), epic: params.get('epic') ?? '',
-  }
-}
-
-/** The address for them: only what's on, the rest of `base` (an open issue) kept. */
-export function worklogFilterToParams(f: WorklogFilter, base = new URLSearchParams()) {
-  const next = new URLSearchParams(base)
-  const set = (key: string, value: string) => (value ? next.set(key, value) : next.delete(key))
-  set('q', f.text)
-  set('people', joinList(f.people))
-  set('mine', f.mine ? 'yes' : '')
-  set('recent', f.recent ? 'yes' : '')
-  set('flagged', f.flagged ? 'yes' : '')
-  set('epic', f.epic)
-  return next
-}
-
-/** Whether any quick filter is narrowing the lists. */
-export const worklogFiltered = (f: WorklogFilter) =>
-  !!f.text.trim() || f.people.length > 0 || f.mine || f.recent || f.flagged || !!f.epic
-
-/** Whether an issue passes every quick filter that is on. `now` in milliseconds. */
-export function matchesWorklog(i: Issue, f: WorklogFilter, meId: string, now: number) {
-  const t = f.text.trim().toLowerCase()
-  if (t && !i.key.toLowerCase().includes(t) && !i.title.toLowerCase().includes(t)) return false
-  if (f.people.length && !peopleOn(i).some((id) => f.people.includes(id))) return false
-  if (f.mine && !peopleOn(i).includes(meId)) return false
-  if (f.recent && now - new Date(i.updated_at).getTime() > RECENT_HOURS * 3600_000) return false
-  if (f.flagged && !i.flag_reason) return false
-  if (f.epic === NO_EPIC) return !i.parent_id
-  if (f.epic) return i.parent_id === f.epic
-  return true
-}
 
 export interface EpicProgress {
   total: number

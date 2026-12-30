@@ -1,4 +1,4 @@
-// The Filter button beside a board's avatars, as Jira's: it opens the fields
+// The Filter button beside the avatars on a board and the worklog, as Jira's: it opens the fields
 // on the left and the chosen one's options on the right, applied as they are
 // ticked, and says how many fields are in use. The fields and their rules
 // are in lib/boardFilter.
@@ -26,9 +26,10 @@ function Count({ value, inverse }: { value: number; inverse?: boolean }) {
 }
 
 export default function BoardFilter({ issues, shown, statuses, find, value, onChange }: {
-  // Everything on the board, and how much of it every filter leaves.
+  // Everything on the page, and how much of it every filter leaves.
   issues: Issue[]
   shown: number
+  // Those to offer; none where nothing has a status, so the field isn't there.
   statuses: ProjectStatus[]
   find: FindIssue
   value: Filter
@@ -37,22 +38,23 @@ export default function BoardFilter({ issues, shown, statuses, find, value, onCh
   const me = useMe()
   const { profileById, typeById, issueTypes } = useWorkspace()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  const [key, setKey] = useState<BoardFilterKey>('parent')
+  const [picked, setKey] = useState<BoardFilterKey>('parent')
   const count = boardFilterCount(value)
-  const field = BOARD_FILTER_FIELDS.find((d) => d.key === key)!
+  const fields = BOARD_FILTER_FIELDS.filter((d) => d.key !== 'status' || statuses.length > 0)
+  const field = fields.find((d) => d.key === picked) ?? fields[0]
+  const key = field.key
   const chosen = value[key] ?? []
 
   const optionsFor = (): Option[] => {
-    // Every status, in workflow order, whether or not anything is in it now.
-    if (key === 'status') {
-      return [...statuses].sort((a, b) => a.position - b.position)
-        .map((s) => ({ value: s.id, label: s.name, display: <StatusLozenge status={s} /> }))
-    }
     const values = boardFilterValues(key, issues, value, find)
     const ids = values.filter((v) => v !== NO_VALUE)
     const byLabel = (a: Option, b: Option) => a.label.localeCompare(b.label, undefined, { numeric: true })
     let options: Option[]
-    if (key === 'parent') {
+    if (key === 'status') {
+      // Every status, in workflow order, whether or not anything is in it now.
+      options = [...statuses].sort((a, b) => a.position - b.position)
+        .map((s) => ({ value: s.id, label: s.name, display: <StatusLozenge status={s} /> }))
+    } else if (key === 'parent') {
       const isEpic = (o: Option) => typeById(find(o.value)?.type_id)?.level === 'epic'
       options = ids.map((id) => {
         const p = find(id)
@@ -86,7 +88,7 @@ export default function BoardFilter({ issues, shown, statuses, find, value, onCh
         slotProps={{ paper: { role: 'dialog', 'aria-label': 'Filter', sx: { mt: 0.5, width: 520, maxWidth: '92vw' } } }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '124px minmax(0, 1fr)', sm: '168px minmax(0, 1fr)' }, gridTemplateRows: 'min(260px, 55vh) auto' }}>
           <Box role="group" aria-label="Fields" sx={{ py: 1, overflowY: 'auto', borderRight: 1, borderColor: 'divider' }}>
-            {BOARD_FILTER_FIELDS.map((d) => {
+            {fields.map((d) => {
               const n = value[d.key]?.length ?? 0
               return (
                 <ListItemButton key={d.key} dense selected={d.key === key} aria-current={d.key === key} aria-label={n ? `${d.label}: ${n} chosen` : d.label}
