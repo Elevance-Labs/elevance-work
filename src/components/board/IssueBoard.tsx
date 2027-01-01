@@ -42,7 +42,7 @@ import { NO_VALUE } from '../../lib/filters'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
 import { boardViewFromParams, boardViewToParams, isNarrowed, viewMatcher, type BoardGroup, type BoardView, type BoardFilter as BoardFields } from '../../lib/boardFilter'
-import { fetchByIds } from '../../lib/paging'
+import { fetchAll, fetchByIds } from '../../lib/paging'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Cycle, DevLink, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -255,13 +255,14 @@ export default function IssueBoard({
   }, [fields.parent])
 
   const load = useCallback(async () => {
-    let q = supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id)
-    // A cycle shows everything it holds; the board what's open, or done lately.
-    if (cycleId) q = q.eq('cycle_id', cycleId)
-    else q = q.eq('place', 'board').or(`resolved_at.is.null,resolved_at.gte.${addDays(todayIso(), -DONE_DAYS)}`)
-    const { data, error: e } = await q.order('rank')
+    const { data, error: e } = await fetchAll<Issue>((from, to) => {
+      const q = supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id)
+      // A cycle shows everything it holds; the board what's open, or done lately.
+      return (cycleId ? q.eq('cycle_id', cycleId)
+        : q.eq('place', 'board').or(`resolved_at.is.null,resolved_at.gte.${addDays(todayIso(), -DONE_DAYS)}`)).order('id').range(from, to)
+    })
     if (e) return setError(errorMessage(e))
-    const rows = (data ?? []) as unknown as Issue[]
+    const rows = data ?? []
     const levelOf = (i: Issue) => typeById(i.type_id)?.level
     const own = rows.filter((i) => levelOf(i) !== 'epic')
     const here = new Set(own.map((i) => i.id))
@@ -395,8 +396,9 @@ export default function IssueBoard({
     let rank = rankForIndex(others, at, issue.id)
     if (rank === null) {
       await supabase.rpc('project_rerank', { p_project: project.id })
-      const { data } = await supabase.from('issues').select('id, rank').eq('project_id', project.id)
-      const ranks = new Map(((data ?? []) as { id: string; rank: number }[]).map((r) => [r.id, r.rank]))
+      const { data } = await fetchAll<Pick<Issue, 'id' | 'rank'>>((from, to) =>
+        supabase.from('issues').select('id, rank').eq('project_id', project.id).order('id').range(from, to))
+      const ranks = new Map((data ?? []).map((r) => [r.id, r.rank]))
       rank = rankForIndex(others.map((i) => ({ ...i, rank: ranks.get(i.id) ?? i.rank })), at, issue.id) ?? 0
     }
     const patch: Partial<Issue> = { status_id: status, rank }

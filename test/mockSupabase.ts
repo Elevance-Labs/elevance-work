@@ -1078,6 +1078,8 @@ class Query implements PromiseLike<Result> {
     }
     const total = rows.length
     if (this.window) rows = rows.slice(this.window[0], this.window[1] + 1)
+    // PostgREST's cap: one answer holds 1,000 rows at most, and doesn't say so.
+    if (this.op === 'select') rows = rows.slice(0, 1000)
     const data = this.head ? null : this.op === 'select' || this.returning ? rows : null
     if (this.mode === 'many') return { data, error: null, count: this.counting ? total : null }
     if (this.mode === 'maybeSingle') return { data: rows[0] ?? null, error: null }

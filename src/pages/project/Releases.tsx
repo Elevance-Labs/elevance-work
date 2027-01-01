@@ -5,6 +5,7 @@ import AddIcon from '@mui/icons-material/Add'
 import NewReleasesOutlinedIcon from '@mui/icons-material/NewReleasesOutlined'
 import { supabase } from '../../lib/supabase'
 import { can } from '../../lib/permissions'
+import { fetchAll } from '../../lib/paging'
 import { RELEASE_STATUS_COLORS, RELEASE_STATUS_LABELS, errorMessage, formatDate, todayIso } from '../../lib/constants'
 import { ISSUE_COLUMNS } from '../../lib/issues'
 import { APPROVAL_COLORS, approvalLabel, releaseApproval, releaseProgress } from '../../lib/releases'
@@ -30,9 +31,10 @@ export default function Releases() {
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).not('release_id', 'is', null)
+    const { data, error: e } = await fetchAll<Issue>((from, to) =>
+      supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).not('release_id', 'is', null).order('id').range(from, to))
     if (e) setError(errorMessage(e))
-    setIssues((data ?? []) as unknown as Issue[])
+    setIssues(data ?? [])
   }, [project.id])
 
   useEffect(() => {

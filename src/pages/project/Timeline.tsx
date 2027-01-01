@@ -17,6 +17,7 @@ import FlagIcon from '@mui/icons-material/Flag'
 import { supabase } from '../../lib/supabase'
 import { errorMessage, formatDate, formatDateRange, todayIso } from '../../lib/constants'
 import { ISSUE_COLUMNS, isDone } from '../../lib/issues'
+import { fetchAll } from '../../lib/paging'
 import { can } from '../../lib/permissions'
 import { dragged, place, spanOf, timelineRows, timelineWindow, type DragMode, type TimelineRow } from '../../lib/timeline'
 import type { Issue, Release } from '../../lib/types'
@@ -67,9 +68,10 @@ export default function Timeline() {
   const grabbed = useRef<{ x: number; moved: boolean } | null>(null)
 
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id)
+    const { data, error: e } = await fetchAll<Issue>((from, to) =>
+      supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).order('id').range(from, to))
     if (e) setError(errorMessage(e))
-    setIssues((data ?? []) as unknown as Issue[])
+    setIssues(data ?? [])
   }, [project.id])
 
   useEffect(() => {

@@ -56,6 +56,7 @@ import { PLACE_LABELS, errorMessage, formatDate, formatPoints } from '../../lib/
 import { ISSUE_COLUMNS, byRank, categoryOf, isDone, peopleOn, sumPoints, waitsIn } from '../../lib/issues'
 import { NO_VALUE } from '../../lib/filters'
 import { boardViewFromParams, boardViewToParams, isNarrowed, viewMatcher, type BoardView, type BoardFilter as BoardFields } from '../../lib/boardFilter'
+import { fetchAll } from '../../lib/paging'
 import { isPlainKey } from '../../lib/search'
 import { featureOn } from '../../lib/projectFeatures'
 import { openCycles, placeKey, placeName, placePatch, placeTargets, type PlaceTarget } from '../../lib/cycles'
@@ -255,9 +256,11 @@ export default function Worklog() {
   const people = useAssignable(project)
 
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).order('rank')
+    // Every issue, however many: one request stops at 1,000, and would leave lists short unsaid.
+    const { data, error: e } = await fetchAll<Issue>((from, to) =>
+      supabase.from('issues').select(ISSUE_COLUMNS).eq('project_id', project.id).order('id').range(from, to))
     if (e) return setError(errorMessage(e))
-    setIssues((data ?? []) as unknown as Issue[])
+    setIssues(data)
   }, [project.id])
 
   useEffect(() => {
@@ -337,8 +340,9 @@ export default function Worklog() {
     if (!ranks) {
       // Too close to split: renumber the project, then place them.
       await supabase.rpc('project_rerank', { p_project: project.id })
-      const { data } = await supabase.from('issues').select('id, rank').eq('project_id', project.id)
-      const fresh = new Map(((data ?? []) as { id: string; rank: number }[]).map((r) => [r.id, r.rank]))
+      const { data } = await fetchAll<Pick<Issue, 'id' | 'rank'>>((from, to) =>
+        supabase.from('issues').select('id, rank').eq('project_id', project.id).order('id').range(from, to))
+      const fresh = new Map((data ?? []).map((r) => [r.id, r.rank]))
       rows = all.map((i) => ({ ...i, rank: fresh.get(i.id) ?? i.rank }))
       ranks = ranksIn(rows)
       if (!ranks) return load()

@@ -424,6 +424,19 @@ const added = captured.inserts.filter((i) => i.table === 'issues').at(-1)?.rows[
 check('…or adds one straight to the Worklog', added?.title === 'Light mode' && added.place === 'worklog' &&
   await waitFor(() => !!list('Worklog')?.textContent?.includes('Light mode')), JSON.stringify(added))
 
+// ---------------- a project with more issues than one request returns ----------------
+reset()
+const old = table('issues').find((i) => i.key === 'WEB-3')!
+const waiting = table('issues').find((i) => i.key === 'WEB-6')!
+for (let n = 0; n < 1200; n++) table('issues').push({ ...old, id: `a-${n}`, number: 100 + n, key: `WEB-${100 + n}`, title: `Long done ${n}`, rank: n / 1200 })
+table('issues').push({ ...waiting, id: 'z-1', number: 2001, key: 'WEB-2001', title: 'Past the limit', rank: 900000 },
+  { ...waiting, id: 'z-2', number: 2002, key: 'WEB-2002', title: 'Next cycle, past the limit', rank: 900001, place: 'cycle', cycle_id: 'cy-2', assignee_id: PEOPLE.member.id })
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/worklog')
+check('however many issues a project has, the Worklog lists all that wait', await waitFor(() => !!list('Worklog')?.textContent?.includes('Past the limit')) &&
+  !!list('Worklog')?.textContent?.includes('Pricing page'))
+check('…and the upcoming cycle all it holds', !!list('Cycle 2')?.textContent?.includes('Next cycle, past the limit'), [...document.querySelectorAll('[data-list]')].map((l) => l.getAttribute('data-list')).join())
+
 // ---------------- the worklog, as an admin or manager ----------------
 reset()
 const base = table('issues').find((i) => i.key === 'WEB-6')!
