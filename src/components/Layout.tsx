@@ -186,8 +186,9 @@ export default function Layout() {
   const savedHere = pathname === '/issues' ? new URLSearchParams(search).get('saved') : null
   const pinnedHere = pinnedViews.find((v) => v.filter_id === savedHere) ?? pinnedViews.find((v) => viewSearch(v.filter.query) === viewHere)
   const phone = !wide
-  // A project's page is as tall as the screen: its content scrolls, not the page.
-  const fills = pathname.startsWith('/projects/')
+  // A project's page is as tall as the screen: its content scrolls, not the
+  // page. So is an issue's where it has two columns, which scroll on their own.
+  const fills = pathname.startsWith('/projects/') || (desktop && pathname.startsWith('/browse/'))
 
   const item = (i: NavItem, selected: boolean) => (
     <Tooltip key={`${i.to}|${i.label}`} title={rail ? i.label : ''} placement="right">

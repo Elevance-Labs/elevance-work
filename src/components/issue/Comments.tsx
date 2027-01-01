@@ -1,4 +1,5 @@
-// An issue's comments, newest first. A comment may carry files: they are
+// An issue's comments, newest first: the latest few, older ones by a button.
+// A comment may carry files: they are
 // issue attachments that name the comment, uploaded once it is saved (the
 // database only takes files for your own comment). Anyone who may
 // comment gives a comment a thumbs up or down: one each, again to take it back.
@@ -24,9 +25,14 @@ import { escapeTo } from '../../lib/search'
 import type { Attachment, Comment, CommentReaction, Profile, ProjectRole, ReactionKind } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { ConfirmDialog, PersonAvatar } from '../common'
+import LongText from '../LongText'
 import { RichTextEditor } from '../RichText'
-import { RichTextView } from '../RichTextView'
 import { AttachmentList, PendingFiles } from './Attachments'
+
+// How many comments show at first, and how many more each press of the button brings
+// (each with all its replies, which don't count).
+const FIRST_SHOWN = 5
+const MORE_SHOWN = 10
 
 // Changes to the issue's attachments, as the comments make them.
 interface FileChanges {
@@ -273,6 +279,7 @@ function CommentItem({
   const author = profileById(comment.author_id)
   const open = useCommentOpen(comment.created_at)
   const [editing, setEditing] = useState(false)
+  const [full, setFull] = useState(false)
   const [body, setBody] = useState(comment.body)
   const [files, setFiles] = useState<File[]>([])
   const [confirm, setConfirm] = useState(false)
@@ -341,7 +348,9 @@ function CommentItem({
           </Box>
         ) : (
           // What was said, set off from the issue behind it.
-          <RichTextView html={comment.body} sx={{ mt: 0.5, px: 1.5, py: 1, bgcolor: 'background.subtle', border: 1, borderColor: 'divider', borderRadius: 1 }} />
+          <Box sx={{ mt: 0.5, px: 1.5, py: 1, bgcolor: 'background.subtle', border: 1, borderColor: 'divider', borderRadius: 1 }}>
+            <LongText html={comment.body} what="comment" limit={224} full={full} onFull={setFull} />
+          </Box>
         )}
         {attachments.length > 0 && (
           <Box sx={{ mt: 1 }} role="group" aria-label="Files with this comment">
@@ -443,11 +452,15 @@ export default function Comments({
 }) {
   const [fileError, setFileError] = useState<string | null>(null)
   const [writing, setWriting] = useState(false)
+  // Counted from the oldest: a comment added meanwhile shows without putting
+  // another (and a reply being typed under it) out of sight.
+  const [hidden, setHidden] = useState(() => Math.max(0, comments.filter((c) => !c.parent_id).length - FIRST_SHOWN))
   const files: FileChanges = {
     onAdded: (rows) => onAttachmentsChange((all) => [...all, ...rows]),
     onRemoved: (id) => onAttachmentsChange((all) => all.filter((a) => a.id !== id)),
   }
   const oldestFirst = [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const shown = oldestFirst.filter((c) => !c.parent_id).slice(hidden).reverse()
   const onSent = (c: Comment) => onChange((all) => [...all, c])
   const renderItem = (c: Comment, onReply: () => void, hasReplies: boolean) => (
     <CommentItem key={c.id} comment={c} role={role} mentionables={mentionables} files={files} onReply={onReply} hasReplies={hasReplies}
@@ -471,10 +484,15 @@ export default function Comments({
       )}
       {fileError && <Alert severity="error" onClose={() => setFileError(null)}>{fileError}</Alert>}
       {/* Newest first, under the box for a new one; each with its replies in the order they were said. */}
-      {oldestFirst.filter((c) => !c.parent_id).reverse().map((c) => (
+      {shown.map((c) => (
         <Thread key={c.id} comment={c} replies={oldestFirst.filter((r) => r.parent_id === c.id)} issueId={issueId} role={role}
           mentionables={mentionables} files={files} onSent={onSent} onFileError={setFileError} renderItem={renderItem} />
       ))}
+      {hidden > 0 && (
+        <Button size="small" onClick={() => setHidden((n) => Math.max(0, n - MORE_SHOWN))} sx={{ alignSelf: 'center' }}>
+          Show more comments
+        </Button>
+      )}
       {!comments.length && <Typography variant="body2" sx={{ color: 'text.secondary' }}>No comments yet.</Typography>}
     </Stack>
   )

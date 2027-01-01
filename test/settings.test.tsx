@@ -175,6 +175,20 @@ const fieldOrder = captured.rpcs.find((r) => r.name === 'fields_reorder')
 check('fields are put in order by dragging too', before.length > 1 && JSON.stringify(fieldOrder?.args?.p_ids) ===
   JSON.stringify([...before.slice(0, -2), before.at(-1), before.at(-2)]), JSON.stringify([before, fieldOrder]))
 
+// ---------------- data: labels ----------------
+reset()
+signInAs(PEOPLE.admin)
+for (const name of ['old-one', 'sprint-4', 'sprint-5']) table('project_labels').push({ project_id: 'pr-web', name })
+await mountApp('/projects/WEB/settings?tab=data')
+const unusedLabels = () => [...document.querySelectorAll('[aria-label="Unused labels"] [role="listitem"]')].map((r) => r.textContent).join()
+check('Data lists the labels no issue has', await waitFor(() => unusedLabels() === 'old-one,sprint-4,sprint-5'), unusedLabels())
+await click(labelled('Delete old-one'))
+check('…deleted one at a time', await waitFor(() => unusedLabels() === 'sprint-4,sprint-5'), unusedLabels())
+await click(button('Delete all'))
+await click(button('Delete', dialog()!))
+check('…or all of them, those in use staying', await waitFor(() => text().includes('Every label is in use')) &&
+  table('project_labels').map((l) => l.name).join() === 'frontend', JSON.stringify(table('project_labels')))
+
 // ---------------- Google Chat ----------------
 reset()
 signInAs(PEOPLE.admin)

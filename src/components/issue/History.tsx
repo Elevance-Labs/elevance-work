@@ -1,6 +1,6 @@
 import { Stack, Typography } from '@mui/material'
 import { formatDayTime, timeAgo } from '../../lib/constants'
-import { HISTORY_FIELD_LABELS, flagChange, historyValue } from '../../lib/issues'
+import { flagChange, historyLabel, historyValue } from '../../lib/issues'
 import type { IssueEvent } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
 import { PersonAvatar } from '../common'
@@ -24,7 +24,7 @@ export default function History({ events }: { events: IssueEvent[] }) {
                     ? 'updated the description'
                     : e.field === 'flag'
                       ? flagChange(e.from_value, e.to_value)
-                      : <>changed <strong>{HISTORY_FIELD_LABELS[e.field] ?? e.field}</strong></>}
+                      : <>changed <strong>{historyLabel(e.field)}</strong></>}
               </Typography>
               {/* A flag: its reason (on removal, the one it had). */}
               {e.field === 'flag' && (

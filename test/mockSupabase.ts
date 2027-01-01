@@ -597,6 +597,10 @@ function updateEffects(table: string, row: Row, values: Row, before: Row) {
       else if (!row.flagged_at) Object.assign(row, { flagged_by: me()?.id, flagged_at: new Date().toISOString() })
     }
   }
+  // issues_remember_labels: what an issue had is still the project's.
+  if (table === 'issues' && values.labels)
+    for (const name of new Set([...(before.labels as string[]), ...(row.labels as string[])]))
+      if (!rowsIn('project_labels').some((l) => l.project_id === row.project_id && l.name === name)) rowsIn('project_labels').push({ project_id: row.project_id, name })
   if (table === 'comments') row.edited_at = new Date().toISOString()
   if (table === 'saved_filters') savedFilterStamp(row)
   if (table === 'notes' && ('title' in values || 'body' in values)) row.updated_at = new Date().toISOString()
@@ -751,6 +755,7 @@ export function reset() {
     todos: copy(TODOS),
     todo_lists: copy(TODO_LISTS),
     note_labels: copy(NOTE_LABELS),
+    project_labels: [{ project_id: 'pr-web', name: 'frontend' }],
     notes: copy(NOTES),
     notifications: copy(NOTIFICATIONS),
     test_cases: copy(TEST_CASES),
@@ -1139,6 +1144,8 @@ const RPCS: Record<string, (args: Row) => unknown> = {
     ;(p_ids as string[]).forEach((id, i) => Object.assign(find('board_columns', id) ?? {}, { position: i }))
     return null
   },
+  unused_labels: ({ p_project }) => rowsIn('project_labels').filter((l) => l.project_id === p_project).map((l) => String(l.name))
+    .filter((name) => !rowsIn('issues').some((i) => i.project_id === p_project && (i.labels as string[]).includes(name))).sort(),
   // Time stands still in the fixtures: the cycles are already today's.
   cycles_sync: () => null,
   cycles_sync_all: () => null,

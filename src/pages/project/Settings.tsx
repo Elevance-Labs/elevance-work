@@ -1,6 +1,6 @@
 // A project's settings, for its admins: details, the features it uses (and
 // how long its cycles run), people, workflow, the board's columns, custom
-// fields, test case lists, its Google Chat space, and archiving or deleting it.
+// fields, data (its labels), test case lists, its Google Chat space, and archiving or deleting it.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -34,6 +34,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material'
+import CancelIcon from '@mui/icons-material/Cancel'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import { useAuth } from '../../auth/AuthProvider'
@@ -72,7 +73,7 @@ import { everyMove, moveKey, movesToSave, stuckStatuses } from '../../lib/workfl
 import { PAGE_GAP } from '../../components/layoutContext'
 import { useProject } from './projectContext'
 
-type TabKey = 'details' | 'features' | 'people' | 'workflow' | 'board' | 'fields' | 'tests' | 'chat' | 'danger'
+type TabKey = 'details' | 'features' | 'people' | 'workflow' | 'board' | 'fields' | 'data' | 'tests' | 'chat' | 'danger'
 
 const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   text: 'Text',
@@ -672,6 +673,65 @@ function Fields() {
   )
 }
 
+// What the project's issues are described with. Labels are made on issues;
+// here the ones no issue has any more are deleted.
+function Data() {
+  const { project } = useProject()
+  const [unused, setUnused] = useState<string[] | null>(null)
+  const [deletingAll, setDeletingAll] = useState(false)
+  const s = useSaver()
+  const { setError } = s
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.rpc('unused_labels', { p_project: project.id })
+    if (error) setError(errorMessage(error))
+    setUnused((was) => (data as string[] | null) ?? was ?? [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id])
+  useEffect(() => {
+    load()
+  }, [load])
+  if (!unused) return <Loading />
+
+  async function remove(names: string[]) {
+    await s.run(async () => {
+      // A hundred at a time: they go in the address.
+      for (let i = 0; i < names.length; i += 100) {
+        const { error } = await supabase.from('project_labels').delete().eq('project_id', project.id).in('name', names.slice(i, i + 100))
+        if (error) return { error }
+      }
+      return { error: null }
+    })
+    setDeletingAll(false)
+    await load()
+  }
+
+  return (
+    <Box sx={{ maxWidth: 640 }}>
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mb: 0.5 }}>
+        <Typography variant="subtitle1" component="h2" sx={{ flexGrow: 1 }}>Unused labels</Typography>
+        {unused.length > 1 && <Button size="small" color="error" disabled={s.busy} onClick={() => setDeletingAll(true)}>Delete all</Button>}
+      </Stack>
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
+        Labels are made by typing them on an issue, and suggested from then on. The ones no issue has any more are here, to delete.
+      </Typography>
+      {s.error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => s.setError(null)}>{s.error}</Alert>}
+      {unused.length === 0 ? (
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>Every label is in use.</Typography>
+      ) : (
+        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }} role="list" aria-label="Unused labels">
+          {unused.map((l) => (
+            <Chip key={l} role="listitem" label={l} variant="outlined" disabled={s.busy} onDelete={() => remove([l])}
+              deleteIcon={<CancelIcon role="button" aria-label={`Delete ${l}`} />} />
+          ))}
+        </Stack>
+      )}
+      <ConfirmDialog open={deletingAll} title="Delete all unused labels?" destructive confirmLabel="Delete" busy={s.busy}
+        message="They are no longer suggested. No issue changes, and typing one on an issue makes it again."
+        onConfirm={() => remove(unused)} onClose={() => setDeletingAll(false)} />
+    </Box>
+  )
+}
+
 /** A list typed as chips: Enter adds, the chip's cross removes; spelt as typed. */
 function ListInput({ label, value, onChange, helperText }: { label: string; value: string[]; onChange: (v: string[]) => void; helperText: string }) {
   return (
@@ -841,7 +901,7 @@ export default function ProjectSettings() {
   const wide = useMediaQuery(useTheme().breakpoints.up('md'))
   const root = useRef<HTMLDivElement>(null)
   const tabs: [TabKey, string][] = [
-    ['details', 'Details'], ['features', 'Features'], ['people', 'People'], ['workflow', 'Workflow'], ['board', 'Board'], ['fields', 'Fields'],
+    ['details', 'Details'], ['features', 'Features'], ['people', 'People'], ['workflow', 'Workflow'], ['board', 'Board'], ['fields', 'Fields'], ['data', 'Data'],
     ...(featureOn(project, 'tests') ? [['tests', 'Tests'] as [TabKey, string]] : []),
     ['chat', 'Google Chat'], ['danger', 'Archive & delete'],
   ]
@@ -878,6 +938,7 @@ export default function ProjectSettings() {
         {tab === 'workflow' && <Workflow />}
         {tab === 'board' && <Board />}
         {tab === 'fields' && <Fields />}
+        {tab === 'data' && <Data />}
         {tab === 'tests' && featureOn(project, 'tests') && <Tests />}
         {tab === 'chat' && <Chat />}
         {tab === 'danger' && <Danger />}

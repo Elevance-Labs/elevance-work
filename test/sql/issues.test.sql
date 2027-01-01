@@ -92,6 +92,23 @@ select t.eq('valid custom values are kept and unknown keys dropped',
   (select custom from public.issues where key = 'WEB-1'),
   jsonb_build_object((select id from public.fields where name = 'Browser')::text, 'Safari',
                      (select id from public.fields where name = 'Customer')::text, 'Acme'));
+select t.eq('…and each is in the history, by name',
+  (select string_agg(field || ': ' || coalesce(from_value, '-') || ' → ' || coalesce(to_value, '-'), '; ' order by field)
+     from public.issue_events where issue_id = t.issue('WEB-1') and field like 'custom:%' and actor_id = t.pid('sara')),
+  'custom:Browser: - → Safari; custom:Customer: - → Acme');
+update public.issues set custom = custom || jsonb_build_object((select id from public.fields where name = 'Customer')::text, 'Globex') where key = 'WEB-1';
+select t.eq('…only what changed, with what it was',
+  (select string_agg(field || ': ' || from_value || ' → ' || to_value, '; ') from public.issue_events
+    where issue_id = t.issue('WEB-1') and field like 'custom:%' and from_value is not null),
+  'custom:Customer: Acme → Globex');
+update public.issues set custom = custom || jsonb_build_object((select id from public.fields where name = 'Customer')::text, 'Acme') where key = 'WEB-1';
+select t.superuser();
+select t.eq('a person is named, choices joined, a tick said, long text cut',
+  array[public.custom_value_label('user', to_jsonb(t.pid('sara'))), public.custom_value_label('multi_select', '["A", "B"]'),
+        public.custom_value_label('checkbox', 'true'), public.custom_value_label('checkbox', null),
+        public.custom_value_label('number', '2.5'), length(public.custom_value_label('text', to_jsonb(repeat('x', 900))))::text],
+  array[(select full_name from public.profiles where id = t.pid('sara')), 'A, B', 'Yes', 'No', '2.5', '301']);
+select t.login('sara');
 select t.throws('a select takes only its options',
   format($$update public.issues set custom = '{"%s": "Edge"}' where key = 'WEB-1'$$,
          (select id from public.fields where name = 'Browser')), '22023');
@@ -110,6 +127,8 @@ select t.login('sara');
 update public.issues set title = 'Hero banner v3' where key = 'WEB-1';
 select t.eq('a deleted field''s value is dropped on the next save',
   (select count(*) from jsonb_object_keys((select custom from public.issues where key = 'WEB-1'))), 1::bigint);
+select t.eq('…which isn''t a change in its history',
+  (select count(*) from public.issue_events where issue_id = t.issue('WEB-1') and field like 'custom:%' and to_value is null), 0::bigint);
 
 -- ---------------- history ----------------
 select t.login('sara');

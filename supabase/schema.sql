@@ -257,6 +257,16 @@ create table public.board_columns (
 );
 create index board_columns_project_idx on public.board_columns (project_id, position);
 
+-- The labels a project's issues have had, so one no issue has any more is
+-- still suggested, until an admin deletes it. Written only by saving an issue
+-- (issues_remember_labels); deleted only once unused (project_labels_guard).
+create table public.project_labels (
+  project_id uuid not null references public.projects (id) on delete cascade,
+  name       text not null,
+  created_at timestamptz not null default now(),
+  primary key (project_id, name)
+);
+
 -- A project's workflow: its statuses, in order. Any status can move to any
 -- other (a simplified workflow); the category is what reports and
 -- "resolved" go by.
@@ -2507,6 +2517,22 @@ returns void language sql security definer set search_path = '' as $$
   values (p_issue, p_project, public.current_profile_id(), p_field, p_from, p_to, p_from_id, p_to_id);
 $$;
 
+-- A custom field's value in words, as history shows it: a person's name,
+-- choices joined, a tick as Yes or No, long text cut short. null: no value.
+create function public.custom_value_label(p_kind public.field_kind, p_value jsonb)
+returns text language sql stable security definer set search_path = '' as $$
+  select case
+    when p_kind = 'checkbox' then case when p_value = 'true'::jsonb then 'Yes' else 'No' end
+    when p_value is null or p_value = 'null'::jsonb then null
+    when p_kind = 'user' then
+      coalesce((select full_name from public.profiles where id::text = p_value #>> '{}'), 'Someone')
+    when p_kind = 'multi_select' and jsonb_typeof(p_value) = 'array' then
+      (select string_agg(x, ', ' order by n) from jsonb_array_elements_text(p_value) with ordinality u(x, n))
+    when length(p_value #>> '{}') > 300 then left(p_value #>> '{}', 300) || '…'
+    else p_value #>> '{}'
+  end;
+$$;
+
 -- A place in words, as history shows it.
 create function public.issue_place_label(p_place public.issue_place)
 returns text language sql immutable set search_path = '' as $$
@@ -2622,6 +2648,7 @@ declare
   v_kinds  public.notification_kind[] := '{}';
   -- The assignees this save added.
   v_added  uuid[];
+  v_field  record;
 begin
   -- Rows touched while their project is being deleted: nothing to record.
   if not exists (select 1 from public.projects where id = new.project_id) then
@@ -2744,6 +2771,19 @@ begin
   if new.labels <> old.labels then
     perform public.log_issue_event(new.id, new.project_id, 'labels',
       array_to_string(old.labels, ', '), array_to_string(new.labels, ', '));
+  end if;
+  if new.custom <> old.custom then
+    -- One entry per custom field, by its name at the time (historyLabel in
+    -- src/lib/issues.ts). A deleted field's value going isn't a change.
+    for v_field in
+      select id, name, kind from public.fields
+       where project_id = new.project_id and new.custom -> id::text is distinct from old.custom -> id::text
+       order by position
+    loop
+      perform public.log_issue_event(new.id, new.project_id, 'custom:' || v_field.name,
+        public.custom_value_label(v_field.kind, old.custom -> v_field.id::text),
+        public.custom_value_label(v_field.kind, new.custom -> v_field.id::text));
+    end loop;
   end if;
   if new.flag_reason is distinct from old.flag_reason then
     perform public.log_issue_event(new.id, new.project_id, 'flag', old.flag_reason, new.flag_reason);
@@ -3083,6 +3123,43 @@ $$;
 create trigger project_filters_stamp
   before insert or update on public.project_filters
   for each row execute function public.project_filters_stamp();
+
+create function public.issues_remember_labels()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.project_labels (project_id, name)
+  select new.project_id, l from unnest(new.labels) l
+  on conflict do nothing;
+  return null;
+end;
+$$;
+create trigger issues_remember_labels
+  after insert or update of labels on public.issues
+  for each row when (new.labels <> '{}') execute function public.issues_remember_labels();
+
+create function public.project_labels_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  -- The project going takes its labels, used or not.
+  if exists (select 1 from public.projects where id = old.project_id)
+     and exists (select 1 from public.issues where project_id = old.project_id and labels @> array[old.name]) then
+    raise exception 'The label % is on an issue: only unused labels can be deleted.', old.name using errcode = '23514';
+  end if;
+  return old;
+end;
+$$;
+create trigger project_labels_guard
+  before delete on public.project_labels
+  for each row execute function public.project_labels_guard();
+
+-- A project's labels that no issue has any more: what its admins may delete.
+create function public.unused_labels(p_project uuid)
+returns setof text language sql stable security definer set search_path = '' as $$
+  select l.name from public.project_labels l
+   where l.project_id = p_project and public.can_admin_project(p_project)
+     and not exists (select 1 from public.issues i where i.project_id = p_project and i.labels @> array[l.name])
+   order by l.name;
+$$;
 
 -- Recent activity on the Work page: for each issue you watch, its latest
 -- change or comment, newest first. Security invoker, so the issue, history
@@ -3566,6 +3643,9 @@ grant select on public.status_transitions to authenticated;
 grant insert (project_id, name, category, column_id) on public.project_statuses to authenticated;
 grant update (name, category, column_id) on public.project_statuses to authenticated;
 
+-- Made by saving an issue, never directly.
+grant select, delete on public.project_labels to authenticated;
+
 -- Positions only through board_columns_reorder.
 grant select, delete on public.board_columns to authenticated;
 grant insert (project_id, name, wip_limit) on public.board_columns to authenticated;
@@ -3706,7 +3786,7 @@ grant execute on function
   public.fields_reorder(uuid, uuid[]), public.project_rerank(uuid), public.cycles_sync(uuid),
   public.cycles_sync_all(), public.todo_leave(uuid), public.todo_move(uuid, uuid), public.todo_list_leave(uuid), public.todo_list_add_people(uuid, uuid[]),
   public.save_push_subscription(text, text, text, text, boolean), public.send_test_notification(),
-  public.watched_activity(integer), public.release_decide(uuid, public.release_decision, text),
+  public.watched_activity(integer), public.unused_labels(uuid), public.release_decide(uuid, public.release_decision, text),
   public.release_request_approval(uuid), public.test_cases_rerank(uuid),
   public.api_token_create(text, uuid, boolean, text[], integer), public.api_token_revoke(uuid)
   to authenticated;
@@ -3721,6 +3801,7 @@ alter table public.projects enable row level security;
 alter table public.project_members enable row level security;
 alter table public.project_statuses enable row level security;
 alter table public.board_columns enable row level security;
+alter table public.project_labels enable row level security;
 alter table public.status_transitions enable row level security;
 alter table public.issue_types enable row level security;
 alter table public.fields enable row level security;
@@ -3795,6 +3876,11 @@ create policy project_statuses_delete on public.project_statuses for delete to a
 
 create policy status_transitions_select on public.status_transitions for select to authenticated
   using (public.can_view_project(project_id));
+
+create policy project_labels_select on public.project_labels for select to authenticated
+  using (public.can_view_project(project_id));
+create policy project_labels_delete on public.project_labels for delete to authenticated
+  using (public.can_admin_project(project_id));
 
 create policy board_columns_select on public.board_columns for select to authenticated
   using (public.can_view_project(project_id));
@@ -4102,7 +4188,7 @@ declare
 begin
   foreach t in array array['issues', 'comments', 'attachments', 'issue_web_links', 'documents', 'releases', 'release_approvers',
                            'saved_filters', 'project_filters', 'todos', 'todo_lists', 'notes', 'note_labels', 'notifications',
-                           'push_subscriptions', 'test_cases', 'test_results', 'test_runs'] loop
+                           'push_subscriptions', 'test_cases', 'test_results', 'test_runs', 'project_labels'] loop
     execute format('create policy %I on public.%I as restrictive for delete to authenticated using (not (select public.via_api()))',
                    t || '_delete_not_via_api', t);
   end loop;

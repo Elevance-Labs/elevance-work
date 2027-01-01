@@ -3,9 +3,11 @@
 // manager may close it there (an epic is only ever finished so); closed, they
 // may reopen it. issues_guard decides.
 import { MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { PLACE_LABELS } from '../../lib/constants'
 import { firstStatus, isWaiting } from '../../lib/issues'
 import type { Issue, IssueLevel, ProjectStatus } from '../../lib/types'
 import { StatusLozenge, WaitingLozenge } from '../IssueBits'
+import { statusFieldSx } from '../statusTint'
 
 const OPEN = 'open'
 
@@ -41,7 +43,8 @@ export default function WaitingStatus({ issue, level, statuses, plans, plannable
     <TextField select fullWidth label="Status" value={open ? OPEN : issue.status_id} helperText={help}
       disabled={!plans || (open && !choices.length)}
       onChange={(e) => (e.target.value === OPEN ? first && onChange(first.id) : onChange(e.target.value))}
-      slotProps={{ select: { renderValue: () => (open ? <WaitingLozenge place={issue.place} /> : <StatusLozenge status={status} />) } }}>
+      sx={statusFieldSx(open ? null : status?.category ?? 'done')}
+      slotProps={{ select: { renderValue: () => (open ? PLACE_LABELS[issue.place] : status?.name ?? '—') } }}>
       <MenuItem value={OPEN}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           {!open && <Typography variant="body2">Reopen in</Typography>}

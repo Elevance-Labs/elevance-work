@@ -160,11 +160,14 @@ reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/issues?issue=WEB-4')
 await settleLazy()
-check('the issue shows both fields', !!field('Owner', dialog()!) && !!field('Assignees', dialog()!) && !button('Make me the owner') && !!button('Assign to me'))
-await click(button('Assign to me'))
-check('“Assign to me” adds you beside the owner', JSON.stringify(lastUpdate('issues')?.values) === '{"coassignee_ids":["p-sara"]}' &&
-  await waitFor(() => !button('Assign to me') && !!field('Assignees', dialog()!)?.textContent?.includes('Sara Iqbal')))
-await pickPerson('Owner', 'Sara Iqbal')
+check('the issue shows both fields', !!field('Owner', dialog()!) && !!field('Assignees', dialog()!) && !button('Make me the owner') && !button('Assign to me'))
+await pickPerson('Assignees', 'Sara Iqbal')
+check('picking yourself adds you beside the owner', JSON.stringify(lastUpdate('issues')?.values) === '{"coassignee_ids":["p-sara"]}' &&
+  await waitFor(() => !!field('Assignees', dialog()!)?.textContent?.includes('Sara Iqbal')))
+check('…each with a cross of their own, and none for everyone', !!field('Assignees', dialog()!)?.querySelector('.MuiChip-deleteIcon') &&
+  !field('Assignees', dialog()!)?.querySelector('.MuiAutocomplete-clearIndicator'))
+const ownersOffered = await pickPerson('Owner', 'Sara Iqbal')
+check('you are first among the people to pick', ownersOffered.indexOf('Sara Iqbal') < ownersOffered.indexOf('Amna Khan'), ownersOffered)
 check('…made the owner, you’re no longer an assignee', await waitFor(() => !field('Assignees', dialog()!)?.textContent?.includes('Sara Iqbal')) &&
   table('issues').find((i) => i.id === 'i-web-4')?.assignee_id === 'p-sara')
 const offered = await pickPerson('Assignees', 'Amna Khan')
@@ -303,7 +306,12 @@ table('issues').splice(table('issues').findIndex((i) => i.id === 'i-web-90'), 1)
 
 const titleEl = [...dialog()!.querySelectorAll('h1')].find((h) => h.textContent === 'Hero banner')
 await click(titleEl)
-await typeInto('Summary', 'Hero banner, take two', dialog()!)
+const titleInput = () => labelled<HTMLTextAreaElement>('Summary', dialog()!)
+check('the title is edited over its own text, which keeps its place', titleInput()?.value === 'Hero banner' && !!titleEl?.isConnected &&
+  titleEl.parentElement === titleInput()?.parentElement && getComputedStyle(titleEl).visibility === 'hidden')
+await typeInto('Summary', 'Hero banner,\ntake two', dialog()!)
+check('…as one line of text, the box growing with it', titleInput()?.value === 'Hero banner, take two' &&
+  titleEl?.textContent === 'Hero banner, take two\u200b', JSON.stringify(titleEl?.textContent))
 labelled('Summary', dialog()!)!.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }))
 await settle()
 check('the summary is edited in place', lastUpdate('issues')?.values.title === 'Hero banner, take two', JSON.stringify(lastUpdate('issues')))
@@ -551,14 +559,18 @@ const veil = () => document.querySelector('[data-issue-veil]')
 check('…behind the same tint, which clicks go through', dimmed(veil()) && getComputedStyle(veil()!).pointerEvents === 'none')
 await settleLazy()
 check('…on a desktop two columns, as in the dialog', !dialog()?.querySelector('[data-issue-bar]') &&
-  !dialog()?.querySelector('[data-activity]') && !!dialog()?.querySelector('.MuiGrid-grid-xs-8') && !!field('Status', dialog()!))
+  !dialog()?.querySelector('[data-activity]') && !!dialog()?.querySelector('[data-issue-main]') && !!field('Status', dialog()!))
+const scrolls = (el: Element | null | undefined) => !!el && getComputedStyle(el).overflowY === 'auto'
+check('…each scrolling on its own, under a bar outside both', scrolls(dialog()?.querySelector('[data-issue-main]')) &&
+  scrolls(dialog()?.querySelector('[data-issue-fields]')) && !!dialog()?.querySelector('[data-issue-fields]')?.contains(field('Status', dialog()!)) &&
+  !!dialog()?.querySelector('[data-issue-header] [aria-label="Close"]') && !dialog()?.querySelector('[data-issue-header]')?.closest('[data-issue-main]'))
 check('…keeping "open as a page"', !!dialog()?.querySelector('[aria-label="Open as a page"]'))
 setScreen({ width: 1024 })
 await mountApp('/projects/WEB/issues?issue=WEB-2')
 await settleLazy()
 check('…on a tablet one column, the activity pinned at its foot', !!dialog()?.classList.contains('MuiDrawer-paper') &&
   !!dialog()?.querySelector('[data-issue-bar]') && dialog()?.querySelector<HTMLElement>('[data-activity]')?.dataset.activity === 'closed' &&
-  !dialog()?.querySelector('.MuiGrid-grid-xs-8'))
+  !dialog()?.querySelector('[data-issue-main]'))
 setScreen({ width: 1280 })
 await mountApp('/projects/WEB/issues?issue=WEB-3')
 await settleLazy()
@@ -597,7 +609,7 @@ await settleLazy()
 const tabletOrder = [field('Status', dialog()!), [...dialog()!.querySelectorAll('h2')].find((h) => h.textContent === 'Description'),
   field('Owner', dialog()!), dialog()!.querySelector('[role="tab"]')]
 check('the dialog on a tablet is one column too: status, description, fields, then comments in place',
-  !dialog()?.querySelector('.MuiGrid-grid-xs-8') && !dialog()?.querySelector('[data-activity]') &&
+  !dialog()?.querySelector('[data-issue-main]') && !dialog()?.querySelector('[data-activity]') &&
   tabletOrder.every((el, k) => el && (k === 0 || tabletOrder[k - 1]!.compareDocumentPosition(el) & window.Node.DOCUMENT_POSITION_FOLLOWING)),
   tabletOrder.map((el) => (el ? 'ok' : 'missing')).join(' '))
 setScreen({ width: 1280 })
@@ -666,6 +678,124 @@ await click(menuItem('Delete issue'))
 await click(button('Delete', dialog()!))
 check('a project admin deletes an issue', captured.deletes.some((d) => d.table === 'issues' && JSON.stringify(d.filters) === '[["id","eq","i-web-6"]]'))
 check('…and the dialog closes', await waitFor(() => !location.search.includes('issue=')), location.search)
+
+// ---------------- many comments: the latest few, then more ----------------
+reset()
+signInAs(PEOPLE.member)
+table('comments').length = 0
+for (let n = 1; n <= 17; n++) {
+  table('comments').push({ id: `m-${n}`, issue_id: 'i-web-2', author_id: 'p-amna', body: `<p>Note ${n}</p>`, parent_id: null, edited_at: null,
+    created_at: new Date(Date.UTC(2026, 9, 1, n)).toISOString() })
+}
+table('comments').push({ id: 'm-r', issue_id: 'i-web-2', author_id: 'p-amna', body: '<p>A reply</p>', parent_id: 'm-16', edited_at: null,
+  created_at: new Date(Date.UTC(2026, 9, 2)).toISOString() })
+await mountApp('/browse/WEB-2')
+await settleLazy()
+const shownComments = () => [...document.querySelectorAll<HTMLElement>('[data-comment]')].map((c) => c.dataset.comment).join()
+check('an issue shows its five latest comments, replies not counted', shownComments() === 'm-17,m-16,m-r,m-15,m-14,m-13', shownComments())
+await click(button('Show more comments'))
+check('…Show more comments brings ten older ones', shownComments().endsWith('m-4,m-3') && !!button('Show more comments'), shownComments())
+await click(button('Show more comments'))
+check('…then the rest, and the button goes', shownComments().endsWith('m-2,m-1') && !text().includes('Show more comments'), shownComments())
+
+// ---------------- long text is cut, with a button for the rest ----------------
+reset()
+signInAs(PEOPLE.member)
+table('issues').find((i) => i.key === 'WEB-2')!.description = '<p>A long story</p>'
+// jsdom has no layout: the texts under test measure as long ones.
+const measured = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'offsetHeight')!
+Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', {
+  configurable: true,
+  get(this: HTMLElement) { return this.hasAttribute('data-long-text') ? 1000 : 0 },
+})
+await mountApp('/browse/WEB-2')
+await settleLazy()
+const descriptionEditor = () => document.querySelector('.ProseMirror[aria-label="Description"]')
+const cutTexts = () => document.querySelectorAll('[data-cut]').length
+check('a long description and a long comment are cut', cutTexts() === 2 && !!button('Show full description') && !!button('Show full comment'))
+await click(button('Show full description'))
+check('…the button shows all of the description, still to read', cutTexts() === 1 && !descriptionEditor() && !!button('Show less'))
+await click(button('Show less'))
+check('…and folds it again', cutTexts() === 2 && !descriptionEditor())
+await click(button('Show full comment'))
+check('…a comment the same', cutTexts() === 1 && !!button('Show full description') && !button('Show full comment'))
+await click([...document.querySelectorAll('p')].find((p) => p.textContent === 'A long story'))
+check('…clicking the cut description edits it', await waitFor(() => descriptionEditor()?.textContent === 'A long story'))
+Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', measured)
+await mountApp('/browse/WEB-2')
+await settleLazy()
+check('short ones have no button', cutTexts() === 0 && !text().includes('Show full'))
+
+// ---------------- the Status field is the status's colour; opening stays at the top ----------------
+reset()
+signInAs(PEOPLE.member)
+const pulled: string[] = []
+const scrollInto = window.Element.prototype.scrollIntoView
+window.Element.prototype.scrollIntoView = function (this: Element) { pulled.push(this.tagName) }
+await mountApp('/browse/WEB-2')
+await settleLazy()
+const statusBox = () => field('Status')?.querySelector('.MuiOutlinedInput-root')
+const statusFill = () => statusBox() && getComputedStyle(statusBox()!).backgroundColor.replace(/\s/g, '')
+check('the whole Status field is the colour of its status', statusFill() === 'rgb(233,242,255)' && statusBox()?.querySelector('[role="combobox"]')?.textContent === 'In Progress',
+  `${statusFill()} ${statusBox()?.textContent}`)
+check('the test sheet doesn’t pull the issue down to itself', !!document.querySelector('td[data-r="0"]') && pulled.length === 0, pulled.join())
+window.Element.prototype.scrollIntoView = scrollInto
+
+// ---------------- labels: suggested, or made by typing ----------------
+reset()
+signInAs(PEOPLE.member)
+for (const name of ['seo', 'front-office', 'upfront']) table('project_labels').push({ project_id: 'pr-web', name })
+table('project_labels').push({ project_id: 'pr-ops', name: 'front-desk' })
+await mountApp('/browse/WEB-2')
+await settleLazy()
+const labelsInput = () => field('Labels')!.querySelector<HTMLInputElement>('input')!
+const labelKey = async (key: string) => {
+  labelsInput().dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true }))
+  await settle()
+}
+const offeredLabels = () => options().map((o) => o.textContent).join()
+check('a label has a cross of its own, and there is none for them all', !!field('Labels')?.querySelector('.MuiChip-deleteIcon') &&
+  !field('Labels')?.querySelector('.MuiAutocomplete-clearIndicator'))
+const labelReads = () => captured.reads.filter((t) => t === 'project_labels').length
+await click(labelsInput())
+await labelKey('ArrowDown')
+check('no labels are read or shown before something is typed', labelReads() === 0 && options().length === 0, offeredLabels())
+await type('Labels', 'Front')
+check('the project’s labels are suggested as you type, then the typed one to create',
+  await waitFor(() => offeredLabels() === 'front-office,upfront,Create “front”'), offeredLabels())
+await labelKey('Enter')
+check('…Enter takes the first', JSON.stringify(lastUpdate('issues')?.values) === '{"labels":["frontend","front-office"]}', JSON.stringify(lastUpdate('issues')))
+await type('Labels', 'Go Live')
+check('a label nobody has used is offered as it will be stored', offeredLabels() === 'Create “go-live”', offeredLabels())
+check('…the labels having been read once', labelReads() === 1, String(labelReads()))
+await labelKey('Enter')
+check('…and made by saving it on the issue', JSON.stringify(lastUpdate('issues')?.values) === '{"labels":["frontend","front-office","go-live"]}' &&
+  await waitFor(() => !!field('Labels')?.textContent?.includes('go-live')), JSON.stringify(lastUpdate('issues')))
+
+// ---------------- a custom field: saved once left, and in the history ----------------
+reset()
+signInAs(PEOPLE.member)
+table('fields').push({ id: 'f-customer', project_id: 'pr-web', name: 'Customer', kind: 'text', options: [], issue_type_ids: null, required: false, position: 0 })
+table('issue_events').push({ id: 'e-cf', issue_id: 'i-web-2', project_id: 'pr-web', actor_id: 'p-amna', field: 'custom:Go live', from_value: null,
+  to_value: '2026-10-21', from_id: null, to_id: null, created_at: new Date(Date.UTC(2026, 9, 20)).toISOString() })
+await mountApp('/browse/WEB-2')
+await settleLazy()
+check('the reporter is the last field, after the custom ones',
+  [...document.querySelectorAll('[data-issue-fields] .MuiFormLabel-root')].at(-1)?.textContent === 'Reporter' && !!field('Customer'))
+const customer = () => field('Customer')?.querySelector<HTMLTextAreaElement>('textarea')
+const customSaves = () => captured.updates.filter((u) => u.table === 'issues' && 'custom' in u.values)
+await type('Customer', 'Ac')
+await type('Customer', 'Acme')
+check('typing in a custom field saves nothing yet', customSaves().length === 0 && customer()?.value === 'Acme', JSON.stringify(customSaves()))
+customer()?.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }))
+check('…leaving it saves it, once', await waitFor(() => customSaves().length === 1) &&
+  JSON.stringify(customSaves()[0].values.custom) === '{"f-customer":"Acme"}', JSON.stringify(customSaves()))
+await settle()
+customer()?.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }))
+await settle()
+check('…and not again when nothing changed', customSaves().length === 1 && customer()?.value === 'Acme')
+await click([...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent === 'History'))
+check('its history names a custom field, its date in words', text().includes('changed Go live') && !text().includes('custom:') && !text().includes('2026-10-21'))
 
 // ---------------- the issue as a page ----------------
 reset()

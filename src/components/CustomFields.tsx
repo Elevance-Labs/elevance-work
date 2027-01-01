@@ -1,5 +1,6 @@
 // A project's custom fields: the input for each kind, and how a value reads.
 // The database checks every value again (issue_custom_clean).
+import type { ChangeEvent, FocusEvent } from 'react'
 import { Autocomplete, Checkbox, Chip, FormControlLabel, Link as MuiLink, MenuItem, TextField, Typography } from '@mui/material'
 import { formatDate } from '../lib/constants'
 import type { CustomValues, Field, Profile } from '../lib/types'
@@ -13,31 +14,44 @@ export function CustomFieldInput({
   field,
   value,
   onChange,
+  onLeave = false,
   people,
   disabled,
 }: {
   field: Field
   value: Value
   onChange: (v: Value) => void
+  // What is typed is given once the input is left, not letter by letter (each
+  // change is a save). Keyed by its value then, to take a new one.
+  onLeave?: boolean
   people: Profile[]
   disabled?: boolean
 }) {
   const label = field.name
+  const typed = (read: (text: string) => Value) => onLeave
+    ? {
+        defaultValue: value ?? '',
+        onBlur: (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+          const next = read(e.target.value)
+          if (next !== value) onChange(next)
+        },
+      }
+    : { value: value ?? '', onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(read(e.target.value)) }
   switch (field.kind) {
     case 'text':
       return (
-        <TextField label={label} required={field.required} value={(value as string) ?? ''} disabled={disabled} fullWidth multiline maxRows={4}
-          onChange={(e) => onChange(e.target.value || undefined)} />
+        <TextField label={label} required={field.required} disabled={disabled} fullWidth multiline maxRows={4}
+          {...typed((t) => t || undefined)} />
       )
     case 'url':
       return (
-        <TextField label={label} required={field.required} type="url" value={(value as string) ?? ''} disabled={disabled} fullWidth
-          placeholder="https://" onChange={(e) => onChange(e.target.value || undefined)} />
+        <TextField label={label} required={field.required} type="url" disabled={disabled} fullWidth
+          placeholder="https://" {...typed((t) => t || undefined)} />
       )
     case 'number':
       return (
-        <TextField label={label} required={field.required} type="number" value={value ?? ''} disabled={disabled} fullWidth
-          onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))} />
+        <TextField label={label} required={field.required} type="number" disabled={disabled} fullWidth
+          {...typed((t) => (t === '' ? undefined : Number(t)))} />
       )
     case 'date':
       return (

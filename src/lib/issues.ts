@@ -140,7 +140,7 @@ export const sumPoints = (issues: Pick<Issue, 'story_points'>[]) =>
 export const issuePath = (key: string) => `/browse/${key}`
 
 // History (issue_events) in words: the issue's History and Work's Recent activity.
-export const HISTORY_FIELD_LABELS: Record<string, string> = {
+const HISTORY_FIELD_LABELS: Record<string, string> = {
   status: 'Status',
   assignee: 'Owner',
   coassignees: 'Assignees',
@@ -158,6 +158,13 @@ export const HISTORY_FIELD_LABELS: Record<string, string> = {
   flag: 'Flag',
 }
 
+// A custom field's change names the field: `custom:<name>` (issues_after_write).
+const CUSTOM_CHANGE = 'custom:'
+
+/** The field a change was to, as shown. */
+export const historyLabel = (field: string) =>
+  field.startsWith(CUSTOM_CHANGE) ? field.slice(CUSTOM_CHANGE.length) : HISTORY_FIELD_LABELS[field] ?? field
+
 /** Is the issue flagged (held up, with a reason)? */
 export const isFlagged = (issue: Pick<Issue, 'flag_reason'>) => !!issue.flag_reason
 
@@ -170,7 +177,7 @@ export function flagChange(from: string | null, to: string | null) {
 export function historyValue(field: string, v: string | null) {
   if (v === null || v === '') return 'None'
   if (field === 'priority') return PRIORITY_LABELS[v as IssuePriority] ?? v
-  if (field === 'due_date') return formatDate(v)
+  if (field === 'due_date' || (field.startsWith(CUSTOM_CHANGE) && /^\d{4}-\d{2}-\d{2}$/.test(v))) return formatDate(v)
   return v
 }
 
@@ -182,6 +189,6 @@ export function activityLine(a: { kind: 'change' | 'comment'; field: string | nu
   if (a.field === 'flag') return a.to_value ? 'flagged the issue' : 'removed the flag'
   if (a.field === 'place') return `moved it to ${a.to_value}`
   const field = a.field ?? ''
-  const label = HISTORY_FIELD_LABELS[field] ?? field
+  const label = historyLabel(field)
   return a.to_value === null || a.to_value === '' ? `cleared ${label}` : `set ${label} to ${historyValue(field, a.to_value)}`
 }

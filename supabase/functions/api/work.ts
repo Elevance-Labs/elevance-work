@@ -312,7 +312,7 @@ export class WorkOps {
       development: development.map((d) => ({ kind: d.kind, title: d.title, state: d.state, url: d.url })),
       ...(history ? {
         history: history.map((h) => ({
-          at: h.created_at, by: people.find((p) => p.id === h.actor_id)?.full_name ?? null, field: SHOWN[h.field as string] ?? h.field,
+          at: h.created_at, by: people.find((p) => p.id === h.actor_id)?.full_name ?? null, field: SHOWN[h.field as string] ?? String(h.field).replace(/^custom:/, ""),
           from: h.field === "description" ? null : h.from_value, to: h.field === "description" ? null : h.to_value,
         })),
       } : {}),

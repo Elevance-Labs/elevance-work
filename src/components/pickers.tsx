@@ -1,14 +1,19 @@
 // Inputs shared by the create dialog, the issue view and the filter bar.
 import { useEffect, useState } from 'react'
 import { Autocomplete, Box, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
-import { ISSUE_COLUMNS, parseIssueKey } from '../lib/issues'
+import { ISSUE_COLUMNS, normaliseLabels, parseIssueKey } from '../lib/issues'
 import { PRIORITIES, PRIORITY_LABELS } from '../lib/constants'
 import { titlePatterns } from '../lib/search'
 import type { Issue, IssuePriority, IssueType, Profile, ProjectStatus } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PersonAvatar } from './common'
 import { FlagMark, PriorityIcon, StatusLozenge, TypeIcon } from './IssueBits'
+import { statusFieldSx } from './statusTint'
+
+// You first, then everyone else in order: most often it's yourself you pick.
+const youFirst = (people: Profile[], me: string) => [...people.filter((p) => p.id === me), ...people.filter((p) => p.id !== me)]
 
 export function PersonPicker({
   label,
@@ -31,10 +36,11 @@ export function PersonPicker({
   required?: boolean
   autoFocus?: boolean
 }) {
+  const me = useMe()
   const { profileById } = useWorkspace()
   const selected = profileById(value) ?? null
   // Someone no longer assignable (left the project) still shows as chosen.
-  const all = selected && !options.some((o) => o.id === selected.id) ? [selected, ...options] : options
+  const all = youFirst(selected && !options.some((o) => o.id === selected.id) ? [selected, ...options] : options, me.id)
   return (
     <Autocomplete
       value={selected}
@@ -83,14 +89,17 @@ export function PeoplePicker({
   onChange: (ids: string[]) => void
   disabled?: boolean
 }) {
+  const me = useMe()
   const { profileById } = useWorkspace()
   const selected = value.map((id) => profileById(id)).filter((p): p is Profile => !!p)
   return (
     <Autocomplete
       multiple
       value={selected}
-      options={options}
+      options={youFirst(options, me.id)}
       disabled={disabled}
+      // No cross that takes everyone off at once: each has their own.
+      disableClearable
       filterSelectedOptions
       getOptionLabel={(p) => p.full_name}
       isOptionEqualToValue={(a, b) => a.id === b.id}
@@ -106,31 +115,91 @@ export function PeoplePicker({
   )
 }
 
+/**
+ * Labels, suggested as they are typed: a project's own (`projectId`, read at
+ * the first letter), or those given. A new one is offered last, to create.
+ */
 export function LabelsInput({
   value,
   onChange,
-  suggestions = [],
+  projectId,
+  suggestions,
   label = 'Labels',
 }: {
   value: string[]
   onChange: (labels: string[]) => void
+  projectId?: string
   suggestions?: string[]
   label?: string
 }) {
+  const [open, setOpen] = useState(false)
+  const [input, setInput] = useState('')
+  // The project's; null until they're read.
+  const [names, setNames] = useState<string[] | null>(null)
+  useEffect(() => setNames(null), [projectId])
+  // Nothing is read, or shown, until something is typed; then once.
+  const typing = normaliseLabels([input]).length > 0
+  const wanted = !!projectId && typing && names === null
+  useEffect(() => {
+    if (!wanted) return
+    let live = true
+    supabase.from('project_labels').select('name').eq('project_id', projectId).order('name').then(({ data }) => {
+      // Not read: labels can still be made.
+      if (live) setNames(((data ?? []) as { name: string }[]).map((l) => l.name))
+    })
+    return () => {
+      live = false
+    }
+  }, [wanted, projectId])
+  const known = [...new Set([...(projectId ? names ?? [] : suggestions ?? []), ...value])]
   return (
     <Autocomplete
       multiple
-      freeSolo
+      autoHighlight
+      // As for people: taken off one by one, never all at once.
+      disableClearable
+      filterSelectedOptions
+      forcePopupIcon={false}
+      open={open && (typing || !projectId)}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+      inputValue={input}
+      onInputChange={(_, text) => setInput(text)}
       value={value}
-      options={suggestions.filter((s) => !value.includes(s))}
-      onChange={(_, labels) => onChange(labels.map((l) => l.trim().toLowerCase().replace(/\s+/g, '-')).filter(Boolean))}
+      options={known}
+      loading={wanted}
+      noOptionsText="Type a label"
+      filterOptions={(options, { inputValue }) => {
+        // Until they're read, an existing one would be offered as new.
+        if (wanted) return []
+        // Found as it would be stored: "Front End" is front-end. The same one
+        // first, then those that start with it.
+        const typed = normaliseLabels([inputValue])[0] ?? ''
+        if (!typed) return options
+        const rank = (o: string) => (o === typed ? 0 : o.startsWith(typed) ? 1 : 2)
+        const found = options.filter((o) => o.includes(typed)).sort((a, b) => rank(a) - rank(b))
+        return known.includes(typed) ? found : [...found, typed]
+      }}
+      onChange={(_, labels) => {
+        const next = normaliseLabels(labels)
+        // One made here is suggested from now on, taken off again or not.
+        setNames((was) => was && [...new Set([...was, ...next])])
+        onChange(next)
+      }}
+      renderOption={({ key, ...props }, l) => (
+        <Box component="li" key={key} {...props}>
+          <Typography variant="body2" noWrap>{known.includes(l) ? l : projectId ? `Create “${l}”` : `“${l}”`}</Typography>
+        </Box>
+      )}
       renderValue={(labels, getItemProps) =>
         labels.map((l, index) => {
           const { key, ...itemProps } = getItemProps({ index })
           return <Chip key={key} {...itemProps} size="small" label={l} />
         })
       }
-      renderInput={(params) => <TextField {...params} label={label} placeholder={value.length ? '' : 'Type and press Enter'} />}
+      // About five at a time, the next one showing there are more (rows are taller for a thumb).
+      slotProps={{ listbox: { sx: { maxHeight: { xs: 260, sm: 180 } } } }}
+      renderInput={(params) => <TextField {...params} label={label} placeholder={value.length ? '' : 'Type to find or create'} />}
     />
   )
 }
@@ -148,8 +217,10 @@ export function StatusSelect({
   label?: string
   disabled?: boolean
 }) {
+  const status = statuses.find((s) => s.id === value)
   return (
-    <TextField select label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} fullWidth>
+    <TextField select label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} fullWidth
+      sx={statusFieldSx(status?.category ?? 'todo')} slotProps={{ select: { renderValue: () => status?.name ?? '—' } }}>
       {statuses.map((s) => (
         <MenuItem key={s.id} value={s.id}>
           <StatusLozenge status={s} />

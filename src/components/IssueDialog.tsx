@@ -117,13 +117,13 @@ export default function IssueDialog({ issueKey }: { issueKey: string }) {
     )
   }
 
-  // On a phone the dialog is the whole screen: no elevation tint (so the
-  // issue's pinned bars match what scrolls under them), and the issue lays
-  // out its own scrolling between them.
+  // The issue lays out its own scrolling, under the bar it keeps in place. On
+  // a phone the dialog is the whole screen: no elevation tint (so the issue's
+  // pinned bars match what scrolls under them).
   return (
     <Dialog open onClose={close} fullWidth maxWidth="lg" fullScreen={phone} aria-label={issueKey}
       slotProps={{ backdrop: { sx: veil }, paper: { sx: { minHeight: { md: '80vh' }, ...(phone && { backgroundImage: 'none' }) } } }}>
-      <DialogContent sx={phone ? { p: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } : { pt: 1.5 }}>
+      <DialogContent sx={{ p: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {view}
       </DialogContent>
     </Dialog>

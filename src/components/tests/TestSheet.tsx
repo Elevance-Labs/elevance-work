@@ -223,8 +223,15 @@ export default function TestSheet({
   const cellEl = (r: number, c: number) => table.current?.querySelector<HTMLElement>(`td[data-r="${r}"][data-c="${c}"]`) ?? null
   const refocus = () => sink.current?.focus({ preventScroll: true })
 
+  // Only as the selection moves: on opening, the sheet must not pull the page
+  // (an issue, whose title is above it) down to itself.
+  const scrolledTo = useRef<Pos | null>(autoStart ? null : sel.active)
   useEffect(() => {
-    cellEl(sel.active.r, sel.active.c)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    const r = sel.active.r
+    const c = sel.active.c
+    if (scrolledTo.current?.r === r && scrolledTo.current.c === c) return
+    scrolledTo.current = { r, c }
+    cellEl(r, c)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [sel.active.r, sel.active.c])
 
   useEffect(() => {

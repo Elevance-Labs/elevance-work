@@ -229,7 +229,7 @@ export default function CreateIssueDialog({ defaults, onClose }: { defaults: Cre
           </Grid>
         )}
         <Grid size={12}>
-          <LabelsInput value={labels} onChange={setLabels} />
+          <LabelsInput projectId={project?.id} value={labels} onChange={setLabels} />
         </Grid>
         {fields.map((f) => (
           <Grid key={f.id} size={{ xs: 12, sm: f.kind === 'text' ? 12 : 6 }}>

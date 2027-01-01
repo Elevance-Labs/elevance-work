@@ -16,6 +16,7 @@ import { formatAge, isWaiting, issueAge, statusAge, statusLabel } from '../lib/i
 import type { Issue, IssuePlace, IssuePriority, IssueType, Profile, ProjectStatus } from '../lib/types'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { PersonAvatar } from './common'
+import { STATUS_TINT } from './statusTint'
 import { TypeGlyph } from './TypeGlyph'
 import { useIssueHref } from './useIssueHref'
 
@@ -42,13 +43,6 @@ export function PriorityIcon({ priority, size = 20 }: { priority: IssuePriority;
   )
 }
 
-// Each category's tint, light and dark.
-const LOZENGE = {
-  todo: (t: Theme) => ({ bgcolor: 'grey.200', color: 'grey.800', ...t.applyStyles('dark', { bgcolor: 'grey.800', color: 'grey.300' }) }),
-  in_progress: (t: Theme) => ({ bgcolor: '#e9f2ff', color: '#0055cc', ...t.applyStyles('dark', { bgcolor: '#09326c', color: '#cce0ff' }) }),
-  done: (t: Theme) => ({ bgcolor: '#dcfff1', color: '#216e4e', ...t.applyStyles('dark', { bgcolor: '#164b35', color: '#baf3db' }) }),
-}
-
 const lozenge = {
   display: 'inline-block',
   px: 0.75,
@@ -70,7 +64,7 @@ export function StatusLozenge({ status, sx, menu }: { status: ProjectStatus | un
   const category = status?.category ?? 'todo'
   return (
     <Tooltip title={CATEGORY_LABELS[category]}>
-      <Box component="span" sx={[LOZENGE[category], lozenge, ...(Array.isArray(sx) ? sx : [sx])]}>
+      <Box component="span" sx={[STATUS_TINT[category], lozenge, ...(Array.isArray(sx) ? sx : [sx])]}>
         {status?.name ?? '—'}{menu && <ExpandMoreIcon sx={{ fontSize: 16, ml: 0.25, mr: -0.5, verticalAlign: 'text-bottom' }} />}
       </Box>
     </Tooltip>

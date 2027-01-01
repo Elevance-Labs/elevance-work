@@ -1,7 +1,7 @@
 // One issue, everything about it: the issue dialog (?issue=KEY) and the
 // /browse/KEY page both render this. Each field saves as it changes; the
 // database checks every write (issues_guard) and the view shows its answer.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Alert,
@@ -51,7 +51,7 @@ import { useNotifications } from '../../workspace/notifications'
 import { supabase } from '../../lib/supabase'
 import { assignable, can, roleIn } from '../../lib/permissions'
 import { errorMessage, formatDayTime, timeAgo } from '../../lib/constants'
-import { ISSUE_COLUMNS, ISSUE_DETAIL_COLUMNS, issuePath, parentLevelFor, peopleOn, waitsIn, type IssueWrite } from '../../lib/issues'
+import { ISSUE_COLUMNS, ISSUE_DETAIL_COLUMNS, issuePath, parentLevelFor, waitsIn, type IssueWrite } from '../../lib/issues'
 import { isBlankHtml, sanitizeHtml } from '../../lib/richText'
 import { featureOn } from '../../lib/projectFeatures'
 import { escapeTo } from '../../lib/search'
@@ -69,11 +69,11 @@ import { CustomFieldInput, CustomFieldValue } from '../CustomFields'
 import { fieldsFor } from '../../lib/fields'
 import DocsList from '../DocsList'
 import TodoList from '../TodoList'
-import { useLayout } from '../layoutContext'
+import { FILLS_SCREEN, useLayout } from '../layoutContext'
 import { IssueAges, ProjectAvatar, TypeIcon } from '../IssueBits'
 import { IssuePicker, LabelsInput, PeoplePicker, PersonPicker, PrioritySelect, StatusSelect } from '../pickers'
 import { RichTextEditor } from '../RichText'
-import { RichTextView } from '../RichTextView'
+import LongText from '../LongText'
 import Attachments from './Attachments'
 import Development from './Development'
 import IssueTestCases from './TestCases'
@@ -173,7 +173,8 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * onClose: shown over a page (the dialog or the side panel) rather than as one.
- * panel: in the side panel (full height, so it scrolls itself).
+ * Either way its bar stays put and what is under it scrolls.
+ * panel: in the side panel.
  * viewMode / onViewMode: how issues open on a wide screen, chosen from here.
  */
 export default function IssueView({ issueKey, onClose, panel = false, viewMode, onViewMode }: {
@@ -192,7 +193,10 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   const [tab, setTab] = useState<'comments' | 'history'>('comments')
   const [editingTitle, setEditingTitle] = useState(false)
   const [title, setTitle] = useState('')
+  // Where the title's editor starts: what the click selected.
+  const titleCaret = useRef<[number, number] | null>(null)
   const [editingDescription, setEditingDescription] = useState(false)
+  const [fullDescription, setFullDescription] = useState(false)
   const [description, setDescription] = useState('')
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -213,8 +217,6 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   // Narrow and filling the height (a phone's dialog, the side panel): a bar
   // the issue scrolls under, and the activity a sheet pinned to the foot.
   const pinned = narrow && !!onClose && (phone || panel)
-  // The side panel, wide: it scrolls itself, its header staying put.
-  const panelScroll = panel && !pinned
   const [sheet, setSheet] = useState(false)
   const [viewAnchor, setViewAnchor] = useState<HTMLElement | null>(null)
 
@@ -610,12 +612,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       {parentCrumb}
     </Breadcrumbs>
   )
-  const header = narrow ? (
-    <>
-      {phoneBar}
-      {phoneTrail}
-    </>
-  ) : (
+  const header = (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minHeight: 40 }}>
       <Breadcrumbs sx={{ flexGrow: 1, minWidth: 0, '& ol': { flexWrap: 'nowrap' } }}>
         {projectLink}
@@ -626,34 +623,58 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     </Stack>
   )
 
-  const titleText = editingTitle ? (
-    <TextField
-      autoFocus
-      fullWidth
-      value={title}
-      onChange={(e) => setTitle(e.target.value)}
-      onBlur={saveTitle}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') saveTitle()
-        escapeTo(() => setEditingTitle(false))(e)
-      }}
-      slotProps={{ htmlInput: { 'aria-label': 'Summary', maxLength: 255 } }}
-      sx={{ '& input': { typography: 'h5' } }}
-    />
-  ) : (
-    <Typography
-      variant="h5"
-      component="h1"
-      onClick={() => {
-        if (!editable) return
-        setTitle(issue.title)
-        setEditingTitle(true)
-      }}
-      sx={{ cursor: editable ? 'text' : 'default', overflowWrap: 'anywhere', borderRadius: 1, px: 0.5, mx: -0.5,
-        '&:hover': editable ? { bgcolor: 'action.hover' } : undefined }}
-    >
-      {issue.title}
-    </Typography>
+  // Edited where it stands: the text keeps its box (hidden, it still sizes it
+  // as you type, line by line) and the editor lies exactly over it, so nothing
+  // moves. One line is as tall as the flag button beside it.
+  const titleSx = { typography: 'h5', px: 1, py: 0.5, borderRadius: 1, overflowWrap: 'anywhere' } as const
+  const titleText = (
+    <Box sx={{ position: 'relative', ml: -1 }}>
+      <Typography
+        variant="h5"
+        component="h1"
+        onClick={(e) => {
+          if (!editable) return
+          // The click put the caret in the text (or a drag selected some): the editor takes it over.
+          const at = window.getSelection()
+          titleCaret.current = at?.anchorNode && at.focusNode && e.currentTarget.contains(at.anchorNode) && e.currentTarget.contains(at.focusNode)
+            ? [Math.min(at.anchorOffset, at.focusOffset), Math.max(at.anchorOffset, at.focusOffset)]
+            : [issue.title.length, issue.title.length]
+          setTitle(issue.title)
+          setEditingTitle(true)
+        }}
+        sx={{ ...titleSx, cursor: editable ? 'text' : 'default', '&:hover': editable ? { bgcolor: 'action.hover' } : undefined,
+          ...(editingTitle && { visibility: 'hidden', whiteSpace: 'pre-wrap' }) }}
+      >
+        {/* Emptied, it is still a line tall. */}
+        {editingTitle ? `${title}\u200b` : issue.title}
+      </Typography>
+      {editingTitle && (
+        <Box
+          component="textarea"
+          autoFocus
+          rows={1}
+          aria-label="Summary"
+          maxLength={255}
+          value={title}
+          onFocus={(e: FocusEvent<HTMLTextAreaElement>) => {
+            if (titleCaret.current) e.currentTarget.setSelectionRange(...titleCaret.current)
+            titleCaret.current = null
+          }}
+          // One line of text, however it wraps.
+          onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setTitle(e.target.value.replace(/\s*\n\s*/g, ' '))}
+          onBlur={saveTitle}
+          onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              saveTitle()
+            }
+            escapeTo(() => setEditingTitle(false))(e)
+          }}
+          sx={{ ...titleSx, position: 'absolute', inset: 0, width: '100%', height: '100%', m: 0, border: 0, resize: 'none', overflow: 'hidden',
+            display: 'block', color: 'inherit', bgcolor: 'transparent', whiteSpace: 'pre-wrap', outline: 2, outlineColor: 'primary.main', outlineOffset: -1 }}
+        />
+      )}
+    </Box>
   )
 
   // The title, and at its far right the issue's flag: lit when flagged.
@@ -704,7 +725,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
           {isBlankHtml(issue.description) ? (
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>{editable ? 'Add a description…' : 'No description.'}</Typography>
           ) : (
-            <RichTextView html={issue.description} />
+            <LongText html={issue.description} what="description" limit={392} full={fullDescription} onFull={setFullDescription} />
           )}
         </Box>
       )}
@@ -734,7 +755,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
   // row from tablet width (a wide field keeps its row), one on a phone.
   const single = narrow ? { xs: 12, sm: 6 } : 12
   const fieldsGrid = (
-    <Grid container spacing={2}>
+    <Grid container columnSpacing={2} rowSpacing={narrow ? 2 : 3}>
       <Grid size={single}>
         {/* On the Board or in a cycle it changes hands, but is never without one. */}
         <PersonPicker label="Owner" value={issue.assignee_id} options={people} disabled={!editable} noneLabel="No owner"
@@ -745,16 +766,13 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         {/* The owner isn't one of them: made the owner, an assignee leaves the list (issues_guard). */}
         <PeoplePicker label="Assignees" value={issue.coassignee_ids} options={people.filter((p) => p.id !== issue.assignee_id)} disabled={!editable}
           onChange={(ids) => save({ coassignee_ids: ids })} />
-        {editable && !peopleOn(issue).includes(me.id) && people.some((p) => p.id === me.id) && (
-          <Button size="small" sx={{ mt: 0.5, ml: -0.5 }} onClick={() => save({ coassignee_ids: [...issue.coassignee_ids, me.id] })}>Assign to me</Button>
-        )}
       </Grid>
       <Grid size={single}>
         <PrioritySelect value={issue.priority} disabled={!editable} onChange={(p) => save({ priority: p })} />
       </Grid>
       <Grid size={12}>
         {editable ? (
-          <LabelsInput value={issue.labels} onChange={(labels) => save({ labels })} />
+          <LabelsInput projectId={issue.project_id} value={issue.labels} onChange={(labels) => save({ labels })} />
         ) : (
           <Detail label="Labels"><Typography variant="body2">{issue.labels.join(', ') || 'None'}</Typography></Detail>
         )}
@@ -766,10 +784,6 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
             const v = e.target.value === '' ? null : Number(e.target.value)
             if (v !== issue.story_points) save({ story_points: v })
           }} />
-      </Grid>
-      <Grid size={single}>
-        <PersonPicker label="Reporter" value={issue.reporter_id} options={profiles.filter((p) => p.active)} disabled={!editable}
-          allowNone={false} onChange={(id) => id && save({ reporter_id: id })} />
       </Grid>
       {meta && releasesOn && (
         <Grid size={12}>
@@ -788,7 +802,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         <Grid key={f.id} size={f.kind === 'text' ? 12 : single}>
           {editable ? (
             <CustomFieldInput key={JSON.stringify(issue.custom[f.id] ?? null)} field={f} value={issue.custom[f.id]}
-              people={profiles.filter((p) => p.active)} onChange={(v) => setCustom(f.id, v)} />
+              people={profiles.filter((p) => p.active)} onLeave onChange={(v) => setCustom(f.id, v)} />
           ) : (
             <Detail label={f.name}>
               <CustomFieldValue field={f} value={issue.custom[f.id]} person={profileById(issue.custom[f.id] as string)} />
@@ -796,6 +810,11 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
           )}
         </Grid>
       ))}
+      {/* Last, after the project's own fields. */}
+      <Grid size={single}>
+        <PersonPicker label="Reporter" value={issue.reporter_id} options={profiles.filter((p) => p.active)} disabled={!editable}
+          allowNone={false} onChange={(id) => id && save({ reporter_id: id })} />
+      </Grid>
     </Grid>
   )
 
@@ -979,6 +998,16 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       onConfirm={remove} onClose={() => setDeleting(false)} />
   )
 
+  const dialogs = (
+    <>
+      {confirmDelete}
+      {flagDialog}
+      {moveDialog}
+      {unplanning.dialog}
+      {closing.dialog}
+    </>
+  )
+
   // The phone dialog and the narrow side panel fill their height: the bar, the issue
   // scrolling beneath it, the activity tabs at the foot.
   if (pinned) {
@@ -993,25 +1022,52 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
           </Box>
           {activitySheet}
         </Box>
-        {confirmDelete}
-        {flagDialog}
-        {moveDialog}
-        {unplanning.dialog}
-        {closing.dialog}
+        {dialogs}
       </Box>
     )
   }
 
+  // As a page on a tablet or a phone the window scrolls, the bar stopping
+  // below the app's header.
+  if (narrow && !onClose) {
+    return (
+      <>
+        <Box sx={{ position: 'sticky', top: { xs: 56, sm: 64 }, zIndex: 4, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider',
+          mt: { xs: -2, md: -3 }, mx: { xs: -2, md: -3 }, px: { xs: 2, md: 3 }, py: 0.5 }}>
+          {phoneBar}
+        </Box>
+        {errorAlert}
+        {phoneTrail}
+        {phoneBody}
+        {dialogs}
+      </>
+    )
+  }
+
+  // Otherwise the issue fills the height it is given (the dialog's, the side
+  // panel's, or as a page the window's below the app's header: see Layout) and
+  // what is under the bar scrolls: one column, or the issue and its fields
+  // each on their own. A window too short to share scrolls whole.
+  const filling = (styles: object) => (onClose ? styles : { [FILLS_SCREEN]: styles })
+  const column = { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }
+  // Positioned, so nothing placed inside (a visually hidden input) escapes it.
+  const scroller = { position: 'relative', minWidth: 0, pt: 2.5, pb: 3, ...filling({ overflowY: 'auto', overscrollBehavior: 'contain' }) }
   return (
-    <Box sx={panelScroll ? { flex: 1, minHeight: 0, overflowY: 'auto', px: 3, pb: 3 } : undefined}>
-      <Box sx={panelScroll ? { position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper', mx: -3, px: 3, pt: 1.5, pb: 1,
-        borderBottom: 1, borderColor: 'divider' } : undefined}>
-        {header}
+    <Box sx={{ ...filling(column), ...(!onClose && { mt: -3, mx: -3 }) }}>
+      <Box data-issue-header sx={{ flex: 'none', px: 3, pt: 1.5, pb: 1, borderBottom: 1, borderColor: 'divider',
+        // For a window too short to share.
+        ...(!onClose && { position: 'sticky', top: 64, zIndex: 4, bgcolor: 'background.paper' }) }}>
+        {narrow ? phoneBar : header}
       </Box>
-      {errorAlert}
-      {narrow ? phoneBody : (
-        <Grid container spacing={4} sx={{ mt: 2.5 }}>
-          <Grid size={onClose ? 8 : { lg: 8, xl: 9 }}>
+      {errorAlert && <Box sx={{ px: 3, flex: 'none' }}>{errorAlert}</Box>}
+      {narrow ? (
+        <Box sx={{ ...scroller, flex: '1 1 auto', minHeight: 0, px: 3, pt: 1 }}>
+          {phoneTrail}
+          {phoneBody}
+        </Box>
+      ) : (
+        <Box sx={{ display: 'flex', ...filling({ flex: '1 1 auto', minHeight: 0 }) }}>
+          <Box data-issue-main sx={{ ...scroller, flex: '1 1 0', pl: 3, pr: 2 }}>
             <Stack spacing={3}>
               <Box>
                 {titleBlock}
@@ -1021,24 +1077,19 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
               {sections}
               {activity}
             </Stack>
-          </Grid>
-          <Grid size={onClose ? 4 : { lg: 4, xl: 3 }}>
-            {/* As a page the window scrolls: it stops below the app's header. */}
-            <Stack spacing={2} sx={{ position: 'sticky', top: panelScroll ? 72 : onClose ? 0 : 88 }}>
+          </Box>
+          <Box data-issue-fields sx={{ ...scroller, flex: 'none', width: onClose ? '34%' : { lg: '34%', xl: '25%' }, pl: 2, pr: 3 }}>
+            <Stack spacing={3}>
               {statusBlock}
               {fieldsGrid}
               {development}
               <Divider />
               {stamps}
             </Stack>
-          </Grid>
-        </Grid>
+          </Box>
+        </Box>
       )}
-      {confirmDelete}
-      {flagDialog}
-      {moveDialog}
-      {unplanning.dialog}
-      {closing.dialog}
+      {dialogs}
     </Box>
   )
 }

@@ -545,6 +545,7 @@ check('the last thing done to an issue, in words',
   activityLine({ kind: 'change', field: 'status', to_value: 'Done' }) === 'set Status to Done' &&
   activityLine({ kind: 'change', field: 'priority', to_value: 'high' }) === 'set Priority to High' &&
   activityLine({ kind: 'change', field: 'assignee', to_value: null }) === 'cleared Owner' &&
+  activityLine({ kind: 'change', field: 'custom:Go live', to_value: '2026-10-21' }) === 'set Go live to Oct 21, 2026' &&
   activityLine({ kind: 'change', field: 'flag', to_value: 'Waiting on keys' }) === 'flagged the issue' &&
   activityLine({ kind: 'change', field: 'flag', to_value: null }) === 'removed the flag',
   activityLine({ kind: 'change', field: 'priority', to_value: 'high' }))
