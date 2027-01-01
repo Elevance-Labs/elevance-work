@@ -43,12 +43,20 @@ export const theme = createTheme({
   colorSchemes: { light: { palette: light }, dark: { palette: dark } },
   shape: { borderRadius: 8 },
   typography: {
-    fontFamily: 'Roboto, "Helvetica Neue", Arial, sans-serif',
-    h5: { fontWeight: 600 },
-    h6: { fontWeight: 600 },
+    // Inter (src/fonts.css); the device's own face until it has loaded.
+    fontFamily: '"Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+    // Inter is spaced for small text: the larger sizes are drawn in a little.
+    h4: { letterSpacing: '-0.02em' },
+    h5: { fontWeight: 600, letterSpacing: '-0.019em' },
+    h6: { fontWeight: 600, letterSpacing: '-0.017em' },
+    subtitle1: { letterSpacing: '-0.011em' },
+    body1: { letterSpacing: '-0.011em' },
+    body2: { letterSpacing: '-0.006em' },
     button: { textTransform: 'none', fontWeight: 600 },
   },
   components: {
+    // Browsers give form controls a font of their own (Arial), not the page's.
+    MuiCssBaseline: { styleOverrides: { 'button, input, select, textarea': { fontFamily: 'inherit' } } },
     MuiButton: { defaultProps: { disableElevation: true } },
     MuiTextField: { defaultProps: { size: 'small' } },
     MuiSelect: { defaultProps: { size: 'small' } },

@@ -218,7 +218,7 @@ export default function Layout() {
     )
   const listSx = { px: rail ? 1 : 1.5 }
   const footButton = {
-    borderRadius: 2, py: 1, px: rail ? 0 : 1, gap: 1, color: 'text.secondary',
+    borderRadius: 2, py: 1, px: rail ? 0 : 1, gap: 0.75, color: 'text.secondary',
     justifyContent: rail ? 'center' : 'flex-start', '&:hover': { bgcolor: 'action.hover' },
   }
 

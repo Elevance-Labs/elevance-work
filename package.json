@@ -21,7 +21,7 @@
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@floating-ui/dom": "^1.7.4",
-    "@fontsource/roboto": "^5.3.0",
+    "@fontsource-variable/inter": "^6.0.3",
     "@mui/icons-material": "^9.4.0",
     "@mui/material": "^9.4.0",
     "@supabase/supabase-js": "^2.117.2",

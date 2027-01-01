@@ -177,13 +177,13 @@ behaviour).
 - **Stored HTML is untrusted.** Descriptions and comments are sanitised on save
   and on render (`lib/richText.ts`); only mention spans keep data attributes.
   Chat text is escaped in `notify-chat`.
-- **One shell, four apps.** The theme (indigo, Roboto, bold `h5` titles) and
+- **One shell, four apps.** The theme (indigo, Inter from `src/fonts.css`, bold `h5` titles) and
   the layout (header: switcher, logo, account button with name and role;
   tinted current page; navigation that folds to a rail from **Collapse** at its
   foot, via `components/useNavCollapsed`, one localStorage key shared by the
   apps; the first load is the app's icon over a running bar, `Splash` in `components/common`)
   match Work, Support, People and Grow. A change to either belongs in all four.
-  One exception for now: the phone bottom bar (`components/BottomNav`),
+  Exceptions for now: Grow still has Roboto; the phone bottom bar (`components/BottomNav`),
   the Admin header button and the Help and Feedback buttons above Collapse are
   Work's alone, to move to the siblings once settled.
 - **A project's page scrolls below its tabs.** `Layout` makes `/projects/…`

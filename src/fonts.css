@@ -1,0 +1,11 @@
+/* Inter, the open typeface Jira's own is drawn from. One variable file holds
+   every weight, so 500 and 600 are real cuts, not the nearest heavier one.
+   Declared here rather than through the package's stylesheet: that lists
+   every script, and the service worker would store them all on each device. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+}
