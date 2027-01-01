@@ -43,19 +43,19 @@ reset()
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/cycles')
 check('Cycles opens on the current cycle, its goal and how far along it is', await waitFor(() => text().includes('Hero banner')) &&
-  !!document.querySelector('[data-cycle="Cycle 1"]') && text().includes('Ship the hero') && text().includes('1 of 3 done') &&
+  !!document.querySelector('[data-cycle="Cycle 1"]') && text().includes('Ship the hero') && text().includes('1 of 2 done') &&
   text().includes('2 of 7 effort'), text().slice(0, 400))
 const segments = () => [...document.querySelectorAll<HTMLElement>('[data-segment]')].map((x) => `${x.dataset.segment}:${x.style.flexGrow}`).join()
 check('…its bar coloured by status category: done green, in progress blue, to do gray',
-  segments() === 'done:1,in_progress:1,todo:1' && text().includes('1 in progress') &&
-  !!document.querySelector('[role="img"][aria-label="1 done, 1 in progress, 1 to do"]'), segments())
+  segments() === 'done:1,in_progress:1' && text().includes('1 in progress') &&
+  !!document.querySelector('[role="img"][aria-label="1 done, 1 in progress, 0 to do"]'), segments())
 check('…as a list grouped by status, in workflow order, by default',
-  groups() === 'To Do,In Progress,Done' && !!group('In Progress')?.textContent?.includes('Hero banner') &&
+  groups() === 'In Progress,Done' && !!group('In Progress')?.textContent?.includes('Hero banner') &&
   !!group('Done')?.textContent?.includes('Fix the footer links') && !column('In Progress') &&
   button('List')?.getAttribute('aria-pressed') === 'true', groups())
 check('…the bar picks the cycle: upcoming, current, then past', !!field('Cycle') && !text().includes('rolls into the next') && !button('Change'))
 await choose('Group by', 'Owner')
-check('…or grouped by owner, each in status order', groups() === 'Amna Khan,Sara Iqbal,No owner' &&
+check('…or grouped by owner, each in status order', groups() === 'Sara Iqbal,No owner' &&
   !!group('Sara Iqbal')?.textContent?.includes('Hero banner'), groups())
 await choose('Group by', 'Epic')
 check('…or by epic', groups().includes('No epic') && groups().split(',').length >= 2, groups())
@@ -68,11 +68,17 @@ check('…or on the board, remembered in this browser', await waitFor(() => !!co
   window.localStorage.getItem('elevance.work.cycle-view') === 'board')
 check('…its issues in the board\'s columns',
   !!column('In Progress')?.textContent?.includes('Hero banner') && !!column('Done')?.textContent?.includes('Fix the footer links'))
-const cards = column('To Do')?.querySelector('[data-cards]')
+check('…sub-tasks within their issues, not as cards', !text().includes('Headline copy'))
+await click(button('Show sub-tasks'))
+check('…opened all at once within them, still not as cards', await waitFor(() => !!document.querySelector('[data-issue="WEB-2"] [data-subtask="WEB-4"]')) &&
+  !document.querySelector('[data-issue="WEB-4"]') && !column('To Do')?.textContent?.includes('Headline copy') &&
+  button('Show sub-tasks')?.getAttribute('aria-pressed') === 'true' && location.search.includes('subtasks=yes'), location.search)
+await click(button('Show sub-tasks'))
+check('…and folded all at once', await waitFor(() => !document.querySelector('[data-subtask]')) && !location.search.includes('subtasks'), location.search)
+const cards = column('In Progress')?.querySelector('[data-cards]')
 check('…each column one container: its heading, its cards (what scrolls), Create at the foot',
-  !!column('To Do')?.textContent?.startsWith('To Do') && !!cards?.querySelector('[data-issue]') &&
-  !cards?.textContent?.includes('Create issue') && !!column('To Do')?.textContent?.endsWith('Create issue'), column('To Do')?.textContent)
-check('…sub-tasks as cards too', !!column('To Do')?.textContent?.includes('Headline copy'))
+  !!column('In Progress')?.textContent?.startsWith('In Progress') && !!cards?.querySelector('[data-issue]') &&
+  !column('To Do')?.querySelector('[data-cards]')?.textContent?.includes('Create issue') && !!column('To Do')?.textContent?.endsWith('Create issue'), column('To Do')?.textContent)
 check('…but not what is outside the cycle', !text().includes('Pricing page') && !text().includes('Launch the new site'))
 check('it reads only the cycle\'s issues',
   captured.selects.some((s) => s.table === 'issues' && JSON.stringify(s.filters).includes('["cycle_id","eq","cy-1"]')))
@@ -96,10 +102,10 @@ check('a card\'s menu moves it to another column', move?.values.status_id === 's
 check('…and it shows there at once', !!column('In Review')?.textContent?.includes('Hero banner'))
 
 failNext('issues.update', { code: '42501', message: 'new row violates row-level security policy for table "issues"' })
-await click(button('Move WEB-4'))
-await click(menuItem('Done'))
+await click(button('Move WEB-3'))
+await click(menuItem('To Do'))
 check('a refused move goes back, and says why',
-  !!column('To Do')?.textContent?.includes('Headline copy') && text().includes("You don't have permission to do that."))
+  !!column('Done')?.textContent?.includes('Fix the footer links') && text().includes("You don't have permission to do that."))
 
 await typeInto('Filter this board', 'footer')
 check('the quick filter narrows the cards', !text().includes('Hero banner') && text().includes('Fix the footer links'))
@@ -110,15 +116,14 @@ const avatars = () => [...[...document.querySelectorAll('.MuiAvatarGroup-root bu
 check('the board filters by person, as Jira: you first, then by name, No owner last; no “Only my issues”',
   avatars() === 'Only Sara Iqbal,Only Amna Khan,Only no owner' && !button('Only my issues'), avatars())
 await click(button('Only Sara Iqbal'))
-check('…your avatar keeps yours', text().includes('Hero banner') && !text().includes('Headline copy') &&
+check('…your avatar keeps yours', text().includes('Hero banner') && !text().includes('Fix the footer links') &&
   button('Only Sara Iqbal')?.getAttribute('aria-pressed') === 'true')
 await click(button('Only no owner'))
-check('…and No owner adds what nobody has', text().includes('Hero banner') && text().includes('Fix the footer links') &&
-  !text().includes('Headline copy'))
+check('…and No owner adds what nobody has', text().includes('Hero banner') && text().includes('Fix the footer links'))
 await click(button('Only Sara Iqbal'))
 await click(button('Only no owner'))
 await choose('Group by', 'Owner')
-check('lanes by owner', text().includes('Sara Iqbal') && text().includes('Amna Khan') && text().includes('No owner'))
+check('lanes by owner', text().includes('Sara Iqbal (1)') && text().includes('No owner (1)') && !text().includes('Amna Khan ('))
 
 // The Filter button: fields on the left, the chosen one's options on the right.
 reset()
@@ -130,7 +135,7 @@ table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
 window.localStorage.removeItem('elevance.work.cycle-view')
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/cycles')
-await waitFor(() => text().includes('Headline copy'))
+await waitFor(() => text().includes('Hero banner'))
 const filterBox = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Filter"]')
 const filterFields = () => [...filterBox()!.querySelectorAll('[aria-label="Fields"] [role="button"]')].map((b) => b.getAttribute('aria-label')).join()
 // An option's words, without an avatar's initials.
@@ -143,7 +148,7 @@ await click(button('Filter'))
 check('Filter opens its fields, the first one’s options beside them', filterFields() === 'Parent,Owner,Assignee,Status,Type,Labels' &&
   choices() === 'No parent,WEB-1 Launch the new site,WEB-2 Hero banner', `${filterFields()} | ${choices()}`)
 await tick('WEB-1 Launch the new site')
-check('an epic keeps its issues and their sub-tasks', rows().split(',').sort().join() === 'WEB-2,WEB-4' && !!filterBox()?.textContent?.includes('2 of 3 issues'), rows())
+check('an epic keeps its issues and their sub-tasks', rows() === 'WEB-2' && !!filterBox()?.textContent?.includes('1 of 2 issues'), rows())
 await click(button('Status', filterBox()!))
 check('every status of the workflow is offered, in order', choices() === 'To Do,In Progress,In Review,Done', choices())
 await tick('In Progress')
@@ -151,14 +156,15 @@ await tick('In Review')
 check('fields narrow each other, a field’s values add up', rows() === 'WEB-2', rows())
 check('the button counts the fields in use, each field its values', !!button('Filter: 2 fields in use') && !!button('Status: 2 chosen', filterBox()!))
 await click(button('Clear Status', filterBox()!))
-check('Clear empties the field in view', rows().split(',').length === 2 && !!button('Filter: 1 field in use'))
+check('Clear empties the field in view', rows() === 'WEB-2' && !!button('Filter: 1 field in use'))
 await click(button('Clear all', filterBox()!))
 check('Clear all empties every one', rows() === every && !!button('Filter'), rows())
 await click(button('Owner', filterBox()!))
 check('owners: you first', choices() === 'No owner,Sara Iqbal (you),Amna Khan', choices())
 await click(button('Assignee', filterBox()!))
 await tick('Sara Iqbal (you)')
-check('Assignee keeps what they are assigned to, not what they own', rows() === 'WEB-4', rows())
+check('Assignee keeps what they are assigned to: a sub-task, opened in its issue', rows() === 'WEB-2' &&
+  !!document.querySelector('[data-subtask="WEB-4"]'), rows())
 await click(button('Clear all', filterBox()!))
 await click(button('Labels', filterBox()!))
 await tick('frontend')
@@ -211,17 +217,17 @@ check('…the parent still named, though nothing here is under it', await waitFo
 
 // Assigned to someone else's issue: found by both people, in its owner's lane alone.
 reset()
-table('issues').find((i) => i.id === 'i-web-4')!.coassignee_ids = ['p-sara']
+Object.assign(table('issues').find((i) => i.id === 'i-web-5')!, { place: 'cycle', cycle_id: 'cy-1', assignee_id: 'p-amna', coassignee_ids: ['p-sara'] })
 window.localStorage.removeItem('elevance.work.cycle-view')
 signInAs(PEOPLE.member)
 await mountApp('/projects/WEB/cycles')
-await waitFor(() => text().includes('Headline copy'))
+await waitFor(() => text().includes('Fix the footer links'))
 await click(button('Only Sara Iqbal'))
 check('a person’s avatar keeps what they own and what they’re assigned to', await waitFor(() => !text().includes('Fix the footer links')) &&
-  text().includes('Hero banner') && text().includes('Headline copy'))
+  text().includes('Hero banner') && text().includes('Pricing page'))
 await choose('Group by', 'Owner')
-check('…grouped by owner alone', groups() === 'Amna Khan,Sara Iqbal' && !!group('Amna Khan')?.textContent?.includes('Headline copy') &&
-  !group('Sara Iqbal')?.textContent?.includes('Headline copy'), groups())
+check('…grouped by owner alone', groups() === 'Amna Khan,Sara Iqbal' && !!group('Amna Khan')?.textContent?.includes('Pricing page') &&
+  !group('Sara Iqbal')?.textContent?.includes('Pricing page'), groups())
 check('…a row naming both', !!group('Amna Khan')?.querySelector('[aria-label="Owner: Amna Khan. Assignees: Sara Iqbal"]'))
 field('Group by')?.querySelector('[role="combobox"]')?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
 await waitFor(() => options().length > 0)
@@ -292,6 +298,66 @@ statusCombo?.querySelector('[role="combobox"]')?.dispatchEvent(new window.MouseE
 check('…the issue view too: where it is, and where it may go', await waitFor(() =>
   [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent).join() === 'In Progress,In Review'),
   [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent).join())
+
+// ---------------- sub-tasks within their issue ----------------
+reset()
+const subtask = (id: string, number: number, title: string, extra: object) => table('issues').push({ ...table('issues').find((i) => i.id === 'i-web-4')!,
+  id, number, key: `WEB-${number}`, title, rank: number * 1024, ...extra })
+// One finished in an earlier cycle; an open one here whose issue was finished
+// in an earlier cycle; and a finished one whose issue isn't here either.
+subtask('i-web-20', 20, 'Pick the photo', { cycle_id: 'cy-0', status_id: 'st-web-done', resolved_at: '2026-10-05T10:00:00Z' })
+subtask('i-web-21', 21, 'Price table', { parent_id: 'i-web-5' })
+Object.assign(table('issues').find((i) => i.id === 'i-web-5')!, { place: 'cycle', cycle_id: 'cy-0', status_id: 'st-web-done', resolved_at: '2026-10-05T10:00:00Z' })
+subtask('i-web-22', 22, 'Form copy', { parent_id: 'i-web-6', status_id: 'st-web-done', resolved_at: '2026-10-16T10:00:00Z' })
+window.localStorage.removeItem('elevance.work.cycle-view')
+signInAs(PEOPLE.member)
+await mountApp('/projects/WEB/cycles')
+const nested = () => [...document.querySelectorAll('[data-subtask]')].map((r) => r.getAttribute('data-subtask')).join()
+const count = () => document.querySelector('[data-subtask-count]')?.textContent
+const expander = () => document.querySelector<HTMLElement>('button[aria-label^="Sub-tasks of WEB-2"]')
+check('a row says how many of its sub-tasks are done, those finished elsewhere too', await waitFor(() => count() === '1/2') &&
+  expander()?.getAttribute('aria-label') === 'Sub-tasks of WEB-2: 1 of 2 done' && nested() === '', count())
+check('…never listed itself: an open one whose issue isn’t here brings it', await waitFor(() => rows() === 'WEB-2,WEB-3,WEB-5'), rows())
+check('…which the cycle’s progress leaves out', text().includes('1 of 2 done'))
+await click(button('Show sub-tasks'))
+check('the toggle opens them all', await waitFor(() => nested() === 'WEB-4,WEB-20,WEB-21') && rows() === 'WEB-2,WEB-3,WEB-5', `${rows()} | ${nested()}`)
+await click(expander())
+check('…one can still be folded', nested() === 'WEB-21', nested())
+await click(button('Show sub-tasks'))
+check('…and it folds them all', await waitFor(() => nested() === ''), nested())
+await click(expander())
+check('…opened, they’re under it', nested() === 'WEB-4,WEB-20' && expander()?.getAttribute('aria-expanded') === 'true' && !location.search.includes('issue='), nested())
+await click(expander())
+check('…and fold away', nested() === '')
+
+// By hand or not: a fresh page, where nothing was opened or folded.
+await mountApp('/projects/WEB/cycles?people=p-amna')
+check('a filter a sub-task passes keeps its issue, opened', await waitFor(() => nested() === 'WEB-4,WEB-20,WEB-21') && rows() === 'WEB-2,WEB-5', `${rows()} | ${nested()}`)
+await click(button('Only Amna Khan'))
+check('…folded again without it', await waitFor(() => nested() === '' && rows() === 'WEB-2,WEB-3,WEB-5'), `${rows()} | ${nested()}`)
+await click(button('Board'))
+await waitFor(() => !!column('In Progress'))
+check('a card has them at its foot', !!column('In Progress')?.querySelector('[data-issue="WEB-2"]')?.contains(expander()) && count() === '1/2')
+await click(expander())
+await click(button('Status of WEB-4: To Do'))
+await click(menuItem('Done'))
+check('a sub-task’s status is changed there', lastUpdate('issues')?.values.status_id === 'st-web-done' &&
+  JSON.stringify(lastUpdate('issues')?.filters) === '[["id","eq","i-web-4"]]' &&
+  await waitFor(() => count() === '2/2') && !location.search.includes('issue='), JSON.stringify(lastUpdate('issues')))
+failNext('issues.update', { code: '42501', message: 'new row violates row-level security policy for table "issues"' })
+await click(button('Status of WEB-20: Done'))
+await click(menuItem('To Do'))
+check('…a refused change goes back, and says why', await waitFor(() => text().includes("You don't have permission to do that.")) && count() === '2/2')
+await click(document.querySelector('[data-subtask="WEB-4"]'))
+check('a click on one opens it, not its parent', await waitFor(() => location.search.includes('issue=WEB-4')), location.search)
+await settleLazy()
+
+reset()
+signInAs(PEOPLE.viewer)
+await mountApp('/projects/WEB/cycles?view=board')
+await waitFor(() => !!expander())
+await click(expander())
+check('a viewer sees them, with no status to change', nested() === 'WEB-4' && !document.querySelector('button[aria-label^="Status of"]'))
 
 // ---------------- the Board ----------------
 reset()

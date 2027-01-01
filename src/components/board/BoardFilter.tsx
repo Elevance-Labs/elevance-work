@@ -58,10 +58,12 @@ function Count({ value, inverse }: { value: number; inverse?: boolean }) {
   )
 }
 
-export default function BoardFilter({ issues, shown, statuses, find, value, onChange }: {
+export default function BoardFilter({ issues, shown, total = issues.length, statuses, find, value, onChange }: {
   // Everything on the page, and how much of it every filter leaves.
   issues: Issue[]
   shown: number
+  // Of how many, when not every issue is listed on its own (sub-tasks within a card).
+  total?: number
   // Those to offer; none where nothing has a status, so the field isn't there.
   statuses: ProjectStatus[]
   find: FindIssue
@@ -231,7 +233,7 @@ export default function BoardFilter({ issues, shown, statuses, find, value, onCh
                 Clear
               </Button>
             )}
-            <Typography variant="caption" role="status" sx={{ color: 'text.secondary' }}>{shown} of {issues.length} issues</Typography>
+            <Typography variant="caption" role="status" sx={{ color: 'text.secondary' }}>{shown} of {total} issues</Typography>
           </Stack>
         </Box>
       </Popover>

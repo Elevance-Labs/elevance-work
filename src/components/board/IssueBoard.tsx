@@ -6,8 +6,10 @@
 // sends it elsewhere (back to the worklog, the board, a cycle). As a list
 // (a cycle's default), the same issues are grouped by status in workflow
 // order, or by owner or epic, with the same menus. Its filters and grouping
-// are in the address (lib/boardFilter).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+// are in the address (lib/boardFilter). Sub-tasks are never cards: they're
+// within their parent's (./Subtasks), opened one by one or all at once; an
+// open one brings its parent here if it isn't, so no work goes missing.
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   DndContext,
@@ -27,6 +29,7 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Alert, Box, ButtonBase, Chip, IconButton, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, alpha, type Theme } from '@mui/material'
+import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined'
 import AddIcon from '@mui/icons-material/Add'
 import ViewKanbanOutlinedIcon from '@mui/icons-material/ViewKanbanOutlined'
 import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined'
@@ -38,7 +41,8 @@ import { ISSUE_COLUMNS, byRank, peopleOn, rankForIndex, sumPoints } from '../../
 import { NO_VALUE } from '../../lib/filters'
 import { boardColumns, placeKey, placePatch, placeTargets, statusForColumn, type ColumnWithStatuses } from '../../lib/cycles'
 import { canMove } from '../../lib/workflow'
-import { boardViewFromParams, boardViewToParams, viewMatcher, type BoardGroup, type BoardView, type BoardFilter as BoardFields } from '../../lib/boardFilter'
+import { boardViewFromParams, boardViewToParams, isNarrowed, viewMatcher, type BoardGroup, type BoardView, type BoardFilter as BoardFields } from '../../lib/boardFilter'
+import { fetchByIds } from '../../lib/paging'
 import { featureOn } from '../../lib/projectFeatures'
 import type { Cycle, DevLink, Issue } from '../../lib/types'
 import { useWorkspace } from '../../workspace/WorkspaceProvider'
@@ -58,6 +62,7 @@ import { useUnplanning } from '../issue/unplanning'
 import { useProject } from '../../pages/project/projectContext'
 import BoardFilter from './BoardFilter'
 import ProjectFilters from './ProjectFilters'
+import { CardSubtasks, SubtaskRows, SubtaskToggle, type SubtasksOf } from './Subtasks'
 import { usePulls } from './usePulls'
 
 // The Board: done issues stay on it this long after they're resolved.
@@ -132,6 +137,7 @@ function Column({
   column,
   issues,
   movesFor,
+  subtasksFor,
   pulls,
   editable,
   inLane,
@@ -141,6 +147,7 @@ function Column({
   column: ColumnWithStatuses
   issues: Issue[]
   movesFor: (i: Issue) => MoveGroup[]
+  subtasksFor: (i: Issue) => SubtasksOf | null
   pulls: Map<string, DevLink>
   editable: boolean
   inLane: boolean
@@ -162,7 +169,11 @@ function Column({
       <Box data-cards sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 1, pt: inLane ? 1 : 0, '& > *': { flexShrink: 0 },
         ...(!inLane && { flexGrow: 1, [FILLS_SCREEN]: { minHeight: 0, overflowY: 'auto' } }) }}>
         <SortableContext id={id} items={issues.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-          {issues.map((i) => <BoardCard key={i.id} issue={i} moves={movesFor(i)} draggable={editable} pull={pulls.get(i.id)} />)}
+          {issues.map((i) => {
+            const subtasks = subtasksFor(i)
+            return <BoardCard key={i.id} issue={i} moves={movesFor(i)} draggable={editable} pull={pulls.get(i.id)}
+              below={subtasks && <CardSubtasks {...subtasks} />} />
+          })}
         </SortableContext>
       </Box>
       {/* At the column's foot, always in reach: the cards scroll above it. */}
@@ -190,7 +201,8 @@ export default function IssueBoard({
   onLayout?: (layout: BoardLayout) => void
   header?: ReactNode
   emptyText: string
-  // Told what the board holds, whenever that changes (the cycle's progress).
+  // Told what the board holds, whenever that changes (the cycle's progress),
+  // sub-tasks counting as part of their parents.
   onIssues?: (issues: Issue[]) => void
 }) {
   const me = useMe()
@@ -204,11 +216,13 @@ export default function IssueBoard({
   const cycle = 'cycle' in scope ? scope.cycle : null
   const cycleId = cycle?.id ?? null
   const [issues, setIssues] = useState<Issue[] | null>(null)
+  // Sub-tasks of what's here that aren't: done long ago, or in an earlier cycle.
+  const [elsewhere, setElsewhere] = useState<Issue[]>([])
   const [epics, setEpics] = useState<Issue[]>([])
   const [error, setError] = useState<string | null>(null)
   const [params, changeAddress] = useAddress()
   const asked = useMemo(() => boardViewFromParams(params), [params])
-  const { people, flagged: onlyFlagged, group: groupBy, fields } = asked
+  const { people, flagged: onlyFlagged, group: groupBy, subtasks: showSubtasks, fields } = asked
   const setView = (patch: (v: BoardView) => Partial<BoardView>, saved?: string) => changeAddress((now) => {
     const view = boardViewFromParams(now)
     const base = saved === undefined ? now : withParam(now, 'saved', saved)
@@ -220,7 +234,10 @@ export default function IssueBoard({
   const [text, setText] = useDraft(asked.text, (v) => setView(() => ({ text: v })))
   const openSaved = (id: string | null, to?: BoardFields) => setView(() => (to ? { fields: to } : {}), id ?? '')
   const [dragging, setDragging] = useState<Issue | null>(null)
-  const pulls = usePulls(issues, featureOn(project, 'development'))
+  // Whose sub-tasks were opened or folded by hand, since all were.
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
+  const everything = useMemo(() => issues && [...issues, ...elsewhere], [issues, elsewhere])
+  const pulls = usePulls(everything, featureOn(project, 'development'))
 
   const columns = useMemo(() => boardColumns(meta?.columns ?? [], statuses), [meta, statuses])
   const columnOf = useMemo(() => {
@@ -244,12 +261,26 @@ export default function IssueBoard({
     const { data, error: e } = await q.order('rank')
     if (e) return setError(errorMessage(e))
     const rows = (data ?? []) as unknown as Issue[]
-    setIssues(rows.filter((i) => typeById(i.type_id)?.level !== 'epic'))
+    const levelOf = (i: Issue) => typeById(i.type_id)?.level
+    const own = rows.filter((i) => levelOf(i) !== 'epic')
+    const here = new Set(own.map((i) => i.id))
+    // Open sub-tasks whose parent isn't here (done long ago, or in an earlier
+    // cycle): it's shown too, to hold them. Waited for, so it doesn't flicker.
+    const held = new Set(own.flatMap((i) => (levelOf(i) === 'subtask' && !i.resolved_at && i.parent_id && !here.has(i.parent_id) ? [i.parent_id] : [])))
+    if (!held.size) setIssues(own)
+    let shown = own
     const epicIds = [...new Set([...rows.map((i) => i.parent_id), ...(parentsAsked.current ?? [])].filter((x): x is string => !!x && x !== NO_VALUE))]
     if (epicIds.length) {
       const { data: parents } = await supabase.from('issues').select(ISSUE_COLUMNS).in('id', epicIds)
-      setEpics((parents ?? []) as unknown as Issue[])
+      const above = (parents ?? []) as unknown as Issue[]
+      setEpics(above)
+      shown = [...own, ...above.filter((p) => held.has(p.id))]
     } else setEpics([])
+    if (held.size) setIssues(shown)
+    // All of a card's sub-tasks count, not only those read with it. An extra: without it, those do.
+    const { data: subtasks } = await fetchByIds<Issue>(shown.filter((i) => levelOf(i) === 'standard').map((i) => i.id), (ids, from, to) =>
+      supabase.from('issues').select(ISSUE_COLUMNS).in('parent_id', ids).order('id').range(from, to))
+    if (subtasks) setElsewhere(subtasks.filter((i) => !here.has(i.id)))
   }, [project.id, cycleId, typeById])
 
   useEffect(() => {
@@ -263,9 +294,17 @@ export default function IssueBoard({
     if (unread) load()
     // Once per choice: one you can't see stays unread.
   }, [unread, parentKey, load])
+  const isSubtask = useCallback((i: Issue) => typeById(i.type_id)?.level === 'subtask', [typeById])
+  const cards = useMemo(() => issues && issues.filter((i) => !isSubtask(i)), [issues, isSubtask])
+  const subtasksOf = useMemo(() => {
+    const m = new Map<string, Issue[]>()
+    for (const i of [...(everything ?? [])].sort(byRank)) if (i.parent_id && isSubtask(i)) m.set(i.parent_id, [...(m.get(i.parent_id) ?? []), i])
+    return m
+  }, [everything, isSubtask])
   useEffect(() => {
-    if (issues) onIssues?.(issues)
-  }, [issues, onIssues])
+    // Not a parent that is only here for its sub-tasks.
+    if (cards) onIssues?.(cards.filter((i) => !cycleId || i.cycle_id === cycleId))
+  }, [cards, cycleId, onIssues])
 
   // Other people's moves arrive live (RLS still decides what's sent).
   const reloadSoon = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -293,16 +332,14 @@ export default function IssueBoard({
   const known = useMemo(() => new Map([...epics, ...(issues ?? [])].map((i) => [i.id, i])), [epics, issues])
   const find = useCallback((id: string) => known.get(id), [known])
 
-  const visible = useMemo(() => (issues ?? []).filter(viewMatcher({ ...asked, text }, find, meta?.fields ?? [])).sort(byRank),
-    [issues, asked, text, find, meta])
+  // A card also stays for a sub-task within it that passes the filters.
+  const matches = useMemo(() => viewMatcher({ ...asked, text }, find, meta?.fields ?? []), [asked, text, find, meta])
+  const visible = useMemo(() => (cards ?? []).filter((i) => matches(i) || !!subtasksOf.get(i.id)?.some(matches)).sort(byRank),
+    [cards, matches, subtasksOf])
 
   const epicOf = (i: Issue) => {
     if (!i.parent_id) return null
-    const parent = find(i.parent_id)
-    if (!parent) return null
-    if (typeById(parent.type_id)?.level === 'epic') return parent
-    // A sub-task's epic is its parent's.
-    return epics.find((e) => e.id === parent.parent_id) ?? null
+    return find(i.parent_id) ?? null
   }
 
   const lanes: Lane[] = useMemo(() => {
@@ -324,16 +361,20 @@ export default function IssueBoard({
 
   async function save(issue: Issue, patch: Partial<Issue>) {
     const before = issues
+    const beforeElsewhere = elsewhere
     // A new status starts its age again (issues_guard).
     const shown = { ...patch,
       ...(patch.status_id && patch.status_id !== issue.status_id && { status_since: nowIso() }),
       // Made the owner, an assignee stops being one.
       ...(patch.assignee_id && { coassignee_ids: issue.coassignee_ids.filter((id) => id !== patch.assignee_id) }) }
-    setIssues((rows) => rows && rows.map((r) => (r.id === issue.id ? { ...r, ...shown } : r)))
+    const patched = (rows: Issue[]) => rows.map((r) => (r.id === issue.id ? { ...r, ...shown } : r))
+    setIssues((rows) => rows && patched(rows))
+    setElsewhere(patched)
     setError(null)
     const { error: e } = await supabase.from('issues').update(patch).eq('id', issue.id)
     if (e) {
       setIssues(before)
+      setElsewhere(beforeElsewhere)
       setError(errorMessage(e))
     }
   }
@@ -402,7 +443,7 @@ export default function IssueBoard({
     }
     groups.push(flags.group(i))
     const level = typeById(i.type_id)?.level
-    if (plans && level !== 'subtask' && meta) {
+    if (plans && meta) {
       groups.push({
         title: 'Send to',
         options: placeTargets(project, meta.cycles, level)
@@ -412,6 +453,18 @@ export default function IssueBoard({
       })
     }
     return groups
+  }
+
+  const subtasksFor = (i: Issue): SubtasksOf | null => {
+    const subtasks = subtasksOf.get(i.id)
+    if (!subtasks) return null
+    // Here only for a sub-task of its own: opened, to show why.
+    const open = opened[i.id] ?? (showSubtasks || (isNarrowed({ ...asked, text }) && !matches(i)))
+    return {
+      parent: i, subtasks, open, pulls, may,
+      onToggle: () => setOpened((now) => ({ ...now, [i.id]: !open })),
+      onStatus: editable ? (s, statusId) => save(s, { status_id: statusId }) : undefined,
+    }
   }
 
   function onDragStart(e: DragStartEvent) {
@@ -448,17 +501,17 @@ export default function IssueBoard({
     if (column) move(issue, column, index, lane)
   }
 
-  if (!issues || !meta) return <Loading />
+  if (!issues || !everything || !cards || !meta) return <Loading />
 
-  const offBoard = layout === 'board' ? issues.filter((i) => !columnOf.has(i.status_id)) : []
+  const offBoard = layout === 'board' ? cards.filter((i) => !columnOf.has(i.status_id)) : []
   // Everyone with work here, you (when you can take some), and whoever it's filtered to.
-  const onIt = [...new Set([...(editable ? [me.id] : []), ...issues.flatMap(peopleOn), ...people])]
+  const onIt = [...new Set([...(editable ? [me.id] : []), ...everything.flatMap(peopleOn), ...people])]
   const columnsTemplate = `repeat(${columns.length}, ${COLUMN_WIDTH})`
   const columnsWidth = `calc(${columns.length} * ${COLUMN_WIDTH} + ${(columns.length - 1) * 12}px)`
   const createIn = columns.find((c) => c.statuses.length)
   const columnFor = (lane: Lane, c: ColumnWithStatuses) => (
     <Column key={c.id} lane={lane.key} column={c} issues={inColumn(lane.issues, c.id)}
-      movesFor={movesFor} pulls={pulls} editable={editable} inLane={groupBy !== 'none'}
+      movesFor={movesFor} subtasksFor={subtasksFor} pulls={pulls} editable={editable} inLane={groupBy !== 'none'}
       onCreate={editable && c.id === createIn?.id && groupBy === 'none' && (!cycle || cycle.state !== 'past')
         ? () => openCreate({ projectId: project.id, place: cycle ? 'cycle' : 'board', cycleId, statusId: c.statuses[0].id })
         : undefined} />
@@ -484,14 +537,25 @@ export default function IssueBoard({
         <TextField placeholder="Filter this board" value={text} onChange={(e) => setText(e.target.value)}
           slotProps={{ htmlInput: { 'aria-label': 'Filter this board' } }} sx={{ width: { xs: '100%', sm: 200 }, bgcolor: 'background.paper' }} />
         <PeopleFilter ids={onIt} value={people} onChange={(ids) => setView(() => ({ people: ids }))} />
-        <BoardFilter issues={issues} shown={visible.length} statuses={statuses} find={find} value={fields}
+        <BoardFilter issues={everything} shown={visible.length} total={cards.length} statuses={statuses} find={find} value={fields}
           onChange={(next) => setView((v) => ({ fields: next(v.fields) }))} />
         <ProjectFilters value={fields} savedId={params.get('saved')} onOpen={openSaved} />
-        {(onlyFlagged || issues.some((i) => i.flag_reason)) && (
+        {(onlyFlagged || everything.some((i) => i.flag_reason)) && (
           <Chip label="Flagged" clickable color={onlyFlagged ? 'primary' : 'default'} variant={onlyFlagged ? 'filled' : 'outlined'}
             aria-pressed={onlyFlagged} onClick={() => setView((v) => ({ flagged: !v.flagged }))} />
         )}
         <Box sx={{ flexGrow: 1 }} />
+        {(showSubtasks || subtasksOf.size > 0) && (
+          <Tooltip title={showSubtasks ? 'Fold all sub-tasks' : 'Open all sub-tasks'}>
+            <ToggleButton size="small" value="subtasks" aria-label="Show sub-tasks" selected={showSubtasks}
+              onChange={() => {
+                setOpened({})
+                setView((v) => ({ subtasks: !v.subtasks }))
+              }}>
+              <AccountTreeOutlinedIcon fontSize="small" />
+            </ToggleButton>
+          </Tooltip>
+        )}
         {onLayout && (
           <ToggleButtonGroup exclusive size="small" value={layout} aria-label="Show as"
             onChange={(_, v: BoardLayout | null) => v && onLayout(v)}>
@@ -513,10 +577,10 @@ export default function IssueBoard({
           {can.manageProject(role) && <> Put {offBoard.length === 1 ? 'it' : 'them'} in a column in <Link to={`/projects/${project.key}/settings?tab=board`}>Settings</Link>.</>}
         </Alert>
       )}
-      {!issues.length && (
+      {!cards.length && (
         <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>{emptyText}</Typography>
       )}
-      {issues.length > 0 && !visible.length && (
+      {cards.length > 0 && !visible.length && (
         <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>Nothing matches these filters.</Typography>
       )}
       {layout === 'list' ? (
@@ -538,7 +602,16 @@ export default function IssueBoard({
                   </Tooltip>
                 )}
               </Stack>
-              {g.rows.map((i) => <WorklogRow key={i.id} issue={i} moves={movesFor(i)} draggable={false} extra={<PullMark pull={pulls.get(i.id)} size={18} />} />)}
+              {g.rows.map((i) => {
+                const subtasks = subtasksFor(i)
+                return (
+                  <Fragment key={i.id}>
+                    <WorklogRow issue={i} moves={movesFor(i)} draggable={false}
+                      extra={<>{subtasks && <SubtaskToggle {...subtasks} />}<PullMark pull={pulls.get(i.id)} size={18} /></>} />
+                    {subtasks && <SubtaskRows {...subtasks} />}
+                  </Fragment>
+                )
+              })}
             </Paper>
           ))}
         </Stack>

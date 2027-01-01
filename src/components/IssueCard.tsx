@@ -77,13 +77,15 @@ function onControl(e: MouseEvent) {
   return !!hit && hit !== e.currentTarget
 }
 
-export function BoardCard({ issue, moves, draggable = true, overlay, pull }: {
+export function BoardCard({ issue, moves, draggable = true, overlay, pull, below }: {
   issue: Issue
   moves: MoveGroup[]
   draggable?: boolean
   overlay?: boolean
   // Its pull request on GitHub, if it has one (lib/devLinks leadingPull).
   pull?: DevLink | null
+  // At its foot: its sub-tasks (board/Subtasks).
+  below?: ReactNode
 }) {
   const { typeById, statusById } = useWorkspace()
   const href = useIssueHref()
@@ -140,6 +142,7 @@ export function BoardCard({ issue, moves, draggable = true, overlay, pull }: {
         <PriorityIcon priority={issue.priority} size={18} />
         <IssuePeople issue={issue} />
       </Stack>
+      {below}
     </Paper>
   )
 }

@@ -133,6 +133,7 @@ export interface BoardView {
   people: string[] // owners or assignees, 'none' for no owner
   flagged: boolean
   group: BoardGroup
+  subtasks: boolean // every card's opened
   fields: BoardFilter
 }
 
@@ -170,6 +171,7 @@ export function boardViewFromParams(params: URLSearchParams): BoardView {
     people: splitList(params.get('people') ?? ''),
     flagged: params.get('flagged') === 'yes',
     group: group === 'owner' || group === 'epic' ? group : 'none',
+    subtasks: params.get('subtasks') === 'yes',
     fields,
   }
 }
@@ -182,6 +184,7 @@ export function boardViewToParams(view: BoardView, base = new URLSearchParams())
   set('people', joinList(view.people))
   set('flagged', view.flagged ? 'yes' : '')
   set('group', view.group === 'none' ? '' : view.group)
+  set('subtasks', view.subtasks ? 'yes' : '')
   for (const key of fieldKeysIn(base)) next.delete(key)
   for (const [key, values] of Object.entries(view.fields)) set(key, joinList(values ?? []))
   return next

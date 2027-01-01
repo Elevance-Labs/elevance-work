@@ -4,6 +4,7 @@
 import { Link } from 'react-router-dom'
 import { Box, Chip, Stack, Tooltip, Typography, type SxProps, type Theme } from '@mui/material'
 import FlagIcon from '@mui/icons-material/Flag'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import KeyboardDoubleArrowDownIcon from '@mui/icons-material/KeyboardDoubleArrowDown'
@@ -64,12 +65,13 @@ const lozenge = {
   verticalAlign: 'middle',
 } as const
 
-export function StatusLozenge({ status, sx }: { status: ProjectStatus | undefined; sx?: SxProps<Theme> }) {
+/** `menu`: with an arrow, in a button that changes it. */
+export function StatusLozenge({ status, sx, menu }: { status: ProjectStatus | undefined; sx?: SxProps<Theme>; menu?: boolean }) {
   const category = status?.category ?? 'todo'
   return (
     <Tooltip title={CATEGORY_LABELS[category]}>
       <Box component="span" sx={[LOZENGE[category], lozenge, ...(Array.isArray(sx) ? sx : [sx])]}>
-        {status?.name ?? '—'}
+        {status?.name ?? '—'}{menu && <ExpandMoreIcon sx={{ fontSize: 16, ml: 0.25, mr: -0.5, verticalAlign: 'text-bottom' }} />}
       </Box>
     </Tooltip>
   )

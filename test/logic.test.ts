@@ -829,7 +829,7 @@ check('the last thing done to an issue, in words',
   check('any value of a field, every field in use', keeps({ owner: ['a', 'b'], parent: ['ep'], status: ['todo'] }) === 'sub')
   check('…counted by field, not by value', boardFilterCount({ owner: ['a', 'b'], status: ['todo'], labels: [] }) === 2 && boardFilterCount({}) === 0)
   check('a field offers what the issues have, and what is ticked', boardFilterValues(fieldOf('owner'), all, ['gone'], find).sort().join() === '__none,a,b,gone')
-  const view = { text: 'a, b', people: ['p1', 'none'], flagged: true, group: 'epic' as const, fields: { owner: ['__none', 'p2'], labels: ['ui, web', 'x'] } }
+  const view = { text: 'a, b', people: ['p1', 'none'], flagged: true, group: 'epic' as const, subtasks: true, fields: { owner: ['__none', 'p2'], labels: ['ui, web', 'x'] } }
   const address = boardViewToParams(view, new URLSearchParams('cycle=2&issue=WEB-1&status=old')).toString()
   check('the board’s view goes through its address and back, a label’s comma too',
     JSON.stringify(boardViewFromParams(new URLSearchParams(address))) === JSON.stringify(view), address)
