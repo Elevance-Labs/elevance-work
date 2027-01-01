@@ -31,7 +31,7 @@ import AddLinkIcon from '@mui/icons-material/AddLink'
 import AttachFileIcon from '@mui/icons-material/AttachFile'
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined'
 import CheckIcon from '@mui/icons-material/Check'
-import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
+import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined'
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
 import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
@@ -83,6 +83,7 @@ import History from './History'
 import WaitingStatus from './WaitingStatus'
 import MoveDialog from './MoveDialog'
 import ReleaseField from './ReleaseField'
+import { useClosing } from './closing'
 import { useUnplanning } from './unplanning'
 import { Children, Links, type LinkedIssue } from './Relations'
 import WebLinks from './WebLinks'
@@ -236,6 +237,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     reload()
   }, [reload])
 
+  const closing = useClosing(() => data?.children ?? [], reload)
   const issue = data?.issue
   // Having looked at an issue is what reading its notifications means.
   const { markIssueRead } = useNotifications()
@@ -312,7 +314,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     editable && { key: 'attach', label: 'Attach', icon: <AttachFileIcon />, htmlFor: attachInputId },
     editable && { key: 'web', label: 'Add link', icon: <LanguageIcon />, onClick: reveal('web') },
     can.addDocs(role) && { key: 'docs', label: 'Add doc', icon: <DescriptionOutlinedIcon />, onClick: reveal('docs') },
-    todoCount === 0 && { key: 'todos', label: 'Add todo', icon: <ChecklistOutlinedIcon />, onClick: reveal('todos') },
+    todoCount === 0 && { key: 'todos', label: 'Add todo', icon: <CheckCircleOutlinedIcon />, onClick: reveal('todos') },
   ] as (QuickButton | false)[]).filter((q): q is QuickButton => !!q && !show(q.key))
   const statuses = statusesOf(issue.project_id)
   const fields = meta ? fieldsFor(meta.fields, issue.type_id) : []
@@ -357,6 +359,9 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
     })
     return null
   }
+
+  // Closing it first clears what's in the way.
+  const changeStatus = (id: string) => closing.ask([issue], id, () => save({ status_id: id }))
 
   // The epic (or a sub-task's parent) is changed from the breadcrumb.
   async function changeParent(p: Issue | null) {
@@ -708,11 +713,11 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
 
   const statusField = waitsIn(issue.place) ? (
     <WaitingStatus issue={issue} level={level} statuses={statuses} plans={can.planIssues(role)} childIssues={data.children}
-      plannable={featureOn(project, 'board') || featureOn(project, 'cycles')} onChange={(id) => save({ status_id: id })} />
+      plannable={featureOn(project, 'board') || featureOn(project, 'cycles')} onChange={changeStatus} />
   ) : (
     // Only the moves the workflow allows from where it is.
     <StatusSelect value={issue.status_id} statuses={allowedStatuses(project, meta?.transitions ?? [], statuses, issue.status_id)}
-      disabled={!editable} onChange={(id) => save({ status_id: id })} />
+      disabled={!editable} onChange={changeStatus} />
   )
 
   const statusBlock = (
@@ -992,6 +997,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
         {flagDialog}
         {moveDialog}
         {unplanning.dialog}
+        {closing.dialog}
       </Box>
     )
   }
@@ -1032,6 +1038,7 @@ export default function IssueView({ issueKey, onClose, panel = false, viewMode, 
       {flagDialog}
       {moveDialog}
       {unplanning.dialog}
+      {closing.dialog}
     </Box>
   )
 }

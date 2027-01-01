@@ -309,7 +309,7 @@ await settle()
 check('the summary is edited in place', lastUpdate('issues')?.values.title === 'Hero banner, take two', JSON.stringify(lastUpdate('issues')))
 
 failNext('issues.update', { code: '23514', message: 'That status is not part of this project.' })
-await choose('Status', 'Done', dialog()!)
+await choose('Status', 'In Progress', dialog()!)
 check('a refused change says why', dialog()?.textContent?.includes('That status is not part of this project.'))
 
 // Watching

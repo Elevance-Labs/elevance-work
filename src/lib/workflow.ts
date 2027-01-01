@@ -15,6 +15,12 @@ export function allowedStatuses(project: Restricts, moves: StatusTransition[], s
   return statuses.filter((s) => canMove(project, moves, from, s.id))
 }
 
+/** What has to happen before an issue is closed (issues_guard refuses it until then), in words; null when nothing does. */
+export function closingNeeds(flagged: boolean, openSubtasks: number) {
+  const needs = [flagged && 'remove its flag', openSubtasks > 0 && `close its open sub-task${openSubtasks === 1 ? '' : 's'}`].filter(Boolean)
+  return needs.length ? needs.join(' and ') : null
+}
+
 /** A move's key in the builder: `from>to`. */
 export const moveKey = (from: string, to: string) => `${from}>${to}`
 

@@ -923,6 +923,20 @@ class Query implements PromiseLike<Result> {
     return lacks ? { code: '23514', message: 'An issue on the Board or in a cycle needs an owner.' } : null
   }
 
+  /** issues_guard: nothing flagged, or with open sub-tasks, is closed. */
+  private closingRefused(input: Row[]): PgError | null {
+    if (this.op !== 'update' || categoryOf(input[0].status_id) !== 'done') return null
+    for (const r of rowsIn('issues').filter(this.matches).filter((x) => categoryOf(x.status_id) !== 'done')) {
+      const open = rowsIn('issues').filter((c) => c.parent_id === r.id && c.type_id === TYPES.subtask.id && categoryOf(c.status_id) !== 'done')
+      const needs = [
+        ...({ ...r, ...input[0] } as Row).flag_reason ? ['remove its flag'] : [],
+        ...open.length ? [`close its open sub-tasks (${open.map((c) => c.key).join(', ')})`] : [],
+      ]
+      if (needs.length) return { code: '23514', message: `${r.key} can't be closed yet: ${needs.join(' and ')}.` }
+    }
+    return null
+  }
+
   select(columns = '*', opts?: { count?: 'exact'; head?: boolean }) {
     this.columns = columns
     this.returning = true
@@ -982,7 +996,7 @@ class Query implements PromiseLike<Result> {
     if (this.op === 'insert') captured.inserts.push({ table: this.name, rows: input })
     if (this.op === 'update') captured.updates.push({ table: this.name, values: input[0], filters: this.filters })
     if (this.op === 'delete') captured.deletes.push({ table: this.name, filters: this.filters })
-    const error = takeFailure(key) ?? (this.name === 'issues' ? this.ownerRefused(input) : this.name === 'comments' ? this.lockedComment() : null)
+    const error = takeFailure(key) ?? (this.name === 'issues' ? this.ownerRefused(input) ?? this.closingRefused(input) : this.name === 'comments' ? this.lockedComment() : null)
     if (error) return { data: null, error }
 
     let rows: Row[]

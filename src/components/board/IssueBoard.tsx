@@ -56,6 +56,7 @@ import { StatusLozenge } from '../IssueBits'
 import PeopleFilter from '../PeopleFilter'
 import { useDraft } from '../issuelist/useDraft'
 import { useAddress, withParam } from '../useAddress'
+import { useClosing } from '../issue/closing'
 import { useFlagMenu } from '../issue/flagging'
 import { useOwning } from '../issue/owning'
 import { useUnplanning } from '../issue/unplanning'
@@ -360,21 +361,22 @@ export default function IssueBoard({
   const inColumn = (rows: Issue[], columnId: string) => rows.filter((i) => columnOf.get(i.status_id) === columnId)
 
   async function save(issue: Issue, patch: Partial<Issue>) {
-    const before = issues
-    const beforeElsewhere = elsewhere
     // A new status starts its age again (issues_guard).
     const shown = { ...patch,
       ...(patch.status_id && patch.status_id !== issue.status_id && { status_since: nowIso() }),
       // Made the owner, an assignee stops being one.
       ...(patch.assignee_id && { coassignee_ids: issue.coassignee_ids.filter((id) => id !== patch.assignee_id) }) }
-    const patched = (rows: Issue[]) => rows.map((r) => (r.id === issue.id ? { ...r, ...shown } : r))
-    setIssues((rows) => rows && patched(rows))
-    setElsewhere(patched)
+    // Only what changes: the rest may have since `issue` was read (a flag removed to close it).
+    const put = (values: Partial<Issue>) => {
+      const patched = (rows: Issue[]) => rows.map((r) => (r.id === issue.id ? { ...r, ...values } : r))
+      setIssues((rows) => rows && patched(rows))
+      setElsewhere(patched)
+    }
+    put(shown)
     setError(null)
     const { error: e } = await supabase.from('issues').update(patch).eq('id', issue.id)
     if (e) {
-      setIssues(before)
-      setElsewhere(beforeElsewhere)
+      put(Object.fromEntries(Object.keys(shown).map((k) => [k, issue[k as keyof Issue]])))
       setError(errorMessage(e))
     }
   }
@@ -403,7 +405,7 @@ export default function IssueBoard({
       if (!owner && issue.assignee_id) return setError(`${issue.key} needs an owner: work on the Board or in a cycle has one.`)
       if (owner !== issue.assignee_id) patch.assignee_id = owner
     }
-    await save(issue, patch)
+    await closing.ask([issue], status, () => save(issue, patch))
   }
 
   // Elsewhere: it leaves this board (the database checks who may).
@@ -415,6 +417,7 @@ export default function IssueBoard({
     emitIssueChange(issue.id)
   }
 
+  const closing = useClosing((i) => subtasksOf.get(i.id) ?? [])
   const flags = useFlagMenu(setError)
   const unplanning = useUnplanning()
   const owning = useOwning(project)
@@ -463,7 +466,7 @@ export default function IssueBoard({
     return {
       parent: i, subtasks, open, pulls, may,
       onToggle: () => setOpened((now) => ({ ...now, [i.id]: !open })),
-      onStatus: editable ? (s, statusId) => save(s, { status_id: statusId }) : undefined,
+      onStatus: editable ? (s, statusId) => closing.ask([s], statusId, () => save(s, { status_id: statusId })) : undefined,
     }
   }
 
@@ -662,6 +665,7 @@ export default function IssueBoard({
           <DragOverlay>{dragging && <BoardCard issue={dragging} moves={[]} overlay pull={pulls.get(dragging.id)} />}</DragOverlay>
         </DndContext>
       )}
+      {closing.dialog}
       {flags.dialog}
       {unplanning.dialog}
       {owning.dialog}

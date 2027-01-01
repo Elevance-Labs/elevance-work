@@ -1038,6 +1038,8 @@ declare
   -- Was it, and is it now, in Triage or the Worklog (no status of its own)?
   v_waited       boolean := false;
   v_waits        boolean;
+  -- Its sub-tasks still open, by key.
+  v_open         text;
 begin
   if tg_op = 'INSERT' then
     select * into v_project from public.projects where id = new.project_id for update;
@@ -1284,6 +1286,22 @@ begin
   else
     new.flagged_by := old.flagged_by;
     new.flagged_at := old.flagged_at;
+  end if;
+
+  -- Nothing held up or half done is closed: its flag goes first (the same save
+  -- may take it off), and its sub-tasks are closed. An epic's issues aren't
+  -- sub-tasks. What was closed before this rule stays closed.
+  if tg_op = 'UPDATE' and v_category = 'done' and v_old_category <> 'done' and not v_system then
+    select string_agg(c.key, ', ' order by c.number) into v_open
+      from public.issues c
+      join public.issue_types t on t.id = c.type_id
+      join public.project_statuses s on s.id = c.status_id
+     where c.parent_id = new.id and t.level = 'subtask' and s.category <> 'done';
+    if new.flag_reason is not null or v_open is not null then
+      raise exception '% can''t be closed yet: %.', new.key, concat_ws(' and ',
+        case when new.flag_reason is not null then 'remove its flag' end,
+        'close its open sub-tasks (' || v_open || ')') using errcode = '23514';
+    end if;
   end if;
 
   if v_category = 'done' then

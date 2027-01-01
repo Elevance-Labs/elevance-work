@@ -73,6 +73,7 @@ import { useProjectMeta } from '../../workspace/useProjectMeta'
 import { emitIssueChange, useIssueChanges } from '../../workspace/issueEvents'
 import { ConfirmDialog, Loading } from '../../components/common'
 import { WorklogRow, type MoveGroup } from '../../components/IssueCard'
+import { useClosing } from '../../components/issue/closing'
 import { useFlagMenu } from '../../components/issue/flagging'
 import { useAssignable, useOwning, type WithOwner } from '../../components/issue/owning'
 import { useUnplanning } from '../../components/issue/unplanning'
@@ -428,6 +429,7 @@ export default function Worklog() {
       !group.every((g) => (t.place === 'cycle' ? g.cycle_id === t.cycleId : g.place === t.place)))
   }
 
+  const closing = useClosing((i) => all.filter((c) => c.parent_id === i.id))
   const flags = useFlagMenu(setError)
   const doneStatuses = statuses.filter((s) => s.category === 'done')
   const movesFor = (i: Issue): MoveGroup[] => {
@@ -467,7 +469,7 @@ export default function Worklog() {
         title: many ? `Close ${group.length} issues as` : 'Close as',
         options: doneStatuses.map((s) => ({
           label: s.name,
-          onSelect: () => saveEach(new Map(group.map((g) => [g.id, { status_id: s.id }])), all, true),
+          onSelect: () => closing.ask(group, s.id, () => saveEach(new Map(group.map((g) => [g.id, { status_id: s.id }])), all, true)),
         })),
       })
     }
@@ -713,6 +715,7 @@ export default function Worklog() {
         confirmLabel="Decline" destructive busy={busy}
         message="Declined issues are deleted, with their sub-tasks, comments and history. This can't be undone."
         onConfirm={decline} onClose={() => setDeclining(null)} />
+      {closing.dialog}
       {flags.dialog}
       {unplanning.dialog}
       {owning.dialog}

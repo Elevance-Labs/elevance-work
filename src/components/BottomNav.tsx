@@ -6,8 +6,8 @@
 import type { ReactElement } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { BottomNavigation, BottomNavigationAction, Paper } from '@mui/material'
-import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
-import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
+import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined'
+import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined'
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined'
 import ViewKanbanOutlinedIcon from '@mui/icons-material/ViewKanbanOutlined'
 
@@ -23,9 +23,9 @@ interface Tab {
 }
 
 const TABS: Tab[] = [
-  { to: '/dashboard', label: 'Home', icon: <HomeOutlinedIcon />, match: ['/dashboard', '/calendar'] },
+  { to: '/dashboard', label: 'Home', icon: <DashboardOutlinedIcon />, match: ['/dashboard', '/calendar'] },
   { to: '/work', label: 'Work', icon: <ViewKanbanOutlinedIcon />, match: ['/work', '/projects', '/issues', '/browse'] },
-  { to: '/todos', label: 'Todos', icon: <ChecklistOutlinedIcon />, match: ['/todos'] },
+  { to: '/todos', label: 'Todos', icon: <CheckCircleOutlinedIcon />, match: ['/todos'] },
   { to: '/notes', label: 'Notes', icon: <StickyNote2OutlinedIcon />, match: ['/notes'] },
 ]
 

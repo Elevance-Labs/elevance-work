@@ -179,7 +179,8 @@ const DRAFTS: Draft[] = [
         items: object({
           key: str("The issue key."),
           ...EDITABLE,
-          status: str("A status by name. Work in the worklog may only be closed (a done status) or reopened, by managers."),
+          status: str("A status by name. Work in the worklog may only be closed (a done status) or reopened, by managers. " +
+            "An issue that is flagged or has open sub-tasks can't be closed: ask the person before removing its flag or closing those for them."),
           add_labels: strs("Labels to add."),
           remove_labels: strs("Labels to take off."),
           flag: orNull("Why it is held up: flags it and posts the reason as a comment. null takes the flag off."),

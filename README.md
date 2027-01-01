@@ -487,7 +487,17 @@ A database change is a new migration **and** the same end state in
   stamped by the database (a new reason keeps them). Flagging, changing the
   reason and removing the flag are in the issue's history and are posted
   as a comment by whoever did it, which tells the watchers as any comment
-  does. A flag doesn't change the issue's status.
+  does. A flag doesn't change the issue's status, but keeps it from being
+  closed.
+- **Closing.** An issue that is flagged, or has sub-tasks that aren't done,
+  can't be closed (given a done status), wherever it is. The app says what's
+  in the way, to remove the flag and close the sub-tasks right there (each
+  as the done status you pick, when the project has several), and
+  then closes it; anything else (a connected app, an older build) is refused
+  by the database with the same reasons. A flagged sub-task needs its own
+  flag removed first. An epic isn't held by its issues, only by its flag.
+  What is already closed stays closed if it's flagged, or a sub-task is
+  added or reopened, later.
 - **Owner and assignees** must be able to edit the project (admins, managers
   and members, not viewers). An issue has one owner and up to 20 assignees,
   who never include the owner (the database keeps the list).

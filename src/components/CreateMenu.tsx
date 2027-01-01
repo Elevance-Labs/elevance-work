@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Box, Dialog, DialogTitle, ListItemIcon, ListItemText, MenuItem, MenuList, TextField, Typography } from '@mui/material'
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined'
-import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
+import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined'
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined'
 import { useMe } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
@@ -25,7 +25,7 @@ export type CreateKind = 'issue' | 'todo' | 'note'
 // In this order; each is picked by its number, 1 to 3.
 const CHOICES: { kind: CreateKind; label: string; hint: string; icon: ReactElement }[] = [
   { kind: 'issue', label: 'Issue', hint: 'A task, story or bug in a project', icon: <AssignmentOutlinedIcon /> },
-  { kind: 'todo', label: 'Todo', hint: 'For you, or on a list you share', icon: <ChecklistOutlinedIcon /> },
+  { kind: 'todo', label: 'Todo', hint: 'For you, or on a list you share', icon: <CheckCircleOutlinedIcon /> },
   { kind: 'note', label: 'Note', hint: 'Private to you', icon: <StickyNote2OutlinedIcon /> },
 ]
 

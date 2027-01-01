@@ -26,12 +26,12 @@ import AddIcon from '@mui/icons-material/Add'
 import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined'
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined'
 import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
-import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
+import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import FeedbackOutlinedIcon from '@mui/icons-material/FeedbackOutlined'
-import FilterListOutlinedIcon from '@mui/icons-material/FilterListOutlined'
+import ListAltOutlinedIcon from '@mui/icons-material/ListAltOutlined'
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined'
-import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
+import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 import MenuIcon from '@mui/icons-material/Menu'
 import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined'
@@ -95,10 +95,10 @@ interface NavItem {
 // The main areas. On a phone, Home, Work, Todos and Notes are also the
 // bottom bar (BottomNav); Calendar is reached from Home there.
 const MAIN: NavItem[] = [
-  { to: '/dashboard', label: 'Home', icon: <HomeOutlinedIcon /> },
+  { to: '/dashboard', label: 'Home', icon: <DashboardOutlinedIcon /> },
   { to: '/calendar', label: 'Calendar', icon: <CalendarMonthOutlinedIcon /> },
   { to: '/work', label: 'Work', icon: <ViewKanbanOutlinedIcon />, also: ['/projects', '/browse'] },
-  { to: '/todos', label: 'Todos', icon: <ChecklistOutlinedIcon /> },
+  { to: '/todos', label: 'Todos', icon: <CheckCircleOutlinedIcon /> },
   { to: '/notes', label: 'Notes', icon: <StickyNote2OutlinedIcon /> },
 ]
 
@@ -231,7 +231,7 @@ export default function Layout() {
         {MAIN.map((i) => item(i, [i.to, ...(i.also ?? [])].some((p) => under(pathname, p))))}
       </List>
       <List sx={listSx} subheader={subheader('Issues')}>
-        {item({ to: '/issues', label: 'All issues', icon: <FilterListOutlinedIcon /> }, pathname === '/issues' && !pinnedHere)}
+        {item({ to: '/issues', label: 'All issues', icon: <ListAltOutlinedIcon /> }, pathname === '/issues' && !pinnedHere)}
         {pinnedViews.map((v) => {
           const q = new URLSearchParams(viewSearch(v.filter.query))
           q.set('saved', v.filter_id)
